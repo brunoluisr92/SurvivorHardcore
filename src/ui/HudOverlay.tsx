@@ -5,6 +5,7 @@ import { UPGRADES } from '../data/upgrades';
 import type { GameSimulation } from '../sim/engine';
 import { TILE_WALL } from '../sim/mapGrid';
 import { ActionBar } from './ActionBar';
+import { BaroqueCorners } from './BaroqueFrame';
 import type { HudSnapshot, ServerLogLine } from './hudSnapshot';
 import {
   GearIcon,
@@ -174,8 +175,6 @@ export function HudOverlay({
   }, [hud, panelOpen, simRef]);
 
   const hpPct = Math.max(0, Math.min(100, (hud.hp / Math.max(1, hud.maxHp)) * 100));
-  const mpPct = Math.max(0, Math.min(100, (hud.mana / Math.max(1, hud.maxMana)) * 100));
-  const xpPct = Math.max(0, Math.min(100, (hud.xp / Math.max(1, hud.xpToNext)) * 100));
   const wavePct = Math.max(0, Math.min(100, (hud.floorTime / Math.max(1, hud.bossSpawnTime)) * 100));
   const isLowHp = hud.phase === 'playing' && hpPct > 0 && hpPct <= 30;
   const activeUpgrades = Object.entries(hud.upgradeStacks).filter(([, count]) => count > 0);
@@ -189,24 +188,26 @@ export function HudOverlay({
         style={{
           position: 'fixed',
           inset: 0,
+          boxSizing: 'border-box',
           pointerEvents: 'none',
           display: 'flex',
           flexDirection: 'column',
           justifyContent: 'space-between',
-          padding: '12px',
+          padding: '12px 14px',
+          overflow: 'hidden',
           zIndex: 10,
         }}
       >
         {/* TOP BAR ROW */}
-        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: '10px' }}>
-          {/* TOP-LEFT: Hero Portrait Medallion + Linked Metallic Vitals */}
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: '10px', width: '100%' }}>
+          {/* TOP-LEFT: Compact Baroque Hero Crest Medallion + Gold/Kills/Food Plate */}
           <div style={{ display: 'flex', flexDirection: 'column', gap: '6px', pointerEvents: 'auto' }}>
             <div style={{ display: 'flex', alignItems: 'center' }}>
               <div
                 className="rpg-medallion"
                 style={{
-                  width: '64px',
-                  height: '64px',
+                  width: '60px',
+                  height: '60px',
                   position: 'relative',
                   zIndex: 2,
                   display: 'grid',
@@ -223,7 +224,7 @@ export function HudOverlay({
                 <img
                   src={`/assets/sprites/${hud.vocationId}.png`}
                   alt={hud.vocationId}
-                  style={{ width: '54px', height: '54px', imageRendering: 'pixelated', objectFit: 'contain' }}
+                  style={{ width: '50px', height: '50px', imageRendering: 'pixelated', objectFit: 'contain' }}
                 />
                 <div
                   style={{
@@ -250,71 +251,25 @@ export function HudOverlay({
                 className={levelFlash ? 'rpg-gold-frame' : 'rpg-iron-panel'}
                 style={{
                   marginLeft: '-4px',
-                  padding: '7px 10px 7px 12px',
-                  width: '226px',
+                  padding: '8px 12px 8px 14px',
+                  minWidth: '188px',
                 }}
               >
-                {levelFlash && (
-                  <div
-                    style={{
-                      background: 'linear-gradient(90deg, #92400e, #f0c75e, #92400e)',
-                      color: '#0c0a0e',
-                      fontSize: '9px',
-                      fontWeight: 'bold',
-                      textAlign: 'center',
-                      padding: '1px 4px',
-                      marginBottom: '4px',
-                    }}
-                  >
-                    LEVEL {hud.level} ADVANCEMENT!
-                  </div>
-                )}
-
-                {/* Metallic HP Track */}
-                <div className="rpg-bar-track" style={{ height: '16px', marginBottom: '4px' }}>
-                  <div
-                    style={{
-                      width: `${hpPct}%`,
-                      height: '100%',
-                      background: 'linear-gradient(180deg, #ef4444 0%, #b91c1c 60%, #7f1d1d 100%)',
-                      transition: 'width 80ms linear',
-                    }}
-                  />
-                  <span style={barTextStyle}>
-                    {hud.hp} / {hud.maxHp}
+                <BaroqueCorners size={8} />
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '5px' }}>
+                  <span style={{ fontFamily: 'var(--font-title)', fontSize: '12px', color: 'var(--ui-gold-bright)', letterSpacing: '1.2px' }}>
+                    {hud.vocationId.toUpperCase()}
                   </span>
-                </div>
-
-                {/* Metallic Mana Track */}
-                <div className="rpg-bar-track" style={{ height: '14px', marginBottom: '4px' }}>
-                  <div
-                    style={{
-                      width: `${mpPct}%`,
-                      height: '100%',
-                      background: 'linear-gradient(180deg, #3b82f6 0%, #1d4ed8 60%, #1e3a8a 100%)',
-                      transition: 'width 80ms linear',
-                    }}
-                  />
-                  <span style={barTextStyle}>
-                    {hud.mana} / {hud.maxMana}
-                  </span>
-                </div>
-
-                {/* Slim Molten-Gold XP Track */}
-                <div className="rpg-bar-track" style={{ height: '8px', marginBottom: '5px' }}>
-                  <div
-                    style={{
-                      width: `${levelFlash ? 100 : xpPct}%`,
-                      height: '100%',
-                      background: 'linear-gradient(90deg, #b45309, #f0c75e, #fef08a)',
-                      transition: 'width 120ms ease',
-                    }}
-                  />
+                  {levelFlash && (
+                    <span style={{ fontSize: '8px', color: '#0c0a0e', background: '#f0c75e', padding: '1px 4px' }}>
+                      LVL UP!
+                    </span>
+                  )}
                 </div>
 
                 {/* Compact Icon Stat Strip */}
-                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', fontSize: '9px' }}>
-                  <span style={{ color: '#f0c75e', display: 'flex', alignItems: 'center', gap: '3px' }} title="Gold carried this run">
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '12px', fontSize: '9px' }}>
+                  <span style={{ color: '#f0c75e', display: 'flex', alignItems: 'center', gap: '4px' }} title="Gold carried this run">
                     <img src="/assets/loot/loot_gold.png" alt="gp" style={{ width: '12px', height: '12px', imageRendering: 'pixelated' }} />
                     {hud.gold}
                   </span>
@@ -323,7 +278,7 @@ export function HudOverlay({
                     {hud.kills}
                   </span>
                   <span
-                    style={{ color: hud.foodTimer > 0 ? '#4ade80' : '#f87171', display: 'flex', alignItems: 'center', gap: '3px' }}
+                    style={{ color: hud.foodTimer > 0 ? '#4ade80' : '#f87171', display: 'flex', alignItems: 'center', gap: '4px' }}
                     title="Food regeneration timer — collect dropped Cheese/Meat/Ham to sustain HP & Mana regen!"
                   >
                     <img src="/assets/loot/loot_meat.png" alt="food" style={{ width: '12px', height: '12px', imageRendering: 'pixelated' }} />
@@ -381,11 +336,12 @@ export function HudOverlay({
             <div
               className="rpg-iron-panel"
               style={{
-                padding: '6px 16px',
-                minWidth: '290px',
+                padding: '7px 18px',
+                minWidth: '296px',
                 textAlign: 'center',
               }}
             >
+              <BaroqueCorners size={8} />
               <div
                 style={{
                   fontFamily: 'var(--font-title)',
@@ -542,13 +498,16 @@ export function HudOverlay({
                 className="rpg-iron-panel"
                 style={{
                   padding: '8px',
-                  width: '216px',
+                  width: '214px',
+                  maxWidth: 'calc(100vw - 28px)',
+                  flexShrink: 0,
                   display: 'flex',
                   flexDirection: 'column',
                   gap: '7px',
                   position: 'relative',
                 }}
               >
+                <BaroqueCorners size={8} />
                 {/* Instant Themed Stat-Diff Tooltip for Hovered Equipment / Backpack Items */}
                 {hoveredItem && (
                   <div
@@ -904,13 +863,3 @@ function SkillBarRow({
     </div>
   );
 }
-
-const barTextStyle: React.CSSProperties = {
-  position: 'absolute',
-  inset: 0,
-  display: 'grid',
-  placeItems: 'center',
-  fontSize: '9px',
-  color: '#ffffff',
-  textShadow: '1px 1px 0 #000',
-};

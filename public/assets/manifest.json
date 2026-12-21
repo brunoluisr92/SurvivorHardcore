@@ -17,5 +17,14 @@
     "druid": "/assets/sprites/druid.png",
     "paladin": "/assets/sprites/paladin.png"
   },
-  "tiles": {}
+  "tiles": {
+    "floor": "/assets/tiles/floor.png",
+    "moss": "/assets/tiles/moss.png",
+    "wall": "/assets/tiles/wall.png",
+    "grate": "/assets/tiles/grate.png",
+    "temple_floor": "/assets/tiles/temple_floor.png",
+    "temple_carpet": "/assets/tiles/temple_carpet.png",
+    "depot_chest": "/assets/tiles/depot_chest.png",
+    "stairs_down": "/assets/tiles/stairs_down.png"
+  }
 }

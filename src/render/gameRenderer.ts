@@ -217,6 +217,8 @@ export class GameRenderer {
         const floorSprite = new Sprite(tex);
         floorSprite.x = tx * ts;
         floorSprite.y = ty * ts;
+        floorSprite.width = ts;
+        floorSprite.height = ts;
         this.floorLayer.addChild(floorSprite);
 
         if (tile === TILE_WALL) {
@@ -224,6 +226,8 @@ export class GameRenderer {
           // 2.5D Oblique wall extends 16px upward for vertical stone depth
           wallSprite.x = tx * ts;
           wallSprite.y = ty * ts - 16;
+          wallSprite.width = ts;
+          wallSprite.height = ts + 16;
           wallSprite.zIndex = (ty + 1) * ts;
           this.ySortedLayer.addChild(wallSprite);
           this.wallSprites.push(wallSprite);
@@ -1597,9 +1601,15 @@ export class GameRenderer {
     const lh = Math.max(90, Math.ceil(sh * this.lightScale) + 2);
 
     if (this.lightCanvas.width !== lw || this.lightCanvas.height !== lh) {
-      this.lightCanvas.width = lw;
-      this.lightCanvas.height = lh;
-      this.lightSprite.texture.source.resize(lw, lh);
+      // Allocate a fresh offscreen canvas so PixiJS v8 never reuses the cached CanvasSource from oldTex!
+      const nextCanvas = document.createElement('canvas');
+      nextCanvas.width = lw;
+      nextCanvas.height = lh;
+      this.lightCanvas = nextCanvas;
+      this.lightCtx = nextCanvas.getContext('2d')!;
+      const oldTex = this.lightSprite.texture;
+      this.lightSprite.texture = Texture.from(this.lightCanvas);
+      oldTex.destroy(true);
     }
 
     const ctx = this.lightCtx;

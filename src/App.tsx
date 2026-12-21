@@ -13,11 +13,11 @@ import {
   type DepotState,
   type UserSettings,
 } from './storage/persistence';
-import { DepotScreen } from './ui/DepotScreen';
 import { HudOverlay } from './ui/HudOverlay';
 import { buildHudSnapshot, type HudSnapshot, type ServerLogLine } from './ui/hudSnapshot';
 import { LandingScreen } from './ui/LandingScreen';
 import { LevelUpModal, PauseModal, RunEndModal, ShrineModal } from './ui/Modals';
+import { SanctuaryScreen } from './ui/SanctuaryScreen';
 
 interface ActiveRunConfig {
   vocationId: VocationId;
@@ -271,7 +271,7 @@ export function App() {
       );
     }
     return (
-      <DepotScreen
+      <SanctuaryScreen
         depot={depot}
         onBackToTitle={() => setScreen('landing')}
         onUpdateDepot={setDepot}

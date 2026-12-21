@@ -1,0 +1,1286 @@
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { getItemDef } from '../data/items';
+import { getSpellDef } from '../data/spells';
+import type { EquipmentSlot, ItemDef, SpellDef, VocationId } from '../data/types';
+import { VOCATIONS } from '../data/vocations';
+import {
+  SanctuaryRenderer,
+  type SanctuaryStationZone,
+} from '../sanctuary/sanctuaryRenderer';
+import {
+  LocalSanctuaryTransport,
+  type SanctuaryChatMessage,
+  type SanctuaryStationId,
+} from '../sanctuary/sanctuaryTransport';
+import type { InventoryStack } from '../sim/types';
+import {
+  addItemToStash,
+  removeItemFromStash,
+  saveDepot,
+  type DepotState,
+} from '../storage/persistence';
+import { BaroqueCorners } from './BaroqueFrame';
+import { ShieldIcon, SkullIcon, SwordIcon } from './PixelIcons';
+import { getActionIconUrl, getItemIconUrl } from './spellIcons';
+
+export interface SanctuaryScreenProps {
+  depot: DepotState;
+  onBackToTitle: () => void;
+  onUpdateDepot: (next: DepotState) => void;
+  onStartRun: (
+    vocationId: VocationId,
+    carriedEquipment: Partial<Record<EquipmentSlot, string>>,
+    carriedBackpack: InventoryStack[],
+  ) => void;
+}
+
+type DrawerId = Exclude<SanctuaryStationId, 'stairs'> | null;
+
+const TEMPLE_SHOP_IDS = [
+  'health_potion',
+  'mana_potion',
+  'rune_fireball',
+  'rune_death',
+  'rune_barrier',
+  'time_ring',
+  'amulet_of_loss',
+];
+
+const RARITY_BORDER: Record<string, string> = {
+  common: '#5c5566',
+  uncommon: '#4ade80',
+  rare: '#60a5fa',
+  epic: '#c084fc',
+  legendary: '#f0c75e',
+};
+
+const PREVIEW_SLOTS: EquipmentSlot[] = ['amulet', 'weapon', 'armor', 'shield', 'ring', 'boots'];
+
+function formatItemStats(def: ItemDef): string {
+  const parts: string[] = [];
+  const s = def.stats;
+  if (s) {
+    if (s.attackBonus) parts.push(`+${s.attackBonus} ATK`);
+    if (s.armor) parts.push(`+${s.armor} ARM`);
+    if (s.shieldDef) parts.push(`+${s.shieldDef} DEF`);
+    if (s.magicLevelBonus) parts.push(`+${s.magicLevelBonus} ML`);
+    if (s.maxHpBonus) parts.push(`+${s.maxHpBonus} HP`);
+    if (s.maxManaBonus) parts.push(`+${s.maxManaBonus} MP`);
+    if (s.speedBonus) parts.push(`+${s.speedBonus} SPD`);
+    if (s.fireResist) parts.push(`+${Math.round(s.fireResist * 100)}% Fire Res`);
+    if (s.earthResist) parts.push(`+${Math.round(s.earthResist * 100)}% Earth Res`);
+    if (s.physicalResist) parts.push(`+${Math.round(s.physicalResist * 100)}% Phys Res`);
+    if (s.hybridElement) parts.push(`50% ${s.hybridElement.toUpperCase()}`);
+    if (s.wandManaCost) parts.push(`${s.wandManaCost} MP/shot`);
+  }
+  return parts.join(' • ');
+}
+
+export function SanctuaryScreen({
+  depot,
+  onBackToTitle,
+  onUpdateDepot,
+  onStartRun,
+}: SanctuaryScreenProps) {
+  const [vocationId, setVocationId] = useState<VocationId>(depot.lastVocation);
+  // Transactional staging: NEVER mutates depot.stash until handleLaunch()!
+  const [stagedEquipment, setStagedEquipment] = useState<Partial<Record<EquipmentSlot, string>>>({});
+  const [stagedBackpack, setStagedBackpack] = useState<InventoryStack[]>([]);
+  const [activeDrawer, setActiveDrawer] = useState<DrawerId>(null);
+  const [nearestStation, setNearestStation] = useState<SanctuaryStationZone | null>(null);
+  const [chatInput, setChatInput] = useState('');
+  const [chatMessages, setChatMessages] = useState<SanctuaryChatMessage[]>([]);
+  const [peerCount, setPeerCount] = useState(5);
+  const [inspected, setInspected] = useState<
+    | { kind: 'item'; def: ItemDef; hint: string }
+    | { kind: 'spell'; spell: SpellDef }
+    | null
+  >(null);
+
+  const hostRef = useRef<HTMLDivElement | null>(null);
+  const rendererRef = useRef<SanctuaryRenderer | null>(null);
+  const transportRef = useRef<LocalSanctuaryTransport | null>(null);
+  const keysRef = useRef<Set<string>>(new Set());
+  const activeDrawerRef = useRef<DrawerId>(null);
+  const chatInputRef = useRef<HTMLInputElement | null>(null);
+  const chatScrollRef = useRef<HTMLDivElement | null>(null);
+
+  activeDrawerRef.current = activeDrawer;
+
+  const voc = VOCATIONS[vocationId];
+  const hasAoL = stagedEquipment.amulet === 'amulet_of_loss';
+  const riskedItemCount =
+    Object.keys(stagedEquipment).length +
+    stagedBackpack.reduce((acc, s) => acc + s.count, 0);
+
+  // Compute remaining Vault view dynamically by subtracting staged equipment & backpack from depot.stash
+  const displayedStash = useMemo(() => {
+    let view = depot.stash.map((s) => ({ ...s }));
+    for (const itemId of Object.values(stagedEquipment)) {
+      if (itemId) view = removeItemFromStash(view, itemId, 1);
+    }
+    for (const stack of stagedBackpack) {
+      view = removeItemFromStash(view, stack.itemId, stack.count);
+    }
+    return view;
+  }, [depot.stash, stagedEquipment, stagedBackpack]);
+
+  const previewGear: Partial<Record<EquipmentSlot, string>> = useMemo(
+    () => ({
+      weapon: voc.startingWeaponId,
+      armor: voc.startingArmorId,
+      ...(voc.startingShieldId ? { shield: voc.startingShieldId } : {}),
+      ...stagedEquipment,
+    }),
+    [voc, stagedEquipment],
+  );
+
+  const effectiveStats = useMemo(() => {
+    let hp = voc.baseHp;
+    let mp = voc.baseMana;
+    let arm = voc.baseArmor;
+    let def = voc.baseShieldDef;
+    let spd = voc.baseSpeed;
+    for (const itemId of Object.values(previewGear)) {
+      if (!itemId) continue;
+      const item = getItemDef(itemId);
+      if (!item?.stats) continue;
+      if (item.stats.maxHpBonus) hp += item.stats.maxHpBonus;
+      if (item.stats.maxManaBonus) mp += item.stats.maxManaBonus;
+      if (item.stats.armor) arm += item.stats.armor;
+      if (item.stats.shieldDef) def += item.stats.shieldDef;
+      if (item.stats.speedBonus) spd += item.stats.speedBonus;
+    }
+    return { hp, mp, arm, def, spd };
+  }, [voc, previewGear]);
+
+  // Commit transactional deductions ONLY when descending into the Catacombs!
+  const handleLaunch = useCallback(() => {
+    const nextDepot: DepotState = {
+      ...depot,
+      stash: displayedStash,
+      lastVocation: vocationId,
+    };
+    saveDepot(nextDepot);
+    onUpdateDepot(nextDepot);
+    onStartRun(vocationId, stagedEquipment, stagedBackpack);
+  }, [depot, displayedStash, vocationId, onUpdateDepot, onStartRun, stagedEquipment, stagedBackpack]);
+
+  const handleLaunchRef = useRef(handleLaunch);
+  handleLaunchRef.current = handleLaunch;
+
+  const activateStation = useCallback((stationId: SanctuaryStationId) => {
+    if (stationId === 'stairs') {
+      handleLaunchRef.current();
+      return;
+    }
+    setInspected(null);
+    setActiveDrawer(stationId);
+  }, []);
+
+  const activateStationRef = useRef(activateStation);
+  activateStationRef.current = activateStation;
+
+  // Live vocation swap inside Sanctuary Hall (triggers golden transformation cast sigil!)
+  const selectVocation = useCallback((vid: VocationId) => {
+    setVocationId(vid);
+    rendererRef.current?.setPlayerVocation(vid);
+  }, []);
+
+  // Auto-scroll Sanctuary Chat whenever new lines arrive
+  useEffect(() => {
+    const el = chatScrollRef.current;
+    if (el) el.scrollTop = el.scrollHeight;
+  }, [chatMessages]);
+
+  // Mount Walkable 2.5D Ashgate Temple Sanctuary PixiJS Hall
+  useEffect(() => {
+    const hostEl = hostRef.current;
+    if (!hostEl) return;
+
+    let cancelled = false;
+    let rafId = 0;
+
+    const transport = new LocalSanctuaryTransport(depot.runHistory);
+    transportRef.current = transport;
+    setChatMessages([...transport.getMessages()]);
+    setPeerCount(transport.getPeers().length + 1);
+
+    const onKeyDown = (e: KeyboardEvent) => {
+      const targetTag = (e.target as HTMLElement | null)?.tagName;
+      const inInput = targetTag === 'INPUT' || targetTag === 'TEXTAREA';
+
+      if (e.code === 'Escape') {
+        if (inInput) {
+          chatInputRef.current?.blur();
+          return;
+        }
+        if (activeDrawerRef.current !== null) {
+          e.preventDefault();
+          setActiveDrawer(null);
+          setInspected(null);
+        }
+        return;
+      }
+
+      if (inInput) return;
+
+      if (e.code === 'Enter' && activeDrawerRef.current === null) {
+        e.preventDefault();
+        chatInputRef.current?.focus();
+        return;
+      }
+
+      if (e.code === 'KeyE' && activeDrawerRef.current === null && !e.repeat) {
+        const nearest = rendererRef.current?.getNearestStation();
+        if (nearest) {
+          e.preventDefault();
+          activateStationRef.current(nearest.id);
+        }
+        return;
+      }
+
+      keysRef.current.add(e.code);
+    };
+
+    const onKeyUp = (e: KeyboardEvent) => {
+      keysRef.current.delete(e.code);
+    };
+
+    const onBlur = () => {
+      keysRef.current.clear();
+    };
+
+    window.addEventListener('keydown', onKeyDown);
+    window.addEventListener('keyup', onKeyUp);
+    window.addEventListener('blur', onBlur);
+
+    let onCanvasClick: ((ev: MouseEvent) => void) | null = null;
+
+    void SanctuaryRenderer.create(hostEl, vocationId).then((renderer) => {
+      if (cancelled) {
+        renderer.destroy();
+        return;
+      }
+      rendererRef.current = renderer;
+
+      const canvas = renderer.getCanvas();
+      onCanvasClick = (ev: MouseEvent) => {
+        if (activeDrawerRef.current !== null) return;
+        const rect = canvas.getBoundingClientRect();
+        const station = renderer.pickStationAtScreen(ev.clientX - rect.left, ev.clientY - rect.top);
+        if (station) {
+          activateStationRef.current(station);
+        }
+      };
+      canvas.addEventListener('click', onCanvasClick);
+
+      let lastTime = performance.now();
+      let lastNearestId: SanctuaryStationId | null = null;
+      let lastMsgId = transport.getMessages().at(-1)?.id ?? 0;
+
+      const loop = (now: number) => {
+        if (cancelled) return;
+        rafId = requestAnimationFrame(loop);
+
+        const dt = Math.min(0.05, (now - lastTime) / 1000);
+        lastTime = now;
+
+        const typing =
+          document.activeElement?.tagName === 'INPUT' ||
+          document.activeElement?.tagName === 'TEXTAREA';
+
+        let mx = 0;
+        let my = 0;
+        if (activeDrawerRef.current === null && !typing) {
+          const k = keysRef.current;
+          if (k.has('KeyW') || k.has('ArrowUp')) my -= 1;
+          if (k.has('KeyS') || k.has('ArrowDown')) my += 1;
+          if (k.has('KeyA') || k.has('ArrowLeft')) mx -= 1;
+          if (k.has('KeyD') || k.has('ArrowRight')) mx += 1;
+        }
+
+        renderer.tickAndRender(dt, mx, my, transport);
+
+        const nearest = renderer.getNearestStation();
+        const nearestId = nearest?.id ?? null;
+        if (nearestId !== lastNearestId) {
+          lastNearestId = nearestId;
+          setNearestStation(nearest);
+        }
+
+        const msgs = transport.getMessages();
+        const newestId = msgs.at(-1)?.id ?? 0;
+        if (newestId !== lastMsgId) {
+          lastMsgId = newestId;
+          setChatMessages([...msgs]);
+        }
+      };
+
+      rafId = requestAnimationFrame(loop);
+    });
+
+    return () => {
+      cancelled = true;
+      cancelAnimationFrame(rafId);
+      window.removeEventListener('keydown', onKeyDown);
+      window.removeEventListener('keyup', onKeyUp);
+      window.removeEventListener('blur', onBlur);
+      if (onCanvasClick && rendererRef.current) {
+        rendererRef.current.getCanvas().removeEventListener('click', onCanvasClick);
+      }
+      rendererRef.current?.destroy();
+      rendererRef.current = null;
+      transportRef.current = null;
+      if (hostEl) hostEl.innerHTML = '';
+    };
+    // Mount once per Sanctuary visit; vocation updates live via selectVocation()
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  const handleSendChat = (e: React.FormEvent) => {
+    e.preventDefault();
+    const trimmed = chatInput.trim();
+    if (!trimmed || !transportRef.current) return;
+
+    const playerName = voc.name;
+    const res = transportRef.current.sendPlayerChat(playerName, trimmed);
+    rendererRef.current?.showPlayerSpeech(trimmed);
+    setChatMessages([...transportRef.current.getMessages()]);
+    setChatInput('');
+    chatInputRef.current?.blur();
+
+    if (res.openStation) {
+      activateStation(res.openStation);
+    }
+  };
+
+  // Depot economy actions (identical transactional guarantees to DepotScreen)
+  const buyTempleItem = (itemId: string) => {
+    const def = getItemDef(itemId);
+    if (!def || depot.gold < def.shopPrice) return;
+    const next: DepotState = {
+      ...depot,
+      gold: depot.gold - def.shopPrice,
+      stash: addItemToStash(depot.stash, itemId, 1),
+    };
+    saveDepot(next);
+    onUpdateDepot(next);
+  };
+
+  const sellFromVault = (itemId: string) => {
+    const def = getItemDef(itemId);
+    if (!def || def.sellValue <= 0) return;
+    const avail = displayedStash.find((s) => s.itemId === itemId)?.count ?? 0;
+    if (avail <= 0) return;
+    const next: DepotState = {
+      ...depot,
+      gold: depot.gold + def.sellValue,
+      stash: removeItemFromStash(depot.stash, itemId, 1),
+    };
+    saveDepot(next);
+    onUpdateDepot(next);
+  };
+
+  const stageFromVault = (itemId: string) => {
+    const def = getItemDef(itemId);
+    if (!def) return;
+    const avail = displayedStash.find((s) => s.itemId === itemId)?.count ?? 0;
+    if (avail <= 0) return;
+
+    if (def.category === 'equipment' && def.slot) {
+      setStagedEquipment((prev) => ({ ...prev, [def.slot!]: itemId }));
+    } else {
+      setStagedBackpack((prev) => {
+        const copy = prev.map((s) => ({ ...s }));
+        const found = copy.find((s) => s.itemId === itemId);
+        if (found) found.count += 1;
+        else copy.push({ itemId, count: 1 });
+        return copy;
+      });
+    }
+  };
+
+  const unstageEquipment = (slot: EquipmentSlot) => {
+    if (!stagedEquipment[slot]) return;
+    setStagedEquipment((prev) => {
+      const next = { ...prev };
+      delete next[slot];
+      return next;
+    });
+  };
+
+  const unstageBackpack = (itemId: string) => {
+    setStagedBackpack((prev) => {
+      const copy = prev.map((s) => ({ ...s }));
+      const idx = copy.findIndex((s) => s.itemId === itemId);
+      if (idx === -1) return prev;
+      copy[idx]!.count -= 1;
+      if (copy[idx]!.count <= 0) copy.splice(idx, 1);
+      return copy;
+    });
+  };
+
+  const depotCells: Array<InventoryStack | null> = [...displayedStash];
+  while (depotCells.length < 18) depotCells.push(null);
+
+  const packCells: Array<InventoryStack | null> = [...stagedBackpack];
+  while (packCells.length < 12) packCells.push(null);
+
+  return (
+    <div
+      style={{
+        position: 'relative',
+        width: '100vw',
+        height: '100vh',
+        overflow: 'hidden',
+        backgroundColor: '#09070d',
+      }}
+    >
+      {/* Live Walkable 2.5D Ashgate Temple Sanctuary PixiJS Canvas */}
+      <div ref={hostRef} style={{ width: '100%', height: '100%' }} />
+
+      {/* TOP BAROQUE QUICK-ACCESS STRIP */}
+      <header
+        style={{
+          position: 'fixed',
+          top: '12px',
+          left: '14px',
+          right: '14px',
+          zIndex: 12,
+          pointerEvents: 'none',
+          display: 'flex',
+          justifyContent: 'center',
+        }}
+      >
+        <div
+          className="rpg-baroque-console"
+          style={{
+            pointerEvents: 'auto',
+            width: '100%',
+            maxWidth: '1240px',
+            padding: '8px 14px',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            gap: '12px',
+            flexWrap: 'wrap',
+          }}
+        >
+          <BaroqueCorners size={9} />
+
+          {/* Left: Back + Temple Emblem */}
+          <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
+            <button
+              type="button"
+              onClick={onBackToTitle}
+              className="rpg-icon-btn"
+              style={{ width: 'auto', padding: '0 10px', fontSize: '9px' }}
+            >
+              ← TITLE
+            </button>
+            <div>
+              <div
+                style={{
+                  fontFamily: 'var(--font-title)',
+                  fontSize: '18px',
+                  letterSpacing: '2px',
+                  color: 'var(--ui-gold-bright)',
+                  textShadow: '2px 2px 0 #09070c',
+                  lineHeight: 1.05,
+                }}
+              >
+                ASHGATE TEMPLE SANCTUARY
+              </div>
+              <div style={{ fontSize: '8px', color: '#b5acc2', marginTop: '2px' }}>
+                GATHERING HALL • SAFE ZONE • WALK WITH WASD OR USE QUICK STATIONS
+              </div>
+            </div>
+          </div>
+
+          {/* Center: 1-Click Veteran Quick-Access Station Buttons */}
+          <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
+            {(
+              [
+                { id: 'vault' as const, label: 'IRON VAULT', accent: '#f0c75e', badge: riskedItemCount > 0 ? `+${riskedItemCount}` : null },
+                { id: 'merchant' as const, label: 'MERCHANT', accent: '#4ade80', badge: null },
+                { id: 'vocation' as const, label: 'VOCATIONS', accent: '#60a5fa', badge: voc.name.slice(0, 3).toUpperCase() },
+              ]
+            ).map((btn) => {
+              const active = activeDrawer === btn.id;
+              return (
+                <button
+                  key={btn.id}
+                  type="button"
+                  onClick={() => {
+                    setInspected(null);
+                    setActiveDrawer((cur) => (cur === btn.id ? null : btn.id));
+                  }}
+                  className={active ? 'rpg-gold-frame' : 'rpg-well'}
+                  style={{
+                    padding: '6px 12px',
+                    fontSize: '9px',
+                    color: active ? '#fef08a' : btn.accent,
+                    cursor: 'pointer',
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    gap: '6px',
+                  }}
+                >
+                  <span>{btn.label}</span>
+                  {btn.badge && (
+                    <span
+                      style={{
+                        fontSize: '8px',
+                        padding: '1px 4px',
+                        background: 'rgba(12, 10, 16, 0.85)',
+                        border: `1px solid ${btn.accent}`,
+                        color: '#fef08a',
+                      }}
+                    >
+                      {btn.badge}
+                    </span>
+                  )}
+                </button>
+              );
+            })}
+          </div>
+
+          {/* Right: Vault Gold + Direct Catacombs Descent CTA */}
+          <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
+            <div
+              className="rpg-well"
+              style={{
+                padding: '5px 10px',
+                display: 'flex',
+                alignItems: 'center',
+                gap: '7px',
+                borderColor: '#c89b3c',
+              }}
+            >
+              <img
+                src="/assets/loot/loot_gold.png"
+                alt="Gold"
+                style={{ width: '18px', height: '18px', imageRendering: 'pixelated' }}
+              />
+              <span style={{ fontSize: '12px', color: 'var(--ui-gold-bright)' }}>{depot.gold} gp</span>
+            </div>
+
+            <button
+              type="button"
+              onClick={handleLaunch}
+              className="rpg-gold-frame rpg-cta"
+              style={{
+                padding: '8px 16px',
+                background: 'linear-gradient(180deg, #8b1e24 0%, #5a1015 100%)',
+                color: '#fef08a',
+                fontSize: '10px',
+                letterSpacing: '1px',
+                cursor: 'pointer',
+                display: 'inline-flex',
+                alignItems: 'center',
+                gap: '7px',
+              }}
+            >
+              <SwordIcon size={12} color="#fef08a" />
+              DESCEND →
+            </button>
+          </div>
+        </div>
+      </header>
+
+      {/* BOTTOM-LEFT: INTERACTIVE SANCTUARY GATHERING CHAT BOX */}
+      <aside
+        className="rpg-iron-panel"
+        style={{
+          position: 'fixed',
+          left: '14px',
+          bottom: '14px',
+          width: '364px',
+          maxWidth: 'calc(100vw - 28px)',
+          zIndex: 12,
+          padding: '8px',
+          display: 'flex',
+          flexDirection: 'column',
+          gap: '6px',
+        }}
+      >
+        <BaroqueCorners size={8} />
+        <div
+          style={{
+            display: 'flex',
+            justifyContent: 'space-between',
+            alignItems: 'center',
+            fontSize: '9px',
+            color: 'var(--ui-gold-bright)',
+            padding: '0 2px',
+          }}
+        >
+          <span>SANCTUARY CHAT</span>
+          <span style={{ color: '#4ade80', fontSize: '8px' }}>● {peerCount} IN HALL</span>
+        </div>
+
+        <div
+          ref={chatScrollRef}
+          className="rpg-well"
+          style={{
+            height: '112px',
+            overflowY: 'auto',
+            padding: '6px 8px',
+            fontFamily: 'var(--font-log)',
+            fontSize: '15px',
+            lineHeight: 1.18,
+          }}
+        >
+          {chatMessages.map((msg) => (
+            <div
+              key={msg.id}
+              style={{
+                marginBottom: '2px',
+                wordBreak: 'break-word',
+                color:
+                  msg.tone === 'player'
+                    ? '#fef08a'
+                    : msg.tone === 'npc'
+                      ? '#4ade80'
+                      : msg.tone === 'adventurer'
+                        ? '#93c5fd'
+                        : '#b5acc2',
+              }}
+            >
+              <strong style={{ color: msg.tone === 'player' ? '#facc15' : undefined }}>
+                {msg.sender}:
+              </strong>{' '}
+              {msg.text}
+            </div>
+          ))}
+        </div>
+
+        <form onSubmit={handleSendChat} style={{ display: 'flex', gap: '5px' }}>
+          <input
+            ref={chatInputRef}
+            id="sanctuary-chat-input"
+            name="sanctuaryChat"
+            type="text"
+            value={chatInput}
+            onChange={(e) => setChatInput(e.target.value)}
+            maxLength={96}
+            placeholder='Enter: "hi", "trade", "vault", "help"...'
+            style={{
+              flex: 1,
+              background: '#0d0a12',
+              border: '1px solid #4e455c',
+              color: '#fef08a',
+              fontFamily: 'var(--font-log)',
+              fontSize: '15px',
+              padding: '4px 8px',
+              outline: 'none',
+            }}
+          />
+          <button
+            type="submit"
+            className="rpg-well"
+            style={{
+              padding: '4px 10px',
+              fontSize: '9px',
+              color: 'var(--ui-gold-bright)',
+              borderColor: '#c89b3c',
+              cursor: 'pointer',
+            }}
+          >
+            SAY
+          </button>
+        </form>
+      </aside>
+
+      {/* BOTTOM-CENTER: LIVE HERO SUMMARY & PROXIMITY INTERACTION PILL */}
+      <div
+        style={{
+          position: 'fixed',
+          left: '50%',
+          bottom: '14px',
+          transform: 'translateX(-50%)',
+          zIndex: 11,
+          pointerEvents: 'none',
+        }}
+      >
+        <div
+          className="rpg-iron-panel"
+          style={{
+            pointerEvents: 'auto',
+            padding: '7px 14px',
+            display: 'flex',
+            alignItems: 'center',
+            gap: '12px',
+            borderColor: nearestStation ? '#f0c75e' : undefined,
+          }}
+        >
+          <BaroqueCorners size={8} />
+          <div
+            className="rpg-slot"
+            style={{
+              width: '38px',
+              height: '38px',
+              display: 'grid',
+              placeItems: 'center',
+              borderColor: voc.accentColor,
+              flexShrink: 0,
+            }}
+          >
+            <img
+              src={`/assets/sprites/${vocationId}.png`}
+              alt={voc.name}
+              style={{ width: '32px', height: '32px', imageRendering: 'pixelated', objectFit: 'contain' }}
+            />
+          </div>
+
+          <div>
+            <div style={{ display: 'flex', alignItems: 'center', gap: '8px', fontSize: '9px' }}>
+              <span style={{ fontFamily: 'var(--font-title)', fontSize: '12px', color: 'var(--ui-gold-bright)' }}>
+                {voc.name.toUpperCase()}
+              </span>
+              <span style={{ color: '#f87171' }}>HP {effectiveStats.hp}</span>
+              <span style={{ color: '#60a5fa' }}>MP {effectiveStats.mp}</span>
+              <span style={{ color: '#e2e8f0' }}>ARM {effectiveStats.arm}</span>
+              <span style={{ color: '#f0c75e' }}>DEF {effectiveStats.def}</span>
+              <span
+                style={{
+                  color: hasAoL ? '#4ade80' : '#f87171',
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  gap: '3px',
+                }}
+              >
+                {hasAoL ? <ShieldIcon size={10} color="#4ade80" /> : <SkullIcon size={10} color="#f87171" />}
+                {hasAoL ? 'AoL' : 'HARDCORE'}
+              </span>
+            </div>
+
+            {nearestStation ? (
+              <div style={{ marginTop: '3px', display: 'flex', alignItems: 'center', gap: '8px' }}>
+                <button
+                  type="button"
+                  onClick={() => activateStation(nearestStation.id)}
+                  className="rpg-gold-frame"
+                  style={{
+                    padding: '3px 9px',
+                    fontSize: '9px',
+                    color: '#fef08a',
+                    background: 'rgba(34, 24, 46, 0.95)',
+                    cursor: 'pointer',
+                  }}
+                >
+                  [E] {nearestStation.label}
+                </button>
+                <span style={{ fontSize: '8px', color: '#c4bcd0' }}>{nearestStation.sublabel}</span>
+              </div>
+            ) : (
+              <div style={{ fontSize: '8px', color: '#b5acc2', marginTop: '3px' }}>
+                WASD WALK • CLICK OR [E] AT STATIONS • ENTER TO CHAT
+              </div>
+            )}
+          </div>
+        </div>
+      </div>
+
+      {/* MODAL BAROQUE STATION DRAWERS */}
+      {activeDrawer !== null && (
+        <div
+          onClick={(e) => {
+            if (e.target === e.currentTarget) {
+              setActiveDrawer(null);
+              setInspected(null);
+            }
+          }}
+          style={{
+            position: 'fixed',
+            inset: 0,
+            zIndex: 30,
+            background: 'rgba(6, 4, 10, 0.72)',
+            display: 'grid',
+            placeItems: 'center',
+            padding: '74px 18px 22px',
+          }}
+        >
+          <div
+            className="rpg-baroque-console"
+            style={{
+              width: '100%',
+              maxWidth: activeDrawer === 'vocation' ? '920px' : '860px',
+              maxHeight: '100%',
+              overflowY: 'auto',
+              padding: '16px',
+              display: 'flex',
+              flexDirection: 'column',
+              gap: '12px',
+            }}
+          >
+            <BaroqueCorners size={11} />
+
+            {/* Drawer Header */}
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '12px' }}>
+              <div>
+                <h2
+                  style={{
+                    fontFamily: 'var(--font-title)',
+                    fontSize: '20px',
+                    color: 'var(--ui-gold-bright)',
+                    margin: 0,
+                    letterSpacing: '1.5px',
+                  }}
+                >
+                  {activeDrawer === 'vault'
+                    ? 'IRON DEPOT VAULT & EXPEDITION PACK'
+                    : activeDrawer === 'merchant'
+                      ? 'MERCHANT ALDRIC — TEMPLE SUPPLIES'
+                      : 'VOCATION ALTAR — CHOOSE YOUR CALLING'}
+                </h2>
+                <div style={{ fontSize: '9px', color: '#b5acc2', marginTop: '2px' }}>
+                  {activeDrawer === 'vault'
+                    ? 'TRANSACTIONAL STAGING — YOUR VAULT IS SAFE UNTIL YOU DESCEND'
+                    : activeDrawer === 'merchant'
+                      ? 'PURCHASES ARE STORED SAFELY IN YOUR IRON DEPOT VAULT'
+                      : 'SWITCH CLASS LIVE IN THE SANCTUARY HALL BEFORE DESCENDING'}
+                </div>
+              </div>
+
+              <button
+                type="button"
+                onClick={() => {
+                  setActiveDrawer(null);
+                  setInspected(null);
+                }}
+                className="rpg-well"
+                style={{
+                  padding: '6px 12px',
+                  fontSize: '9px',
+                  color: '#fef08a',
+                  borderColor: '#c89b3c',
+                  cursor: 'pointer',
+                }}
+              >
+                ✕ CLOSE (ESC)
+              </button>
+            </div>
+
+            {/* VAULT DRAWER */}
+            {activeDrawer === 'vault' && (
+              <div style={{ display: 'grid', gridTemplateColumns: '1.25fr 1fr', gap: '12px' }}>
+                <div className="rpg-iron-panel" style={{ padding: '12px', display: 'flex', flexDirection: 'column', gap: '8px' }}>
+                  <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '9px' }}>
+                    <span style={{ color: 'var(--ui-gold-bright)' }}>IRON DEPOT VAULT</span>
+                    <span style={{ color: '#b5acc2' }}>LMB PACK • RMB SELL</span>
+                  </div>
+                  <div style={{ display: 'grid', gridTemplateColumns: 'repeat(6, 1fr)', gap: '5px', maxHeight: '164px', overflowY: 'auto' }}>
+                    {depotCells.map((stack, i) => {
+                      const def = stack ? getItemDef(stack.itemId) : undefined;
+                      return (
+                        <button
+                          key={stack ? stack.itemId : `empty_vault_${i}`}
+                          type="button"
+                          aria-disabled={!stack}
+                          onClick={() => stack && stageFromVault(stack.itemId)}
+                          onContextMenu={(e) => {
+                            e.preventDefault();
+                            if (stack) sellFromVault(stack.itemId);
+                          }}
+                          onMouseEnter={() =>
+                            def &&
+                            setInspected({
+                              kind: 'item',
+                              def,
+                              hint:
+                                def.category === 'equipment'
+                                  ? `LMB to equip & risk • RMB to sell (+${def.sellValue} gp).`
+                                  : `LMB to pack 1 • RMB to sell (+${def.sellValue} gp).`,
+                            })
+                          }
+                          onMouseLeave={() => setInspected(null)}
+                          className="rpg-slot"
+                          style={{
+                            height: '46px',
+                            position: 'relative',
+                            display: 'grid',
+                            placeItems: 'center',
+                            cursor: stack ? 'pointer' : 'default',
+                            borderColor: def ? RARITY_BORDER[def.rarity] : undefined,
+                            opacity: stack ? 1 : 0.45,
+                          }}
+                        >
+                          {stack && def && (
+                            <>
+                              <img
+                                src={getItemIconUrl(stack.itemId)}
+                                alt={def.name}
+                                style={{ width: '32px', height: '32px', imageRendering: 'pixelated' }}
+                              />
+                              <span
+                                style={{
+                                  position: 'absolute',
+                                  bottom: '1px',
+                                  right: '2px',
+                                  fontSize: '9px',
+                                  color: '#fef08a',
+                                  background: 'rgba(10,8,14,0.75)',
+                                  padding: '0 2px',
+                                }}
+                              >
+                                {stack.count}
+                              </span>
+                            </>
+                          )}
+                        </button>
+                      );
+                    })}
+                  </div>
+
+                  <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '9px', marginTop: '4px' }}>
+                    <span style={{ color: '#f87171' }}>EXTRA RUN PACK (RISKED)</span>
+                    <span style={{ color: '#b5acc2' }}>CLICK TO RETURN</span>
+                  </div>
+                  <div style={{ display: 'grid', gridTemplateColumns: 'repeat(6, 1fr)', gap: '5px' }}>
+                    {packCells.map((stack, i) => {
+                      const def = stack ? getItemDef(stack.itemId) : undefined;
+                      return (
+                        <button
+                          key={stack ? stack.itemId : `empty_pack_${i}`}
+                          type="button"
+                          aria-disabled={!stack}
+                          onClick={() => stack && unstageBackpack(stack.itemId)}
+                          onMouseEnter={() =>
+                            def &&
+                            setInspected({
+                              kind: 'item',
+                              def,
+                              hint: 'Risked on this run! Click to return safely to Depot Vault.',
+                            })
+                          }
+                          onMouseLeave={() => setInspected(null)}
+                          className="rpg-slot"
+                          style={{
+                            height: '46px',
+                            position: 'relative',
+                            display: 'grid',
+                            placeItems: 'center',
+                            cursor: stack ? 'pointer' : 'default',
+                            borderColor: stack ? '#c89b3c' : undefined,
+                            opacity: stack ? 1 : 0.45,
+                          }}
+                        >
+                          {stack && def && (
+                            <>
+                              <img
+                                src={getItemIconUrl(stack.itemId)}
+                                alt={def.name}
+                                style={{ width: '32px', height: '32px', imageRendering: 'pixelated' }}
+                              />
+                              <span
+                                style={{
+                                  position: 'absolute',
+                                  bottom: '1px',
+                                  right: '2px',
+                                  fontSize: '9px',
+                                  color: '#fef08a',
+                                  background: 'rgba(10,8,14,0.75)',
+                                  padding: '0 2px',
+                                }}
+                              >
+                                {stack.count}
+                              </span>
+                            </>
+                          )}
+                        </button>
+                      );
+                    })}
+                  </div>
+                  <div style={{ fontFamily: 'var(--font-log)', fontSize: '14px', color: '#b5acc2' }}>
+                    + Free starter kit: 4 HP pots, {vocationId === 'sorcerer' || vocationId === 'druid' ? '5' : vocationId === 'paladin' ? '4' : '3'} MP pots, 2 Fireball Runes, 2 Arcane Walls.
+                  </div>
+                </div>
+
+                {/* Right column: Equipped Loadout + AoL Seal + Recent Expeditions */}
+                <div className="rpg-iron-panel" style={{ padding: '12px', display: 'flex', flexDirection: 'column', gap: '10px' }}>
+                  <div style={{ fontSize: '9px', color: 'var(--ui-gold-bright)' }}>
+                    EQUIPPED LOADOUT (GOLD = RISKED DEPOT GEAR)
+                  </div>
+                  <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: '6px' }}>
+                    {PREVIEW_SLOTS.map((slot) => {
+                      const itemId = previewGear[slot];
+                      const def = itemId ? getItemDef(itemId) : undefined;
+                      const isRisked = Boolean(stagedEquipment[slot]);
+                      return (
+                        <button
+                          key={slot}
+                          type="button"
+                          onClick={() => isRisked && unstageEquipment(slot)}
+                          onMouseEnter={() =>
+                            def &&
+                            setInspected({
+                              kind: 'item',
+                              def,
+                              hint: isRisked
+                                ? 'Risked Depot Relic — click to return safely to Vault.'
+                                : 'Starter vocation equipment (free).',
+                            })
+                          }
+                          onMouseLeave={() => setInspected(null)}
+                          className="rpg-slot"
+                          style={{
+                            height: '48px',
+                            display: 'grid',
+                            placeItems: 'center',
+                            cursor: isRisked ? 'pointer' : 'help',
+                            borderColor: isRisked ? '#f0c75e' : def ? RARITY_BORDER[def.rarity] : undefined,
+                            boxShadow: isRisked ? 'inset 0 0 8px rgba(240,199,94,0.32)' : undefined,
+                          }}
+                        >
+                          {def ? (
+                            <img
+                              src={getItemIconUrl(def.id)}
+                              alt={def.name}
+                              style={{ width: '34px', height: '34px', imageRendering: 'pixelated' }}
+                            />
+                          ) : (
+                            <span style={{ fontSize: '9px', color: '#7c728d' }}>
+                              {slot.slice(0, 4).toUpperCase()}
+                            </span>
+                          )}
+                        </button>
+                      );
+                    })}
+                  </div>
+
+                  <div
+                    className="rpg-well"
+                    style={{
+                      padding: '8px 10px',
+                      borderColor: hasAoL ? '#4ade80' : '#ef4444',
+                    }}
+                  >
+                    <div style={{ fontSize: '9px', color: hasAoL ? '#4ade80' : '#ff4d4d', display: 'flex', alignItems: 'center', gap: '6px' }}>
+                      {hasAoL ? <ShieldIcon size={12} color="#4ade80" /> : <SkullIcon size={12} color="#ff4d4d" />}
+                      {hasAoL ? 'PROTECTED BY AMULET OF LOSS' : 'UNPROTECTED HARDCORE DESCENT'}
+                    </div>
+                    <div style={{ fontFamily: 'var(--font-log)', fontSize: '14px', color: '#d4cedb', marginTop: '2px', lineHeight: 1.15 }}>
+                      {hasAoL
+                        ? 'Shatters on death to save all equipped gear & backpack items back to Vault.'
+                        : 'Dying destroys all risked gear, backpack loot, and unbanked Gold.'}
+                    </div>
+                  </div>
+
+                  <div style={{ fontSize: '9px', color: '#b5acc2' }}>RECENT EXPEDITIONS</div>
+                  <div className="rpg-well" style={{ padding: '6px 8px', height: '94px', overflowY: 'auto', fontFamily: 'var(--font-log)', fontSize: '14px' }}>
+                    {depot.runHistory.length === 0 ? (
+                      <div style={{ color: '#8d859c' }}>No expeditions yet. Descend and survive!</div>
+                    ) : (
+                      depot.runHistory.slice(0, 6).map((r, idx) => (
+                        <div key={idx} style={{ color: r.killerName ? '#f87171' : '#4ade80', marginBottom: '2px' }}>
+                          {r.vocationId.toUpperCase()} Lv.{r.level} • {r.kills} kills —{' '}
+                          {r.killerName ? `Slain by ${r.killerName}` : 'Extracted!'}
+                        </div>
+                      ))
+                    )}
+                  </div>
+                </div>
+              </div>
+            )}
+
+            {/* MERCHANT ALDRIC DRAWER */}
+            {activeDrawer === 'merchant' && (
+              <div className="rpg-iron-panel" style={{ padding: '14px', display: 'flex', flexDirection: 'column', gap: '12px' }}>
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '12px' }}>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
+                    <div className="rpg-slot" style={{ width: '44px', height: '44px', display: 'grid', placeItems: 'center', borderColor: '#4ade80' }}>
+                      <img src="/assets/sprites/sorcerer.png" alt="Merchant Aldric" style={{ width: '36px', height: '36px', imageRendering: 'pixelated' }} />
+                    </div>
+                    <div>
+                      <div style={{ fontSize: '11px', color: '#4ade80' }}>MERCHANT ALDRIC</div>
+                      <div style={{ fontFamily: 'var(--font-log)', fontSize: '15px', color: '#e2dce9' }}>
+                        "Every vial and rune goes straight to your Iron Vault. Never face a Cinderlord dry!"
+                      </div>
+                    </div>
+                  </div>
+                  <div className="rpg-well" style={{ padding: '6px 12px', borderColor: '#c89b3c', display: 'flex', alignItems: 'center', gap: '7px' }}>
+                    <img src="/assets/loot/loot_gold.png" alt="Gold" style={{ width: '18px', height: '18px', imageRendering: 'pixelated' }} />
+                    <span style={{ fontSize: '13px', color: 'var(--ui-gold-bright)' }}>{depot.gold} gp</span>
+                  </div>
+                </div>
+
+                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: '8px' }}>
+                  {TEMPLE_SHOP_IDS.map((id) => {
+                    const def = getItemDef(id);
+                    if (!def) return null;
+                    const canAfford = depot.gold >= def.shopPrice;
+                    return (
+                      <button
+                        key={id}
+                        type="button"
+                        aria-disabled={!canAfford}
+                        onClick={() => canAfford && buyTempleItem(id)}
+                        onMouseEnter={() =>
+                          setInspected({
+                            kind: 'item',
+                            def,
+                            hint: canAfford
+                              ? `Click to buy for ${def.shopPrice} gp into your Iron Vault.`
+                              : `Need ${def.shopPrice} gp (you have ${depot.gold} gp).`,
+                          })
+                        }
+                        onMouseLeave={() => setInspected(null)}
+                        className="rpg-slot"
+                        style={{
+                          padding: '10px 8px',
+                          display: 'flex',
+                          flexDirection: 'column',
+                          alignItems: 'center',
+                          gap: '5px',
+                          cursor: canAfford ? 'pointer' : 'help',
+                          opacity: canAfford ? 1 : 0.48,
+                          borderColor: canAfford ? RARITY_BORDER[def.rarity] : undefined,
+                        }}
+                      >
+                        <img src={getItemIconUrl(id)} alt={def.name} style={{ width: '36px', height: '36px', imageRendering: 'pixelated' }} />
+                        <span style={{ fontSize: '9px', color: def.colorHex, textAlign: 'center' }}>{def.name}</span>
+                        <span style={{ fontSize: '10px', color: canAfford ? '#f0c75e' : '#9c92aa' }}>{def.shopPrice} gp</span>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
+
+            {/* VOCATION ALTAR DRAWER */}
+            {activeDrawer === 'vocation' && (
+              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: '10px' }}>
+                {(['knight', 'sorcerer', 'paladin', 'druid'] as VocationId[]).map((vid) => {
+                  const v = VOCATIONS[vid];
+                  const selected = vocationId === vid;
+                  const starterSpells = v.startingSpells
+                    .filter((id) => id !== 'cure_poison' && id !== 'lantern_light' && id !== 'haste')
+                    .map((id) => getSpellDef(id))
+                    .filter((s): s is SpellDef => Boolean(s))
+                    .slice(0, 4);
+
+                  return (
+                    <div
+                      key={vid}
+                      onClick={() => selectVocation(vid)}
+                      className={selected ? 'rpg-gold-frame' : 'rpg-iron-panel'}
+                      style={{
+                        padding: '12px 10px',
+                        cursor: 'pointer',
+                        display: 'flex',
+                        flexDirection: 'column',
+                        alignItems: 'center',
+                        gap: '7px',
+                        background: selected
+                          ? 'radial-gradient(circle at 50% 35%, rgba(200,155,60,0.22) 0%, rgba(24,19,32,0.96) 72%)'
+                          : undefined,
+                      }}
+                    >
+                      <div style={{ fontFamily: 'var(--font-title)', fontSize: '14px', color: selected ? '#fef08a' : v.accentColor, letterSpacing: '1.2px' }}>
+                        {v.name.toUpperCase()}
+                      </div>
+                      <img
+                        src={`/assets/sprites/${vid}.png`}
+                        alt={v.name}
+                        style={{ width: '76px', height: '76px', imageRendering: 'pixelated', objectFit: 'contain' }}
+                      />
+                      <div style={{ fontFamily: 'var(--font-log)', fontSize: '14px', color: '#d4cedb', textAlign: 'center', lineHeight: 1.15, minHeight: '48px' }}>
+                        {v.tagline}
+                      </div>
+                      <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '4px', width: '100%', fontSize: '9px', textAlign: 'center' }}>
+                        <div className="rpg-slot" style={{ padding: '3px', color: '#f87171' }}>HP {v.baseHp}</div>
+                        <div className="rpg-slot" style={{ padding: '3px', color: '#60a5fa' }}>MP {v.baseMana}</div>
+                      </div>
+                      <div style={{ display: 'flex', gap: '4px', marginTop: '2px' }}>
+                        {starterSpells.map((sp) => (
+                          <div
+                            key={sp.id}
+                            onMouseEnter={() => setInspected({ kind: 'spell', spell: sp })}
+                            onMouseLeave={() => setInspected(null)}
+                            className="rpg-slot"
+                            style={{ width: '28px', height: '28px', display: 'grid', placeItems: 'center', borderColor: sp.colorHex }}
+                          >
+                            <img src={getActionIconUrl(sp.id)} alt={sp.name} style={{ width: '22px', height: '22px', imageRendering: 'pixelated' }} />
+                          </div>
+                        ))}
+                      </div>
+                      <div style={{ fontSize: '8px', color: selected ? '#4ade80' : '#b5acc2', marginTop: '2px' }}>
+                        {selected ? '★ ACTIVE IN HALL' : 'CLICK TO SELECT'}
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+
+            {/* Shared Gilded Item / Spell Inspector Bar */}
+            <div
+              className="rpg-well"
+              style={{
+                padding: '9px 12px',
+                minHeight: '54px',
+                display: 'flex',
+                alignItems: 'center',
+                gap: '12px',
+                borderColor: '#655b75',
+              }}
+            >
+              {inspected?.kind === 'item' ? (
+                <>
+                  <div
+                    className="rpg-slot"
+                    style={{
+                      width: '38px',
+                      height: '38px',
+                      display: 'grid',
+                      placeItems: 'center',
+                      borderColor: RARITY_BORDER[inspected.def.rarity],
+                      flexShrink: 0,
+                    }}
+                  >
+                    <img src={getItemIconUrl(inspected.def.id)} alt={inspected.def.name} style={{ width: '30px', height: '30px', imageRendering: 'pixelated' }} />
+                  </div>
+                  <div>
+                    <div style={{ fontSize: '10px', color: inspected.def.colorHex, display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
+                      <span>{inspected.def.name}</span>
+                      <span style={{ fontSize: '9px', color: '#b5acc2' }}>[{inspected.def.rarity.toUpperCase()}]</span>
+                      {formatItemStats(inspected.def) && (
+                        <span style={{ fontSize: '9px', color: '#4ade80' }}>{formatItemStats(inspected.def)}</span>
+                      )}
+                    </div>
+                    <div style={{ fontFamily: 'var(--font-log)', fontSize: '15px', color: '#e2dce9', marginTop: '2px' }}>
+                      {inspected.def.description}{' '}
+                      <span style={{ color: '#f0c75e' }}>({inspected.hint})</span>
+                    </div>
+                  </div>
+                </>
+              ) : inspected?.kind === 'spell' ? (
+                <>
+                  <div className="rpg-slot" style={{ width: '38px', height: '38px', display: 'grid', placeItems: 'center', borderColor: inspected.spell.colorHex, flexShrink: 0 }}>
+                    <img src={getActionIconUrl(inspected.spell.id)} alt={inspected.spell.name} style={{ width: '30px', height: '30px', imageRendering: 'pixelated' }} />
+                  </div>
+                  <div>
+                    <div style={{ fontSize: '10px', color: inspected.spell.glowHex, display: 'flex', alignItems: 'center', gap: '8px' }}>
+                      <span>{inspected.spell.name}</span>
+                      <span style={{ fontSize: '9px', color: '#93c5fd' }}>{inspected.spell.manaCost} MP</span>
+                      <span style={{ fontSize: '9px', color: '#b5acc2' }}>CD {inspected.spell.cooldown.toFixed(1)}s</span>
+                    </div>
+                    <div style={{ fontFamily: 'var(--font-log)', fontSize: '15px', color: '#e2dce9', marginTop: '2px' }}>
+                      {inspected.spell.description}
+                    </div>
+                  </div>
+                </>
+              ) : (
+                <div style={{ fontFamily: 'var(--font-log)', fontSize: '15px', color: '#b5acc2' }}>
+                  Hover over any relic, potion, rune, or starter spell icon to inspect its full stats and effects.
+                </div>
+              )}
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}

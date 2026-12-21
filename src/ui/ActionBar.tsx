@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { getItemDef } from '../data/items';
 import { getSpellDef } from '../data/spells';
 import { getVocationActionSlots, getVocationHealSpell } from '../input/inputManager';
+import { BaroqueCorners, VitalOrb } from './BaroqueFrame';
 import type { HudSnapshot } from './hudSnapshot';
 import { LockIcon } from './PixelIcons';
 import { getActionIconUrl } from './spellIcons';
@@ -49,12 +50,16 @@ export function ActionBar({ hud, onTriggerAction }: ActionBarProps) {
   const wallRuneCount = getBackpackCount(hud, 'rune_barrier');
   const extraRingCount = hud.backpack.filter((s) => getItemDef(s.itemId)?.slot === 'ring').length;
 
+  const hpPct = (hud.hp / Math.max(1, hud.maxHp)) * 100;
+  const xpPct = Math.max(0, Math.min(100, (hud.xp / Math.max(1, hud.xpToNext)) * 100));
+  const arcaneShieldActive = hud.statuses.some((s) => s.type === 'magic_shield');
+
   return (
     <div
       style={{
         position: 'fixed',
         left: '50%',
-        bottom: '12px',
+        bottom: '10px',
         transform: 'translateX(-50%)',
         display: 'flex',
         flexDirection: 'column',
@@ -68,18 +73,20 @@ export function ActionBar({ hud, onTriggerAction }: ActionBarProps) {
         <div
           className="rpg-gold-frame"
           style={{
-            marginBottom: '8px',
+            marginBottom: '10px',
             padding: '8px 12px',
             width: '320px',
-            backgroundColor: 'rgba(18, 15, 23, 0.96)',
+            backgroundColor: 'rgba(18, 15, 23, 0.97)',
             pointerEvents: 'none',
+            position: 'relative',
           }}
         >
+          <BaroqueCorners size={9} />
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '8px' }}>
             <span style={{ fontSize: '11px', color: '#fef08a' }}>{tooltip.title}</span>
             <span
               style={{
-                fontSize: '8px',
+                fontSize: '9px',
                 padding: '2px 5px',
                 border: `1px solid ${tooltip.tagColor}`,
                 color: tooltip.tagColor,
@@ -88,7 +95,7 @@ export function ActionBar({ hud, onTriggerAction }: ActionBarProps) {
               {tooltip.tag}
             </span>
           </div>
-          <div style={{ display: 'flex', gap: '12px', fontSize: '9px', color: '#9c92aa', marginTop: '4px' }}>
+          <div style={{ display: 'flex', gap: '12px', fontSize: '9px', color: '#b5acc2', marginTop: '4px' }}>
             <span>KEY: {tooltip.hotkey}</span>
             {tooltip.manaCost !== undefined && tooltip.manaCost > 0 && (
               <span style={{ color: '#60a5fa' }}>MANA: {tooltip.manaCost}</span>
@@ -119,18 +126,38 @@ export function ActionBar({ hud, onTriggerAction }: ActionBarProps) {
         </div>
       )}
 
-      {/* Ornate Iron & Gold 2-Row RPG Dock */}
+      {/* Iconic Diablo II x Tibia Sculpted Baroque Bottom Console: [HP ORB] === [GILDED ACTION DOCK + XP] === [MP ORB] */}
       <div
-        className="rpg-dock"
         style={{
-          padding: '7px 12px',
           display: 'flex',
-          flexDirection: 'column',
           alignItems: 'center',
-          gap: '6px',
           pointerEvents: 'auto',
         }}
       >
+        {/* Left Liquid Crimson HP Orb */}
+        <div style={{ marginRight: '-12px', zIndex: 4 }}>
+          <VitalOrb
+            kind="hp"
+            current={hud.hp}
+            max={hud.maxHp}
+            size={88}
+            lowAlert={hpPct > 0 && hpPct <= 30}
+          />
+        </div>
+
+        {/* Center Ornate Baroque 2-Row RPG Dock with Corner Clasps & Inlaid XP Track */}
+        <div
+          className="rpg-baroque-console"
+          style={{
+            padding: '7px 18px 6px',
+            display: 'flex',
+            flexDirection: 'column',
+            alignItems: 'center',
+            gap: '5px',
+            zIndex: 2,
+          }}
+        >
+          <BaroqueCorners size={10} />
         {/* TOP ROW: 8 Vocation Combat Spells (50x50 showcase icons) */}
         <div style={{ display: 'flex', alignItems: 'center', gap: '5px' }}>
           {actionSlots.map((spellId, idx) => (
@@ -281,6 +308,34 @@ export function ActionBar({ hud, onTriggerAction }: ActionBarProps) {
             accent="#f0c75e"
             onTrigger={() => onTriggerAction('quick_swap_ring')}
             onHover={setTooltip}
+          />
+        </div>
+
+          {/* Inlaid Molten-Gold Experience Bar along the Console Base */}
+          <div
+            className="rpg-bar-track"
+            style={{ width: '100%', height: '6px', marginTop: '2px', borderColor: '#6d5424' }}
+            title={`Experience: ${hud.xp} / ${hud.xpToNext} (Level ${hud.level})`}
+          >
+            <div
+              style={{
+                width: `${xpPct}%`,
+                height: '100%',
+                background: 'linear-gradient(90deg, #92400e, #f0c75e, #fef08a)',
+                transition: 'width 120ms ease',
+              }}
+            />
+          </div>
+        </div>
+
+        {/* Right Liquid Sapphire Mana Orb */}
+        <div style={{ marginLeft: '-12px', zIndex: 4 }}>
+          <VitalOrb
+            kind="mp"
+            current={hud.mana}
+            max={hud.maxMana}
+            size={88}
+            arcaneShieldActive={arcaneShieldActive}
           />
         </div>
       </div>
