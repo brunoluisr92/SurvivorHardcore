@@ -6,6 +6,7 @@ import { getVocationActionSlots, getVocationHealSpell } from '../input/inputMana
 import type { GameSimulation } from '../sim/engine';
 import { TILE_WALL } from '../sim/mapGrid';
 import type { HudSnapshot, ServerLogLine } from './hudSnapshot';
+import { getActionIconUrl } from './spellIcons';
 
 interface HudOverlayProps {
   hud: HudSnapshot;
@@ -30,10 +31,11 @@ function getBackpackCount(hud: HudSnapshot, itemId: string): number {
 }
 
 const STATUS_LABELS: Record<string, { label: string; color: string }> = {
-  magic_shield: { label: 'UTAMO', color: '#3b82f6' },
+  magic_shield: { label: 'SHIELD', color: '#3b82f6' },
   haste: { label: 'HASTE', color: '#38bdf8' },
-  blood_rage: { label: 'UTITO', color: '#ef4444' },
-  light: { label: 'LUX', color: '#facc15' },
+  blood_rage: { label: 'RAGE', color: '#ef4444' },
+  iron_guard: { label: 'GUARD', color: '#cbd5e1' },
+  light: { label: 'LIGHT', color: '#facc15' },
   paralyze: { label: 'PARALYZED', color: '#a855f7' },
   poison: { label: 'POISONED', color: '#4ade80' },
   burn: { label: 'BURNING', color: '#f97316' },
@@ -123,9 +125,9 @@ export function HudOverlay({
     getBackpackCount(hud, 'health_potion') + getBackpackCount(hud, 'strong_health_potion');
   const mpPotCount =
     getBackpackCount(hud, 'mana_potion') + getBackpackCount(hud, 'strong_mana_potion');
-  const sdCount = getBackpackCount(hud, 'rune_sd');
-  const gfbCount = getBackpackCount(hud, 'rune_gfb');
-  const mwallCount = getBackpackCount(hud, 'rune_mwall');
+  const deathRuneCount = getBackpackCount(hud, 'rune_death');
+  const fireballRuneCount = getBackpackCount(hud, 'rune_fireball');
+  const wallRuneCount = getBackpackCount(hud, 'rune_barrier');
 
   return (
     <div
@@ -454,29 +456,35 @@ export function HudOverlay({
           </div>
         </div>
 
-        {/* Classic Action Bar */}
+        {/* Pixel-Icon RPG Action Bar */}
         <div
           className="rpg-frame"
           style={{
-            padding: '6px 8px',
+            padding: '5px 7px',
             display: 'flex',
             alignItems: 'center',
-            gap: '5px',
+            gap: '4px',
             pointerEvents: 'auto',
             marginRight: 'auto',
           }}
         >
-          {/* Quick Heal */}
+          {/* Quick Heal + Cure Poison */}
           <SpellSlotButton
             hotkey="SPC"
             spellId={healSpellId}
             hud={hud}
             onClick={() => onTriggerAction(healSpellId)}
           />
+          <SpellSlotButton
+            hotkey="V"
+            spellId="cure_poison"
+            hud={hud}
+            onClick={() => onTriggerAction('cure_poison')}
+          />
 
           <div style={{ width: '2px', height: '42px', background: '#352f3f' }} />
 
-          {/* 6 Vocation Spells */}
+          {/* 8 Vocation Spells */}
           {actionSlots.map((spellId, idx) => (
             <SpellSlotButton
               key={spellId}
@@ -487,10 +495,27 @@ export function HudOverlay({
             />
           ))}
 
+          {/* Dedicated Utility: Torchlight (F) + Haste (SHF for Sorcerer) */}
+          <SpellSlotButton
+            hotkey="F"
+            spellId="lantern_light"
+            hud={hud}
+            onClick={() => onTriggerAction('lantern_light')}
+          />
+          {hud.vocationId === 'sorcerer' && (
+            <SpellSlotButton
+              hotkey="SHF"
+              spellId="haste"
+              hud={hud}
+              onClick={() => onTriggerAction('haste')}
+            />
+          )}
+
           <div style={{ width: '2px', height: '42px', background: '#352f3f' }} />
 
           {/* Potions */}
           <UtilitySlotButton
+            actionId="use_hp_potion"
             hotkey="Q"
             label="HP"
             count={hpPotCount}
@@ -499,6 +524,7 @@ export function HudOverlay({
             onClick={() => onTriggerAction('use_hp_potion')}
           />
           <UtilitySlotButton
+            actionId="use_mp_potion"
             hotkey="E"
             label="MP"
             count={mpPotCount}
@@ -511,32 +537,36 @@ export function HudOverlay({
 
           {/* Runes & Ring Swap */}
           <UtilitySlotButton
+            actionId="rune_death"
             hotkey="Z"
-            label="SD"
-            count={sdCount}
-            color="#a855f7"
+            label="DTH"
+            count={deathRuneCount}
+            color="#c084fc"
             cd={hud.groupCooldowns.attack}
-            onClick={() => onTriggerAction('rune_sd')}
+            onClick={() => onTriggerAction('rune_death')}
           />
           <UtilitySlotButton
+            actionId="rune_fireball"
             hotkey="X"
-            label="GFB"
-            count={gfbCount}
-            color="#f26419"
+            label="FBL"
+            count={fireballRuneCount}
+            color="#fb923c"
             cd={hud.groupCooldowns.attack}
-            onClick={() => onTriggerAction('rune_gfb')}
+            onClick={() => onTriggerAction('rune_fireball')}
           />
           <UtilitySlotButton
+            actionId="rune_barrier"
             hotkey="C"
-            label="MW"
-            count={mwallCount}
+            label="WLL"
+            count={wallRuneCount}
             color="#38bdf8"
             cd={hud.groupCooldowns.support}
-            onClick={() => onTriggerAction('rune_mwall')}
+            onClick={() => onTriggerAction('rune_barrier')}
           />
           <UtilitySlotButton
+            actionId="quick_swap_ring"
             hotkey="R"
-            label="RING"
+            label="RNG"
             count={
               hud.backpack.filter((s) => getItemDef(s.itemId)?.slot === 'ring').length
             }
@@ -570,19 +600,20 @@ function SpellSlotButton({
   const activeCd = Math.max(spellCd, groupCd);
   const manaCost = Math.round(spell.manaCost * hud.stats.manaCostMult);
   const enoughMana = hud.mana >= manaCost;
+  const iconUrl = getActionIconUrl(spellId);
 
   return (
     <button
       type="button"
       onClick={onClick}
       disabled={!unlocked}
-      title={`${spell.name} ("${spell.incantation}") — ${manaCost} MP — ${spell.description}`}
+      title={`${spell.name} (${manaCost} MP) — ${spell.description}`}
       className="rpg-well"
       style={{
-        width: '56px',
+        width: '48px',
         height: '48px',
         position: 'relative',
-        padding: '3px',
+        padding: '2px',
         display: 'flex',
         flexDirection: 'column',
         justifyContent: 'space-between',
@@ -590,30 +621,59 @@ function SpellSlotButton({
         cursor: unlocked ? 'pointer' : 'not-allowed',
         opacity: !unlocked ? 0.35 : enoughMana ? 1 : 0.6,
         borderColor: unlocked && activeCd <= 0 && enoughMana ? spell.colorHex : undefined,
+        overflow: 'hidden',
       }}
     >
-      <div style={{ width: '100%', display: 'flex', justifyContent: 'space-between', fontSize: '8px', color: '#c4bcd0' }}>
+      <img
+        src={iconUrl}
+        alt={spell.name}
+        style={{
+          position: 'absolute',
+          inset: '3px',
+          width: 'calc(100% - 6px)',
+          height: 'calc(100% - 6px)',
+          imageRendering: 'pixelated',
+          opacity: unlocked ? 0.92 : 0.35,
+          pointerEvents: 'none',
+        }}
+      />
+      <div
+        style={{
+          position: 'relative',
+          zIndex: 1,
+          width: '100%',
+          display: 'flex',
+          justifyContent: 'space-between',
+          fontSize: '7px',
+          color: '#f8fafc',
+          textShadow: '1px 1px 0 #000',
+        }}
+      >
         <span>{hotkey}</span>
-        <span style={{ color: '#60a5fa' }}>{manaCost}</span>
+        <span style={{ color: '#93c5fd' }}>{manaCost}</span>
       </div>
       <div
         style={{
-          fontSize: '8px',
-          color: spell.glowHex,
+          position: 'relative',
+          zIndex: 1,
+          fontSize: '7px',
+          color: '#fefce8',
           textAlign: 'center',
-          lineHeight: 1.05,
-          wordBreak: 'break-word',
-          textShadow: '1px 1px 0 #09070c',
+          lineHeight: 1,
+          background: 'rgba(12, 10, 14, 0.72)',
+          padding: '1px 2px',
+          width: '100%',
         }}
       >
-        {unlocked ? spell.incantation.replace('exevo ', '').replace('gran mas ', 'mas ') : `LV.${spell.unlockLevel}`}
+        {unlocked ? spell.shortLabel : `LV.${spell.unlockLevel}`}
       </div>
       {activeCd > 0 && unlocked && (
         <div
           style={{
             position: 'absolute',
             inset: 0,
-            background: 'rgba(12, 10, 14, 0.72)',
+            zIndex: 2,
+            background: 'rgba(12, 10, 14, 0.74)',
             display: 'grid',
             placeItems: 'center',
             fontSize: '10px',
@@ -628,6 +688,7 @@ function SpellSlotButton({
 }
 
 function UtilitySlotButton({
+  actionId,
   hotkey,
   label,
   count,
@@ -635,6 +696,7 @@ function UtilitySlotButton({
   cd,
   onClick,
 }: {
+  actionId: string;
   hotkey: string;
   label: string;
   count: number;
@@ -642,6 +704,7 @@ function UtilitySlotButton({
   cd: number;
   onClick: () => void;
 }) {
+  const iconUrl = getActionIconUrl(actionId);
   return (
     <button
       type="button"
@@ -652,24 +715,62 @@ function UtilitySlotButton({
         width: '44px',
         height: '48px',
         position: 'relative',
-        padding: '3px',
+        padding: '2px',
         display: 'flex',
         flexDirection: 'column',
         justifyContent: 'space-between',
         alignItems: 'center',
         cursor: count > 0 ? 'pointer' : 'not-allowed',
         opacity: count > 0 ? 1 : 0.35,
+        overflow: 'hidden',
       }}
     >
-      <span style={{ fontSize: '8px', color: '#c4bcd0', alignSelf: 'flex-start' }}>{hotkey}</span>
-      <span style={{ fontSize: '9px', color, textShadow: '1px 1px 0 #09070c' }}>{label}</span>
-      <span style={{ fontSize: '8px', color: '#f8fafc' }}>x{count}</span>
+      <img
+        src={iconUrl}
+        alt={label}
+        style={{
+          position: 'absolute',
+          inset: '3px',
+          width: 'calc(100% - 6px)',
+          height: 'calc(100% - 6px)',
+          imageRendering: 'pixelated',
+          opacity: 0.9,
+          pointerEvents: 'none',
+        }}
+      />
+      <span
+        style={{
+          position: 'relative',
+          zIndex: 1,
+          fontSize: '7px',
+          color: '#f8fafc',
+          alignSelf: 'flex-start',
+          textShadow: '1px 1px 0 #000',
+        }}
+      >
+        {hotkey}
+      </span>
+      <span
+        style={{
+          position: 'relative',
+          zIndex: 1,
+          fontSize: '8px',
+          color,
+          background: 'rgba(12, 10, 14, 0.75)',
+          padding: '1px 3px',
+          width: '100%',
+          textAlign: 'center',
+        }}
+      >
+        x{count}
+      </span>
       {cd > 0 && count > 0 && (
         <div
           style={{
             position: 'absolute',
             inset: 0,
-            background: 'rgba(12, 10, 14, 0.72)',
+            zIndex: 2,
+            background: 'rgba(12, 10, 14, 0.74)',
             display: 'grid',
             placeItems: 'center',
             fontSize: '9px',

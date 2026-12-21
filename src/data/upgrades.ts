@@ -18,9 +18,9 @@ export const UPGRADES: UpgradeDef[] = [
     tag: 'defense',
   },
   {
-    id: 'exori_reach',
+    id: 'cleave_reach',
     name: 'Wide Cleave',
-    description: '+18% radius and +15% damage on exori & exori gran.',
+    description: '+18% radius and +15% damage on Cleave, Sweep & Fierce Cleave.',
     vocation: 'knight',
     maxStacks: 3,
     tag: 'offense',
@@ -36,7 +36,7 @@ export const UPGRADES: UpgradeDef[] = [
   {
     id: 'wave_mastery',
     name: 'Seismic Waves',
-    description: '+18% Fire Wave width & Energy Beam power.',
+    description: '+18% Fire Wave, Storm Wave & Lightning Beam power.',
     vocation: 'sorcerer',
     maxStacks: 3,
     tag: 'offense',
@@ -59,7 +59,7 @@ export const UPGRADES: UpgradeDef[] = [
   },
   {
     id: 'swift_stride',
-    name: 'Tibian Stride',
+    name: 'Shadow Stride',
     description: '+14 Movement Speed for tighter diagonal kiting.',
     vocation: 'shared',
     maxStacks: 4,

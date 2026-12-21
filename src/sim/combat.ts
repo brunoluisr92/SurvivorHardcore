@@ -208,13 +208,18 @@ export function applyDamageToPlayer(
   }
   remaining = Math.max(1, remaining - armorRoll);
 
-  // 3. Elemental resistance
+  // 3. Elemental resistance + Iron Guard 60% damage reduction
   let resist = 0;
   if (element === 'fire') resist = stats.fireResist;
   else if (element === 'earth') resist = stats.earthResist;
   else if (element === 'physical') resist = stats.physicalResist;
 
-  const finalDamage = Math.max(1, Math.round(remaining * (1 - resist)));
+  let reduced = remaining * (1 - resist);
+  if (hasStatus(player.statuses, 'iron_guard')) {
+    reduced *= 0.4;
+  }
+
+  const finalDamage = Math.max(1, Math.round(reduced));
 
   // 4. Magic Shield (utamo vita or Energy Ring)
   const magicShieldActive =
@@ -245,7 +250,7 @@ export function applyDamageToPlayer(
       sim.emit({
         type: 'server_log',
         tone: 'danger',
-        text: 'Your Magic Shield (utamo vita) shattered! Mana depleted!',
+        text: 'Your Arcane Shield shattered! Mana depleted!',
       });
     }
 
@@ -307,7 +312,7 @@ export function applyManaDrainToPlayer(
     sim.emit({
       type: 'server_log',
       tone: 'danger',
-      text: `${sourceName} drained your Mana — utamo vita shattered!`,
+      text: `${sourceName} drained your Mana — Arcane Shield shattered!`,
     });
   }
   return drained;

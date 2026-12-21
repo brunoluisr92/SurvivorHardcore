@@ -219,13 +219,23 @@ function rollSpellPower(sim: GameSimulation, spell: SpellDef): number {
   }
 
   // Upgrade bonuses
-  const exoriUp = player.upgradeStacks['exori_reach'] ?? 0;
-  if ((spell.id === 'exori' || spell.id === 'exori_gran') && exoriUp > 0) {
-    scaled *= 1 + exoriUp * 0.15;
+  const cleaveUp = player.upgradeStacks['cleave_reach'] ?? 0;
+  if (
+    (spell.id === 'whirlwind_cleave' ||
+      spell.id === 'front_sweep' ||
+      spell.id === 'fierce_cleave') &&
+    cleaveUp > 0
+  ) {
+    scaled *= 1 + cleaveUp * 0.15;
   }
 
   const waveUp = player.upgradeStacks['wave_mastery'] ?? 0;
-  if ((spell.id === 'exevo_flam_hur' || spell.id === 'exevo_vis_lux') && waveUp > 0) {
+  if (
+    (spell.id === 'fire_wave' ||
+      spell.id === 'lightning_beam' ||
+      spell.id === 'storm_wave') &&
+    waveUp > 0
+  ) {
     scaled *= 1 + waveUp * 0.18;
   }
 
@@ -243,26 +253,28 @@ function executeSpellEffect(
   const stats = computePlayerStats(player);
 
   // Compute effective range / spread with upgrades
-  const exoriUp = player.upgradeStacks['exori_reach'] ?? 0;
+  const cleaveUp = player.upgradeStacks['cleave_reach'] ?? 0;
   const waveUp = player.upgradeStacks['wave_mastery'] ?? 0;
   const effRange =
-    (spell.id === 'exori' || spell.id === 'exori_gran')
-      ? spell.range * (1 + exoriUp * 0.18)
+    spell.id === 'whirlwind_cleave' || spell.id === 'fierce_cleave' || spell.id === 'front_sweep'
+      ? spell.range * (1 + cleaveUp * 0.18)
       : spell.range;
   const effSpread =
-    spell.id === 'exevo_flam_hur'
+    spell.id === 'fire_wave' || spell.id === 'storm_wave'
       ? spell.spread * (1 + waveUp * 0.18)
       : spell.spread;
 
   const heavy =
-    spell.id === 'exori_gran' ||
-    spell.id === 'exevo_gran_mas_vis' ||
-    spell.id === 'rune_sd';
+    spell.id === 'fierce_cleave' ||
+    spell.id === 'execution_strike' ||
+    spell.id === 'inferno_nova' ||
+    spell.id === 'sky_tempest' ||
+    spell.id === 'rune_death';
 
   sim.emit({
     type: 'spell_cast',
     spellId: spell.id,
-    incantation: spell.incantation,
+    shout: spell.shout,
     x: player.x,
     y: player.y,
     aimAngle,
@@ -274,10 +286,14 @@ function executeSpellEffect(
     colorHex: spell.colorHex,
     glowHex: spell.glowHex,
     heavy,
+    element: spell.element,
   });
 
   if (spell.cleansesParalyze) {
     removeStatus(player.statuses, 'paralyze');
+  }
+  if (spell.cleansesPoison) {
+    removeStatus(player.statuses, 'poison');
   }
 
   if (spell.shape === 'self') {
@@ -304,8 +320,21 @@ function executeSpellEffect(
     for (const m of nearby) {
       const angle = Math.atan2(m.y - player.y, m.x - player.x);
       const dmg = rollSpellPower(sim, spell);
-      const kb = spell.id === 'exori_gran' ? 210 : spell.id === 'exevo_gran_mas_vis' ? 140 : 120;
-      applyDamageToMonster(sim, m, dmg, spell.element, angle, kb, heavy);
+      const kb =
+        spell.id === 'fierce_cleave'
+          ? 210
+          : spell.id === 'sky_tempest' || spell.id === 'inferno_nova'
+            ? 150
+            : 120;
+      const dealt = applyDamageToMonster(sim, m, dmg, spell.element, angle, kb, heavy);
+      if (dealt > 0 && spell.appliesStatus) {
+        applyStatus(
+          m.statuses,
+          spell.appliesStatus.type,
+          spell.appliesStatus.duration,
+          spell.appliesStatus.magnitude,
+        );
+      }
     }
     return;
   }
@@ -373,7 +402,7 @@ function executeSpellEffect(
 
   if (spell.shape === 'projectile') {
     const dmg = rollSpellPower(sim, spell);
-    const speed = spell.id === 'rune_sd' ? 540 : 460;
+    const speed = spell.id === 'rune_death' ? 540 : spell.id === 'axe_throw' ? 460 : 490;
     sim.spawnProjectile({
       owner: 'player',
       x: player.x,
@@ -386,7 +415,7 @@ function executeSpellEffect(
       remainingDist: effRange,
       colorHex: spell.colorHex,
       glowHex: spell.glowHex,
-      kind: spell.id === 'rune_sd' ? 'sd' : 'weapon_throw',
+      kind: spell.id === 'rune_death' ? 'sd' : spell.id === 'axe_throw' ? 'weapon_throw' : 'bolt',
     });
   }
 }

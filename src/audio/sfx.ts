@@ -130,18 +130,18 @@ export class RetroSfxEngine {
         break;
       case 'spell_cast':
         if (!this.canPlay(`spell_${ev.spellId}`, 80)) break;
-        if (ev.spellId.startsWith('exura')) {
+        if (ev.spellId.startsWith('heal') || ev.spellId === 'wound_mend' || ev.spellId === 'cure_poison') {
           this.playTone(520, 980, 0.22, 'sine', 0.22);
-        } else if (ev.spellId.includes('flam') || ev.spellId === 'rune_gfb') {
+        } else if (ev.element === 'fire') {
           this.playNoise(0.28, 650, 0.28);
           this.playTone(220, 85, 0.25, 'sawtooth', 0.18);
-        } else if (ev.spellId.includes('vis')) {
+        } else if (ev.element === 'energy' && ev.shape !== 'self') {
           this.playTone(760, 190, 0.22, 'sawtooth', 0.24);
           this.playNoise(0.14, 2800, 0.2);
-        } else if (ev.spellId.includes('exori')) {
+        } else if (ev.element === 'physical' && ev.shape !== 'self') {
           this.playNoise(0.18, 1200, 0.26);
           this.playTone(300, 110, 0.18, 'square', 0.22);
-        } else if (ev.spellId === 'utamo_vita') {
+        } else if (ev.spellId === 'arcane_shield' || ev.spellId === 'iron_guard') {
           this.playTone(340, 720, 0.28, 'triangle', 0.22);
         } else {
           this.playTone(440, 680, 0.16, 'triangle', 0.18);

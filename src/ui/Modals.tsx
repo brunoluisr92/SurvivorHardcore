@@ -9,9 +9,9 @@ const SHRINE_ITEMS = [
   'mana_potion',
   'strong_mana_potion',
   'dragon_ham',
-  'rune_sd',
-  'rune_gfb',
-  'rune_mwall',
+  'rune_death',
+  'rune_fireball',
+  'rune_barrier',
   'dragon_shield',
   'boots_of_haste',
   'amulet_of_loss',
@@ -279,7 +279,7 @@ export function RunEndModal({
         </h2>
         <div style={{ fontFamily: 'var(--font-log)', fontSize: '18px', color: '#d4cedb', marginTop: '8px' }}>
           {extracted
-            ? 'All Gold, rare Tibia gear, and supplies have been safely banked into your Depot!'
+            ? 'All Gold, rare gear, and supplies have been safely banked into your Depot!'
             : hud.protectedByAoL
               ? `Slain by ${hud.killerName}. Your Amulet of Loss shattered—your gear and backpack were saved to Depot!`
               : `Slain by ${hud.killerName}. All carried gear, backpack items, and unbanked Gold were lost.`}

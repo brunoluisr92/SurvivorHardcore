@@ -186,7 +186,7 @@ export type SimEvent =
   | {
       type: 'spell_cast';
       spellId: string;
-      incantation: string;
+      shout: string;
       x: number;
       y: number;
       aimAngle: number;
@@ -198,6 +198,7 @@ export type SimEvent =
       colorHex: string;
       glowHex: string;
       heavy: boolean;
+      element: ElementType;
     }
   | {
       type: 'damage_dealt';

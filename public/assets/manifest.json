@@ -2,9 +2,17 @@
   "version": 1,
   "tileSize": 32,
   "sprites": {
-    "demodras": "/assets/sprites/demodras.png",
+    "carrion_wyrm": "/assets/sprites/carrion_wyrm.png",
+    "cinderlord": "/assets/sprites/cinderlord.png",
+    "cyclops": "/assets/sprites/cyclops.png",
     "dragon": "/assets/sprites/dragon.png",
+    "dread_eye": "/assets/sprites/dread_eye.png",
+    "giant_spider": "/assets/sprites/giant_spider.png",
     "knight": "/assets/sprites/knight.png",
+    "minotaur_archer": "/assets/sprites/minotaur_archer.png",
+    "poison_spider": "/assets/sprites/poison_spider.png",
+    "rat": "/assets/sprites/rat.png",
+    "skeleton": "/assets/sprites/skeleton.png",
     "sorcerer": "/assets/sprites/sorcerer.png"
   },
   "tiles": {}

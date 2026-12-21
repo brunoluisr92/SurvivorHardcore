@@ -23,9 +23,9 @@ interface DepotScreenProps {
 const TEMPLE_SHOP_IDS = [
   'health_potion',
   'mana_potion',
-  'rune_gfb',
-  'rune_sd',
-  'rune_mwall',
+  'rune_fireball',
+  'rune_death',
+  'rune_barrier',
   'time_ring',
   'amulet_of_loss',
 ];
@@ -159,7 +159,7 @@ export function DepotScreen({ depot, onUpdateDepot, onStartRun }: DepotScreenPro
               SURVIVOR HARDCORE
             </h1>
             <div style={{ fontSize: '10px', color: '#b5acc2', marginTop: '4px' }}>
-              TIBIA-INSPIRED HARDCORE DUNGEON DESCENT • EXTRACTION &amp; DEPOT STASH
+              HARDCORE DUNGEON DESCENT • EXTRACTION &amp; DEPOT STASH
             </div>
           </div>
           <div style={{ textAlign: 'right' }}>
@@ -326,7 +326,7 @@ export function DepotScreen({ depot, onUpdateDepot, onStartRun }: DepotScreenPro
               })}
               {carriedItemCount === 0 && (
                 <div style={{ fontFamily: 'var(--font-log)', fontSize: '15px', color: '#7e768a', padding: '8px' }}>
-                  Standard starter gear + 4 HP pots + 3-5 MP pots + 2 GFB + 2 Magic Walls included free.
+                  Standard starter gear + 4 HP pots + 3-5 MP pots + 2 Fireball Runes + 2 Arcane Walls included free.
                 </div>
               )}
             </div>
@@ -396,7 +396,7 @@ export function DepotScreen({ depot, onUpdateDepot, onStartRun }: DepotScreenPro
           }}
         >
           <div style={{ fontFamily: 'var(--font-log)', fontSize: '16px', color: '#c4bcd0' }}>
-            <strong style={{ color: 'var(--ui-gold-bright)' }}>CONTROLS:</strong> WASD Move • Mouse Aim • LMB Lock Target • SPACE/RMB Heal (`exura`) • 1–6 Spells • Q/E Potions • Z/X/C Runes • R Swap Ring
+            <strong style={{ color: 'var(--ui-gold-bright)' }}>CONTROLS:</strong> WASD Move • Mouse Aim • LMB Lock • SPACE/RMB Heal • 1–8 Spells • V Cure • F Light • SHIFT Haste • Q/E Potions • Z/X/C Runes • R Ring
           </div>
           <button
             type="button"

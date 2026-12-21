@@ -11,15 +11,15 @@ export interface SpriteBundle {
   knight: Texture;
   sorcerer: Texture;
   rat: Texture;
-  rotworm: Texture;
+  carrion_wyrm: Texture;
   skeleton: Texture;
   minotaur_archer: Texture;
-  beholder: Texture;
+  dread_eye: Texture;
   poison_spider: Texture;
   cyclops: Texture;
   giant_spider: Texture;
   dragon: Texture;
-  demodras: Texture;
+  cinderlord: Texture;
   tileFloor: Texture;
   tileMoss: Texture;
   tileDirt: Texture;
@@ -462,20 +462,22 @@ export async function loadSpriteBundle(): Promise<SpriteBundle> {
     knight: (await tryLoadManifestTexture(manifest.sprites['knight'])) ?? createKnightSprite(),
     sorcerer: (await tryLoadManifestTexture(manifest.sprites['sorcerer'])) ?? createSorcererSprite(),
     rat: (await tryLoadManifestTexture(manifest.sprites['rat'])) ?? createRatSprite(),
-    rotworm: (await tryLoadManifestTexture(manifest.sprites['rotworm'])) ?? createRotwormSprite(),
+    carrion_wyrm:
+      (await tryLoadManifestTexture(manifest.sprites['carrion_wyrm'])) ?? createRotwormSprite(),
     skeleton: (await tryLoadManifestTexture(manifest.sprites['skeleton'])) ?? createSkeletonSprite(),
     minotaur_archer:
       (await tryLoadManifestTexture(manifest.sprites['minotaur_archer'])) ??
       createMinotaurArcherSprite(),
-    beholder: (await tryLoadManifestTexture(manifest.sprites['beholder'])) ?? createBeholderSprite(),
+    dread_eye:
+      (await tryLoadManifestTexture(manifest.sprites['dread_eye'])) ?? createBeholderSprite(),
     poison_spider:
       (await tryLoadManifestTexture(manifest.sprites['poison_spider'])) ?? createPoisonSpiderSprite(),
     cyclops: (await tryLoadManifestTexture(manifest.sprites['cyclops'])) ?? createCyclopsSprite(),
     giant_spider:
       (await tryLoadManifestTexture(manifest.sprites['giant_spider'])) ?? createGiantSpiderSprite(),
     dragon: (await tryLoadManifestTexture(manifest.sprites['dragon'])) ?? createDragonSprite(false),
-    demodras:
-      (await tryLoadManifestTexture(manifest.sprites['demodras'])) ?? createDragonSprite(true),
+    cinderlord:
+      (await tryLoadManifestTexture(manifest.sprites['cinderlord'])) ?? createDragonSprite(true),
     tileFloor: (await tryLoadManifestTexture(manifest.tiles['floor'])) ?? createFloorTile('stone'),
     tileMoss: (await tryLoadManifestTexture(manifest.tiles['moss'])) ?? createFloorTile('moss'),
     tileDirt: (await tryLoadManifestTexture(manifest.tiles['dirt'])) ?? createFloorTile('dirt'),

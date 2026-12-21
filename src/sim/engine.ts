@@ -124,8 +124,8 @@ export class GameSimulation {
     const starterBackpack: InventoryStack[] = [
       { itemId: 'health_potion', count: 4 },
       { itemId: 'mana_potion', count: options.vocationId === 'sorcerer' ? 5 : 3 },
-      { itemId: 'rune_gfb', count: 2 },
-      { itemId: 'rune_mwall', count: 2 },
+      { itemId: 'rune_fireball', count: 2 },
+      { itemId: 'rune_barrier', count: 2 },
     ];
 
     if (options.carriedBackpack) {
@@ -446,6 +446,9 @@ export class GameSimulation {
 
     p.autoAttackTimer -= dt * stats.attackSpeedMult;
     if (p.autoAttackTimer > 0) return;
+
+    // Iron Guard temporarily halts auto-attacks in exchange for 60% damage reduction
+    if (hasStatus(p.statuses, 'iron_guard')) return;
 
     const target = this.findAutoAttackTarget(voc.autoAttack.range);
     if (!target) return;
@@ -1039,7 +1042,7 @@ export class GameSimulation {
           this.emit({
             type: 'server_log',
             tone: 'system',
-            text: `You learned a new spell: ${spell.name} ("${spell.incantation}")!`,
+            text: `You unlocked a new spell: ${spell.name} ("${spell.shout}")!`,
           });
         }
       }

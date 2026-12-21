@@ -28,15 +28,15 @@ const TARGET_SIZES = {
   paladin: 96,
   druid: 96,
   rat: 64,
-  rotworm: 64,
-  skeleton: 80,
+  carrion_wyrm: 72,
+  skeleton: 84,
   poison_spider: 64,
-  minotaur_archer: 88,
-  cyclops: 96,
-  beholder: 96,
+  minotaur_archer: 92,
+  cyclops: 100,
+  dread_eye: 96,
   giant_spider: 112,
   dragon: 128,
-  demodras: 160,
+  cinderlord: 160,
 };
 
 function isBorderMagenta(r, g, b) {

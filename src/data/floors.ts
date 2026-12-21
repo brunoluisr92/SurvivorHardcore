@@ -5,13 +5,13 @@ export const FLOORS: FloorDef[] = [
     id: 'sewers_catacombs',
     floorNumber: 1,
     name: 'Sewers & Catacombs',
-    subtitle: 'Floor -1 — Beneath Thais Outskirts',
+    subtitle: 'Floor -1 — Beneath Ashgate Outskirts',
     widthTiles: 44,
     heightTiles: 34,
     tileSize: 32,
     durationSeconds: 190,
     ambientDarkness: 0.5,
-    bossId: 'demodras',
+    bossId: 'cinderlord',
     bossSpawnTime: 180,
     waves: [
       {
@@ -21,7 +21,7 @@ export const FLOORS: FloorDef[] = [
         maxAlive: 26,
         weights: [
           { monsterId: 'rat', weight: 52 },
-          { monsterId: 'rotworm', weight: 32 },
+          { monsterId: 'carrion_wyrm', weight: 32 },
           { monsterId: 'skeleton', weight: 16 },
         ],
         announcement: 'You descend into the damp Catacombs. Watch the narrow passages.',
@@ -32,7 +32,7 @@ export const FLOORS: FloorDef[] = [
         spawnInterval: 0.95,
         maxAlive: 38,
         weights: [
-          { monsterId: 'rotworm', weight: 30 },
+          { monsterId: 'carrion_wyrm', weight: 30 },
           { monsterId: 'skeleton', weight: 22 },
           { monsterId: 'minotaur_archer', weight: 28 },
           { monsterId: 'cyclops', weight: 20 },
@@ -47,10 +47,10 @@ export const FLOORS: FloorDef[] = [
         weights: [
           { monsterId: 'cyclops', weight: 30 },
           { monsterId: 'minotaur_archer', weight: 22 },
-          { monsterId: 'beholder', weight: 24 },
+          { monsterId: 'dread_eye', weight: 24 },
           { monsterId: 'giant_spider', weight: 24 },
         ],
-        announcement: 'Beholders & Giant Spiders emerge! Guard your Mana and cleanse Paralyze!',
+        announcement: 'Dread Eyes & Giant Spiders emerge! Guard your Mana and cure Poison!',
       },
       {
         startTime: 120,
@@ -59,7 +59,7 @@ export const FLOORS: FloorDef[] = [
         maxAlive: 54,
         weights: [
           { monsterId: 'cyclops', weight: 18 },
-          { monsterId: 'beholder', weight: 22 },
+          { monsterId: 'dread_eye', weight: 22 },
           { monsterId: 'giant_spider', weight: 25 },
           { monsterId: 'dragon', weight: 35 },
         ],
@@ -72,7 +72,7 @@ export const FLOORS: FloorDef[] = [
         maxAlive: 58,
         weights: [
           { monsterId: 'minotaur_archer', weight: 20 },
-          { monsterId: 'beholder', weight: 25 },
+          { monsterId: 'dread_eye', weight: 25 },
           { monsterId: 'giant_spider', weight: 25 },
           { monsterId: 'dragon', weight: 30 },
         ],

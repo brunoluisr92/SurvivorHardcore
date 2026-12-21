@@ -32,6 +32,7 @@ interface BurstVfx {
   spread: number;
   color: number;
   glow: number;
+  element?: ElementType;
   age: number;
   maxAge: number;
 }
@@ -218,14 +219,14 @@ export class GameRenderer {
     switch (defId) {
       case 'rat':
         return this.sprites.rat;
-      case 'rotworm':
-        return this.sprites.rotworm;
+      case 'carrion_wyrm':
+        return this.sprites.carrion_wyrm;
       case 'skeleton':
         return this.sprites.skeleton;
       case 'minotaur_archer':
         return this.sprites.minotaur_archer;
-      case 'beholder':
-        return this.sprites.beholder;
+      case 'dread_eye':
+        return this.sprites.dread_eye;
       case 'poison_spider':
         return this.sprites.poison_spider;
       case 'cyclops':
@@ -234,8 +235,8 @@ export class GameRenderer {
         return this.sprites.giant_spider;
       case 'dragon':
         return this.sprites.dragon;
-      case 'demodras':
-        return this.sprites.demodras;
+      case 'cinderlord':
+        return this.sprites.cinderlord;
       default:
         return this.sprites.rat;
     }
@@ -290,14 +291,14 @@ export class GameRenderer {
         case 'spell_cast': {
           const color = hexToNum(ev.colorHex);
           const glow = hexToNum(ev.glowHex);
-          // Classic Tibia overhead orange spell incantation!
-          this.spawnFloatingText(ev.incantation, ev.x, ev.y - 34, '#FFA94D', 10, 1.05);
+          // Crisp overhead English combat shout
+          this.spawnFloatingText(ev.shout, ev.x, ev.y - 34, '#FFA94D', 10, 1.05);
 
-          // Ragnarok Online geometric rotating cast circle beneath player!
+          // Rotating arcane cast circle beneath caster
           this.castCircles.push({
             x: ev.x,
             y: ev.y + 4,
-            radius: ev.heavy ? 40 : 28,
+            radius: ev.heavy ? 42 : 28,
             color,
             age: 0,
             maxAge: ev.heavy ? 0.5 : 0.34,
@@ -313,8 +314,9 @@ export class GameRenderer {
               spread: ev.spread,
               color,
               glow,
+              element: ev.element,
               age: 0,
-              maxAge: 0.34,
+              maxAge: 0.36,
             });
           } else if (ev.shape === 'beam') {
             this.bursts.push({
@@ -326,8 +328,9 @@ export class GameRenderer {
               spread: ev.spread,
               color,
               glow,
+              element: ev.element,
               age: 0,
-              maxAge: 0.3,
+              maxAge: 0.34,
             });
           } else if (ev.shape === 'radial') {
             this.bursts.push({
@@ -339,8 +342,9 @@ export class GameRenderer {
               spread: 0,
               color,
               glow,
+              element: ev.element,
               age: 0,
-              maxAge: ev.heavy ? 0.42 : 0.28,
+              maxAge: ev.heavy ? 0.44 : 0.3,
             });
           } else if (ev.shape === 'aoe_cursor') {
             this.bursts.push({
@@ -352,8 +356,9 @@ export class GameRenderer {
               spread: 0,
               color,
               glow,
+              element: ev.element,
               age: 0,
-              maxAge: 0.36,
+              maxAge: 0.38,
             });
           }
 
@@ -496,7 +501,7 @@ export class GameRenderer {
             age: 0,
             maxAge: 0.45,
           });
-          this.spawnFloatingText('UTAMO SHATTERED!', ev.x, ev.y - 38, '#60A5FA', 11, 1.1);
+          this.spawnFloatingText('SHIELD SHATTERED!', ev.x, ev.y - 38, '#60A5FA', 11, 1.1);
           break;
 
         case 'mana_drained':
@@ -713,6 +718,16 @@ export class GameRenderer {
       aura.circle(p.x, p.y + 2, 18);
       aura.stroke({ color: 0xef4444, width: 2, alpha: 0.9 });
     }
+    if (hasStatus(p.statuses, 'iron_guard')) {
+      // Shimmering steel hexagonal Iron Guard dome
+      for (let k = 0; k < 6; k++) {
+        const a1 = (k * Math.PI) / 3 + sim.elapsedTime * 1.4;
+        const a2 = ((k + 1) * Math.PI) / 3 + sim.elapsedTime * 1.4;
+        aura.moveTo(p.x + Math.cos(a1) * 24, p.y - 6 + Math.sin(a1) * 24);
+        aura.lineTo(p.x + Math.cos(a2) * 24, p.y - 6 + Math.sin(a2) * 24);
+      }
+      aura.stroke({ color: 0xe2e8f0, width: 2.5, alpha: 0.9 });
+    }
     if (hasStatus(p.statuses, 'haste')) {
       aura.ellipse(p.x, p.y + 8, 16, 7);
       aura.stroke({ color: 0x38bdf8, width: 1.5, alpha: 0.7 });
@@ -860,28 +875,89 @@ export class GameRenderer {
       if (b.kind === 'cone') {
         const startA = b.angle - b.spread;
         const endA = b.angle + b.spread;
-        g.moveTo(b.x, b.y);
-        g.arc(b.x, b.y, b.range * (0.4 + p * 0.65), startA, endA);
-        g.closePath();
-        g.fill({ color: b.color, alpha: alpha * 0.55 });
-        g.moveTo(b.x, b.y);
-        g.arc(b.x, b.y, b.range * (0.25 + p * 0.5), startA * 0.99, endA * 1.01);
-        g.closePath();
-        g.fill({ color: b.glow, alpha: alpha * 0.45 });
+        const curRange = b.range * (0.4 + p * 0.65);
+
+        if (b.element === 'physical') {
+          // Crisp steel sweeping sword crescent!
+          g.arc(b.x, b.y, curRange * 0.85, startA, endA);
+          g.stroke({ color: b.color, width: 10 * alpha + 2, alpha: alpha * 0.75 });
+          g.arc(b.x, b.y, curRange * 0.95, startA, endA);
+          g.stroke({ color: b.glow, width: 4 * alpha + 1, alpha });
+        } else if (b.element === 'energy') {
+          // Branching Storm Wave lightning arcs across cone!
+          g.moveTo(b.x, b.y);
+          g.arc(b.x, b.y, curRange, startA, endA);
+          g.closePath();
+          g.fill({ color: b.color, alpha: alpha * 0.28 });
+          for (let ray = -2; ray <= 2; ray++) {
+            const ra = b.angle + (ray / 2) * b.spread * 0.85;
+            let lx = b.x;
+            let ly = b.y;
+            for (let seg = 1; seg <= 5; seg++) {
+              const t = seg / 5;
+              const jitter = (Math.sin(seg * 13 + ray * 7 + p * 25) * 10) * (1 - t * 0.3);
+              const nx = b.x + Math.cos(ra) * curRange * t - Math.sin(ra) * jitter;
+              const ny = b.y + Math.sin(ra) * curRange * t + Math.cos(ra) * jitter;
+              g.moveTo(lx, ly);
+              g.lineTo(nx, ny);
+              lx = nx;
+              ly = ny;
+            }
+            g.stroke({ color: b.glow, width: 2.2 * alpha + 0.8, alpha });
+          }
+        } else {
+          // Layered pixel-art Fire Wave plumes + rising ember sparks!
+          g.moveTo(b.x, b.y);
+          g.arc(b.x, b.y, curRange, startA, endA);
+          g.closePath();
+          g.fill({ color: b.color, alpha: alpha * 0.42 });
+          for (let k = 0; k < 14; k++) {
+            const frac = (k + 0.5) / 14;
+            const fa = startA + (endA - startA) * ((k * 37) % 13) / 12;
+            const dist = curRange * (0.25 + frac * 0.72);
+            const fx = b.x + Math.cos(fa) * dist;
+            const fy = b.y + Math.sin(fa) * dist - p * 8;
+            const rad = (7 + (k % 3) * 4) * alpha + 2;
+            g.circle(fx, fy, rad);
+            g.fill({ color: k % 2 === 0 ? b.color : b.glow, alpha: alpha * 0.85 });
+          }
+        }
       } else if (b.kind === 'beam') {
+        // Jagged branching pixel Lightning Beam!
         const ex = b.x + Math.cos(b.angle) * b.range;
         const ey = b.y + Math.sin(b.angle) * b.range;
         g.moveTo(b.x, b.y);
         g.lineTo(ex, ey);
-        g.stroke({ color: b.color, width: b.spread * 1.4 * alpha, alpha: alpha * 0.7 });
-        g.moveTo(b.x, b.y);
-        g.lineTo(ex, ey);
-        g.stroke({ color: b.glow, width: Math.max(2, b.spread * 0.5 * alpha), alpha });
+        g.stroke({ color: b.color, width: b.spread * 1.15 * alpha, alpha: alpha * 0.38 });
+
+        let lx = b.x;
+        let ly = b.y;
+        const perpX = -Math.sin(b.angle);
+        const perpY = Math.cos(b.angle);
+        for (let seg = 1; seg <= 9; seg++) {
+          const t = seg / 9;
+          const jag = seg === 9 ? 0 : Math.sin(seg * 17 + p * 30) * 11;
+          const nx = b.x + (ex - b.x) * t + perpX * jag;
+          const ny = b.y + (ey - b.y) * t + perpY * jag;
+          g.moveTo(lx, ly);
+          g.lineTo(nx, ny);
+          lx = nx;
+          ly = ny;
+        }
+        g.stroke({ color: b.glow, width: 4 * alpha + 1.5, alpha });
       } else if (b.kind === 'radial' || b.kind === 'aoe') {
         const r = b.range * (0.35 + p * 0.7);
         g.circle(b.x, b.y, r);
-        g.fill({ color: b.color, alpha: alpha * 0.3 });
-        g.stroke({ color: b.glow, width: 3 * alpha + 1, alpha });
+        g.fill({ color: b.color, alpha: alpha * 0.28 });
+        g.stroke({ color: b.glow, width: 4 * alpha + 1.5, alpha });
+        // Radial pixel sparks / steel slash trails
+        for (let s = 0; s < 10; s++) {
+          const a = (s * Math.PI * 2) / 10 + p * 3.5;
+          const sx = b.x + Math.cos(a) * r * 0.85;
+          const sy = b.y + Math.sin(a) * r * 0.85;
+          g.rect(sx - 2.5, sy - 2.5, 5, 5);
+        }
+        g.fill({ color: b.glow, alpha: alpha * 0.9 });
       } else if (b.kind === 'poff') {
         // Classic Tibia grey smoke puff!
         const r = 6 + p * 14;

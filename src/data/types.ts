@@ -24,6 +24,7 @@ export type StatusEffectType =
   | 'haste'
   | 'magic_shield'
   | 'blood_rage'
+  | 'iron_guard'
   | 'light'
   | 'paralyze'
   | 'poison'
@@ -54,7 +55,9 @@ export interface Vec2 {
 export interface SpellDef {
   id: string;
   name: string;
-  incantation: string;
+  /** Short crisp overhead combat shout (English, 100% original IP) */
+  shout: string;
+  shortLabel: string;
   vocation: VocationId | 'shared';
   unlockLevel: number;
   manaCost: number;
@@ -79,8 +82,10 @@ export interface SpellDef {
     duration: number;
     magnitude: number;
   };
-  /** Cleanses paralyze (e.g. exura, utani hur) */
+  /** Cleanses paralyze */
   cleansesParalyze?: boolean;
+  /** Cleanses poison */
+  cleansesPoison?: boolean;
   /** Optional rune item ID consumed on cast */
   runeItemId?: string;
   colorHex: string;

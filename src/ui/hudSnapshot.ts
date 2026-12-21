@@ -74,7 +74,7 @@ export function buildHudSnapshot(sim: GameSimulation): HudSnapshot {
     bossDefeated: sim.bossDefeated,
     bossHp: boss ? Math.ceil(boss.hp) : 0,
     bossMaxHp: boss ? Math.ceil(boss.maxHp) : 0,
-    bossName: boss ? 'DEMODRAS' : '',
+    bossName: boss ? 'CINDERLORD' : '',
     shieldedHitsThisCycle: p.shieldedHitsThisCycle,
     unlockedSpells: [...p.unlockedSpells],
     groupCooldowns: { ...p.groupCooldowns },

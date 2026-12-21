@@ -28,7 +28,7 @@ export function createDefaultDepot(): DepotState {
     stash: [
       { itemId: 'health_potion', count: 3 },
       { itemId: 'mana_potion', count: 3 },
-      { itemId: 'rune_sd', count: 2 },
+      { itemId: 'rune_death', count: 2 },
     ],
     bestiaryKills: {},
     runHistory: [],
@@ -48,10 +48,26 @@ export function loadDepot(): DepotState {
     if (!raw) return createDefaultDepot();
     const parsed = JSON.parse(raw) as Partial<DepotState>;
     const base = createDefaultDepot();
+    const migrateItemId = (id: string) =>
+      id === 'rune_sd'
+        ? 'rune_death'
+        : id === 'rune_gfb'
+          ? 'rune_fireball'
+          : id === 'rune_mwall'
+            ? 'rune_barrier'
+            : id;
+    const rawStash = Array.isArray(parsed.stash) ? parsed.stash : base.stash;
+    const stash: InventoryStack[] = [];
+    for (const s of rawStash) {
+      const id = migrateItemId(s.itemId);
+      const found = stash.find((x) => x.itemId === id);
+      if (found) found.count += s.count;
+      else stash.push({ itemId: id, count: s.count });
+    }
     return {
       version: 1,
       gold: typeof parsed.gold === 'number' ? parsed.gold : base.gold,
-      stash: Array.isArray(parsed.stash) ? parsed.stash : base.stash,
+      stash,
       bestiaryKills: parsed.bestiaryKills ?? {},
       runHistory: Array.isArray(parsed.runHistory) ? parsed.runHistory.slice(0, 20) : [],
       settings: { ...base.settings, ...(parsed.settings ?? {}) },

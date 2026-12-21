@@ -34,9 +34,9 @@ export const MONSTERS: Record<string, MonsterDef> = {
     accentColor: '#C49A8A',
   },
 
-  rotworm: {
-    id: 'rotworm',
-    name: 'Rotworm',
+  carrion_wyrm: {
+    id: 'carrion_wyrm',
+    name: 'Carrion Wyrm',
     tier: 1,
     maxHp: 75,
     speed: 76,
@@ -183,9 +183,9 @@ export const MONSTERS: Record<string, MonsterDef> = {
     accentColor: '#F59E0B',
   },
 
-  beholder: {
-    id: 'beholder',
-    name: 'Beholder',
+  dread_eye: {
+    id: 'dread_eye',
+    name: 'Dread Eye',
     tier: 2,
     preferredRange: 165,
     maxHp: 260,
@@ -198,7 +198,7 @@ export const MONSTERS: Record<string, MonsterDef> = {
     resistances: { earth: 1.0, ice: 0.2, fire: -0.15 },
     attacks: [
       {
-        id: 'beholder_mana_drain',
+        id: 'dread_mana_drain',
         kind: 'mana_drain',
         element: 'death',
         minDamage: 26,
@@ -210,7 +210,7 @@ export const MONSTERS: Record<string, MonsterDef> = {
         appliesStatus: { type: 'paralyze', duration: 2.2, magnitude: 0.42 },
       },
       {
-        id: 'beholder_bolt',
+        id: 'dread_bolt',
         kind: 'projectile',
         element: 'energy',
         minDamage: 20,
@@ -221,7 +221,7 @@ export const MONSTERS: Record<string, MonsterDef> = {
         telegraphDuration: 0.35,
       },
       {
-        id: 'beholder_summon',
+        id: 'dread_summon',
         kind: 'summon',
         element: 'death',
         minDamage: 0,
@@ -237,7 +237,7 @@ export const MONSTERS: Record<string, MonsterDef> = {
     lootTable: [
       { itemId: 'mana_potion', chance: 0.24, minCount: 1, maxCount: 1 },
       { itemId: 'strong_mana_potion', chance: 0.14, minCount: 1, maxCount: 1 },
-      { itemId: 'rune_sd', chance: 0.12, minCount: 1, maxCount: 1 },
+      { itemId: 'rune_death', chance: 0.12, minCount: 1, maxCount: 1 },
       { itemId: 'energy_ring', chance: 0.06, minCount: 1, maxCount: 1 },
     ],
     bloodType: 'green',
@@ -348,7 +348,7 @@ export const MONSTERS: Record<string, MonsterDef> = {
     lootTable: [
       { itemId: 'strong_health_potion', chance: 0.25, minCount: 1, maxCount: 1 },
       { itemId: 'strong_mana_potion', chance: 0.22, minCount: 1, maxCount: 1 },
-      { itemId: 'rune_gfb', chance: 0.18, minCount: 1, maxCount: 2 },
+      { itemId: 'rune_fireball', chance: 0.18, minCount: 1, maxCount: 2 },
       { itemId: 'knight_armor', chance: 0.08, minCount: 1, maxCount: 1 },
       { itemId: 'time_ring', chance: 0.09, minCount: 1, maxCount: 1 },
       { itemId: 'boots_of_haste', chance: 0.04, minCount: 1, maxCount: 1 },
@@ -421,7 +421,7 @@ export const MONSTERS: Record<string, MonsterDef> = {
       { itemId: 'dragon_ham', chance: 0.4, minCount: 1, maxCount: 1 },
       { itemId: 'strong_health_potion', chance: 0.25, minCount: 1, maxCount: 1 },
       { itemId: 'strong_mana_potion', chance: 0.25, minCount: 1, maxCount: 1 },
-      { itemId: 'rune_sd', chance: 0.2, minCount: 1, maxCount: 2 },
+      { itemId: 'rune_death', chance: 0.2, minCount: 1, maxCount: 2 },
       { itemId: 'dragon_shield', chance: 0.08, minCount: 1, maxCount: 1 },
       { itemId: 'serpent_sword', chance: 0.07, minCount: 1, maxCount: 1 },
       { itemId: 'wand_of_inferno', chance: 0.07, minCount: 1, maxCount: 1 },
@@ -431,9 +431,9 @@ export const MONSTERS: Record<string, MonsterDef> = {
     accentColor: '#F59E0B',
   },
 
-  demodras: {
-    id: 'demodras',
-    name: 'Demodras',
+  cinderlord: {
+    id: 'cinderlord',
+    name: 'Cinderlord',
     tier: 4,
     isBoss: true,
     maxHp: 2600,
@@ -446,7 +446,7 @@ export const MONSTERS: Record<string, MonsterDef> = {
     resistances: { fire: 1.0, earth: 0.8, energy: 0.25, ice: -0.2 },
     attacks: [
       {
-        id: 'demodras_claw',
+        id: 'cinderlord_claw',
         kind: 'melee',
         element: 'physical',
         minDamage: 52,
@@ -457,7 +457,7 @@ export const MONSTERS: Record<string, MonsterDef> = {
         telegraphDuration: 0,
       },
       {
-        id: 'demodras_great_wave',
+        id: 'cinderlord_great_wave',
         kind: 'fire_wave',
         element: 'fire',
         minDamage: 105,
@@ -469,7 +469,7 @@ export const MONSTERS: Record<string, MonsterDef> = {
         appliesStatus: { type: 'burn', duration: 5.0, magnitude: 14 },
       },
       {
-        id: 'demodras_fireball',
+        id: 'cinderlord_fireball',
         kind: 'projectile',
         element: 'fire',
         minDamage: 58,
@@ -480,7 +480,7 @@ export const MONSTERS: Record<string, MonsterDef> = {
         telegraphDuration: 0.35,
       },
       {
-        id: 'demodras_summon',
+        id: 'cinderlord_summon',
         kind: 'summon',
         element: 'fire',
         minDamage: 0,
@@ -495,7 +495,7 @@ export const MONSTERS: Record<string, MonsterDef> = {
     ],
     lootTable: [
       { itemId: 'dragon_ham', chance: 1.0, minCount: 2, maxCount: 3 },
-      { itemId: 'rune_sd', chance: 0.8, minCount: 2, maxCount: 4 },
+      { itemId: 'rune_death', chance: 0.8, minCount: 2, maxCount: 4 },
       { itemId: 'dragon_scale_mail', chance: 0.45, minCount: 1, maxCount: 1 },
       { itemId: 'boots_of_haste', chance: 0.35, minCount: 1, maxCount: 1 },
       { itemId: 'fire_sword', chance: 0.4, minCount: 1, maxCount: 1 },
@@ -505,7 +505,7 @@ export const MONSTERS: Record<string, MonsterDef> = {
     bloodType: 'fire',
     bodyColor: '#991B1B',
     accentColor: '#FACC15',
-    raidAnnouncement: 'THE DRAGON LORD DEMODRAS HAS AWAKENED IN THE CATACOMBS!',
+    raidAnnouncement: 'THE ELDER DRAGON LORD CINDERLORD HAS AWAKENED IN THE CATACOMBS!',
   },
 };
 

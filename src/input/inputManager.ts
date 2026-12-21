@@ -2,13 +2,11 @@ import type { VocationId } from '../data/types';
 import type { InputFrame } from '../sim/types';
 
 export interface HotkeyConfig {
-  slot1: string;
-  slot2: string;
-  slot3: string;
-  slot4: string;
-  slot5: string;
-  slot6: string;
+  slots: string[];
   heal: string;
+  curePoison: string;
+  light: string;
+  haste: string;
   hpPotion: string;
   mpPotion: string;
   rune1: string;
@@ -18,13 +16,11 @@ export interface HotkeyConfig {
 }
 
 export const DEFAULT_HOTKEYS: HotkeyConfig = {
-  slot1: 'Digit1',
-  slot2: 'Digit2',
-  slot3: 'Digit3',
-  slot4: 'Digit4',
-  slot5: 'Digit5',
-  slot6: 'Digit6',
+  slots: ['Digit1', 'Digit2', 'Digit3', 'Digit4', 'Digit5', 'Digit6', 'Digit7', 'Digit8'],
   heal: 'Space',
+  curePoison: 'KeyV',
+  light: 'KeyF',
+  haste: 'ShiftLeft',
   hpPotion: 'KeyQ',
   mpPotion: 'KeyE',
   rune1: 'KeyZ',
@@ -35,15 +31,34 @@ export const DEFAULT_HOTKEYS: HotkeyConfig = {
 
 export function getVocationActionSlots(vocationId: VocationId): string[] {
   if (vocationId === 'knight') {
-    return ['exori', 'exori_hur', 'exori_gran', 'utito_tempo', 'utani_hur', 'utevo_lux'];
+    return [
+      'whirlwind_cleave',
+      'front_sweep',
+      'axe_throw',
+      'fierce_cleave',
+      'blood_rage',
+      'iron_guard',
+      'haste',
+      'execution_strike',
+    ];
   }
-  return ['exevo_flam_hur', 'exevo_vis_lux', 'exevo_gran_mas_vis', 'utamo_vita', 'utani_hur', 'utevo_lux'];
+  return [
+    'flame_strike',
+    'shock_strike',
+    'fire_wave',
+    'lightning_beam',
+    'storm_wave',
+    'inferno_nova',
+    'sky_tempest',
+    'arcane_shield',
+  ];
 }
 
 export function getVocationHealSpell(vocationId: VocationId, unlockedSpells: string[]): string {
-  if (vocationId === 'knight') return 'exura_ico';
-  if (unlockedSpells.includes('exura_vita')) return 'exura_vita';
-  return 'exura';
+  if (vocationId === 'knight') return 'wound_mend';
+  if (unlockedSpells.includes('heal_full')) return 'heal_full';
+  if (unlockedSpells.includes('heal_greater')) return 'heal_greater';
+  return 'heal_light';
 }
 
 export class InputManager {
@@ -79,40 +94,36 @@ export class InputManager {
       const slots = getVocationActionSlots(this.vocationId);
       const healId = getVocationHealSpell(this.vocationId, this.unlockedSpells);
 
+      // 1-8 and F1-F8 spell bar
+      const digitIdx = DEFAULT_HOTKEYS.slots.indexOf(e.code);
+      if (digitIdx !== -1 && slots[digitIdx]) {
+        e.preventDefault();
+        this.queuedActions.push(slots[digitIdx]!);
+        return;
+      }
+      if (e.code.startsWith('F') && e.code.length === 2) {
+        const fIdx = Number(e.code.slice(1)) - 1;
+        if (fIdx >= 0 && fIdx < slots.length && slots[fIdx]) {
+          e.preventDefault();
+          this.queuedActions.push(slots[fIdx]!);
+          return;
+        }
+      }
+
       switch (e.code) {
-        case DEFAULT_HOTKEYS.slot1:
-        case 'F1':
-          e.preventDefault();
-          if (slots[0]) this.queuedActions.push(slots[0]);
-          break;
-        case DEFAULT_HOTKEYS.slot2:
-        case 'F2':
-          e.preventDefault();
-          if (slots[1]) this.queuedActions.push(slots[1]);
-          break;
-        case DEFAULT_HOTKEYS.slot3:
-        case 'F3':
-          e.preventDefault();
-          if (slots[2]) this.queuedActions.push(slots[2]);
-          break;
-        case DEFAULT_HOTKEYS.slot4:
-        case 'F4':
-          e.preventDefault();
-          if (slots[3]) this.queuedActions.push(slots[3]);
-          break;
-        case DEFAULT_HOTKEYS.slot5:
-        case 'F5':
-          e.preventDefault();
-          if (slots[4]) this.queuedActions.push(slots[4]);
-          break;
-        case DEFAULT_HOTKEYS.slot6:
-        case 'F6':
-          e.preventDefault();
-          if (slots[5]) this.queuedActions.push(slots[5]);
-          break;
         case DEFAULT_HOTKEYS.heal:
           e.preventDefault();
           this.queuedActions.push(healId);
+          break;
+        case DEFAULT_HOTKEYS.curePoison:
+          this.queuedActions.push('cure_poison');
+          break;
+        case DEFAULT_HOTKEYS.light:
+          this.queuedActions.push('lantern_light');
+          break;
+        case DEFAULT_HOTKEYS.haste:
+        case 'ShiftRight':
+          this.queuedActions.push('haste');
           break;
         case DEFAULT_HOTKEYS.hpPotion:
           this.queuedActions.push('use_hp_potion');
@@ -121,13 +132,13 @@ export class InputManager {
           this.queuedActions.push('use_mp_potion');
           break;
         case DEFAULT_HOTKEYS.rune1:
-          this.queuedActions.push('rune_sd');
+          this.queuedActions.push('rune_death');
           break;
         case DEFAULT_HOTKEYS.rune2:
-          this.queuedActions.push('rune_gfb');
+          this.queuedActions.push('rune_fireball');
           break;
         case DEFAULT_HOTKEYS.rune3:
-          this.queuedActions.push('rune_mwall');
+          this.queuedActions.push('rune_barrier');
           break;
         case DEFAULT_HOTKEYS.quickSwapRing:
           this.queuedActions.push('quick_swap_ring');
