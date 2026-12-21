@@ -1,0 +1,238 @@
+export type ElementType =
+  | 'physical'
+  | 'fire'
+  | 'ice'
+  | 'energy'
+  | 'earth'
+  | 'death'
+  | 'holy';
+
+export type VocationId = 'knight' | 'sorcerer' | 'paladin' | 'druid';
+
+export type CooldownGroup = 'attack' | 'healing' | 'support' | 'potion';
+
+export type SpellShape =
+  | 'self'
+  | 'radial'
+  | 'cone'
+  | 'beam'
+  | 'projectile'
+  | 'aoe_cursor'
+  | 'tile_wall';
+
+export type StatusEffectType =
+  | 'haste'
+  | 'magic_shield'
+  | 'blood_rage'
+  | 'light'
+  | 'paralyze'
+  | 'poison'
+  | 'burn'
+  | 'drunk';
+
+export type EquipmentSlot =
+  | 'helmet'
+  | 'armor'
+  | 'legs'
+  | 'boots'
+  | 'weapon'
+  | 'shield'
+  | 'amulet'
+  | 'ring';
+
+export type ItemCategory = 'equipment' | 'potion' | 'rune' | 'food' | 'currency';
+
+export type ItemRarity = 'common' | 'uncommon' | 'rare' | 'epic' | 'legendary';
+
+export type Direction4 = 'down' | 'left' | 'right' | 'up';
+
+export interface Vec2 {
+  x: number;
+  y: number;
+}
+
+export interface SpellDef {
+  id: string;
+  name: string;
+  incantation: string;
+  vocation: VocationId | 'shared';
+  unlockLevel: number;
+  manaCost: number;
+  group: CooldownGroup;
+  cooldown: number;
+  groupCooldown: number;
+  shape: SpellShape;
+  element: ElementType;
+  /** Base min/max damage or healing */
+  minPower: number;
+  maxPower: number;
+  /** Scaling weight from Magic Level / Weapon skill */
+  mlScaling: number;
+  skillScaling: number;
+  /** Radius in px (for radial/aoe_cursor), length in px (for cone/beam/projectile) */
+  range: number;
+  /** Half-angle in radians (cone) or half-width in px (beam) */
+  spread: number;
+  /** Optional status buff/debuff applied on cast */
+  appliesStatus?: {
+    type: StatusEffectType;
+    duration: number;
+    magnitude: number;
+  };
+  /** Cleanses paralyze (e.g. exura, utani hur) */
+  cleansesParalyze?: boolean;
+  /** Optional rune item ID consumed on cast */
+  runeItemId?: string;
+  colorHex: string;
+  glowHex: string;
+  description: string;
+}
+
+export interface VocationDef {
+  id: VocationId;
+  name: string;
+  promotedName: string;
+  playableInSlice: boolean;
+  tagline: string;
+  baseHp: number;
+  hpPerLevel: number;
+  baseMana: number;
+  manaPerLevel: number;
+  baseSpeed: number;
+  baseArmor: number;
+  baseShieldDef: number;
+  baseMeleeSkill: number;
+  baseDistanceSkill: number;
+  baseShieldingSkill: number;
+  baseMagicLevel: number;
+  autoAttack: {
+    range: number;
+    interval: number;
+    minDamage: number;
+    maxDamage: number;
+    element: ElementType;
+    isRanged: boolean;
+    projectileSpeed?: number;
+  };
+  startingWeaponId: string;
+  startingShieldId?: string;
+  startingArmorId: string;
+  startingSpells: string[];
+  accentColor: string;
+}
+
+export interface MonsterAttackDef {
+  id: string;
+  kind: 'melee' | 'projectile' | 'fire_wave' | 'poison_field' | 'summon' | 'self_heal' | 'haste_burst';
+  element: ElementType;
+  minDamage: number;
+  maxDamage: number;
+  range: number;
+  /** Half-angle radians for waves, or radius for fields */
+  spread: number;
+  cooldown: number;
+  /** Telegraph warning duration in seconds before executing */
+  telegraphDuration: number;
+  summonMonsterId?: string;
+  summonCount?: number;
+  appliesStatus?: {
+    type: StatusEffectType;
+    duration: number;
+    magnitude: number;
+  };
+}
+
+export interface LootEntry {
+  itemId: string;
+  chance: number;
+  minCount: number;
+  maxCount: number;
+}
+
+export interface MonsterDef {
+  id: string;
+  name: string;
+  tier: 1 | 2 | 3 | 4;
+  isBoss?: boolean;
+  maxHp: number;
+  speed: number;
+  radius: number;
+  spriteSize: 48 | 64 | 96;
+  xp: number;
+  goldMin: number;
+  goldMax: number;
+  /** Resistance multiplier: 0 = neutral, 0.25 = 25% resist, 1.0 = IMMUNE, -0.25 = 25% WEAK */
+  resistances: Partial<Record<ElementType, number>>;
+  attacks: MonsterAttackDef[];
+  lootTable: LootEntry[];
+  bloodType: 'red' | 'green' | 'fire';
+  bodyColor: string;
+  accentColor: string;
+  raidAnnouncement?: string;
+}
+
+export interface ItemDef {
+  id: string;
+  name: string;
+  category: ItemCategory;
+  rarity: ItemRarity;
+  slot?: EquipmentSlot;
+  shopPrice: number;
+  sellValue: number;
+  description: string;
+  colorHex: string;
+  stats?: {
+    armor?: number;
+    shieldDef?: number;
+    attackBonus?: number;
+    speedBonus?: number;
+    magicLevelBonus?: number;
+    maxHpBonus?: number;
+    maxManaBonus?: number;
+    elementalOverride?: ElementType;
+    fireResist?: number;
+    physicalResist?: number;
+    preventsDrunk?: boolean;
+    protectsLootOnDeath?: boolean;
+    magicShieldOnEquip?: boolean;
+  };
+  consumable?: {
+    hpRestore?: number;
+    manaRestore?: number;
+    foodDuration?: number;
+    charges?: number;
+  };
+}
+
+export interface UpgradeDef {
+  id: string;
+  name: string;
+  description: string;
+  vocation: VocationId | 'shared';
+  maxStacks: number;
+  tag: 'offense' | 'defense' | 'utility' | 'mastery';
+}
+
+export interface WavePhase {
+  startTime: number;
+  endTime: number;
+  spawnInterval: number;
+  maxAlive: number;
+  weights: Array<{ monsterId: string; weight: number }>;
+  announcement?: string;
+}
+
+export interface FloorDef {
+  id: string;
+  floorNumber: number;
+  name: string;
+  subtitle: string;
+  widthTiles: number;
+  heightTiles: number;
+  tileSize: number;
+  durationSeconds: number;
+  ambientDarkness: number;
+  waves: WavePhase[];
+  bossId: string;
+  bossSpawnTime: number;
+}

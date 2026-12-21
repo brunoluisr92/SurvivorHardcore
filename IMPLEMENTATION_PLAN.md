@@ -109,19 +109,27 @@ Designed specifically for generating crisp Tibia × Ragnarok pixel art with **Go
 
 ---
 
-## 4. Phase 1 Build Milestones (Step-by-Step)
+## 4. Gold-Standard Vertical Slice Build Milestones (Step-by-Step)
 
-1. **Milestone 1.1 — Project Scaffold & Core Simulation**:
+We build the clean, scalable architecture (ready for all 4 vocations and 4 dungeon floors) while polishing **1 unforgettable, shipped-indie-quality vertical slice** first—following [STYLE_BIBLE.md](file:///Users/brunoluisr/Documents/Gemini/tibiainspired/STYLE_BIBLE.md):
+
+- **Vocations in Slice**: **Knight** (frontline melee cleave, 2-target shield-break mastery, `exori`/`exori gran`/`exura ico`/`utito tempo`) & **Sorcerer** (glass-cannon Fire/Energy waves, `utamo vita` Magic Shield, `exevo flam hur`/`exevo vis lux`/`exevo gran mas vis`/`exura vita`). *(Data registries remain ready for Paladin & Druid in Phase 2.)*
+- **Floor in Slice**: **Sewers & Catacombs → Dragon Chamber Climax** (3–5 min escalating descent with pillars, choke points, flickering torches, ambient darkness/`utevo lux`).
+- **Monsters in Slice**: *Rat*, *Rotworm*, *Cyclops*, *Giant Spider*, *Dragon*, plus **Demodras** Raid Boss.
+
+### Milestones
+1. **Milestone 1.1 — Project Scaffold, Data Registries & Headless 60 Hz Simulation**:
    - Initialize Vite + React + TypeScript + PixiJS v8 + Vitest.
-   - Implement `SpatialHash`, fixed-timestep `Engine`, WASD movement + hard body-blocking + tile wall collision.
-2. **Milestone 1.2 — Tibia Combat, Spells & Hardcore Rules**:
-   - Implement data registries (`vocations`, `spells`, `monsters`, `items`, `floors`).
-   - Implement auto-attack targeting, Cooldown Groups + input buffering, 2-target shield break, elemental resistances/immunities, status ailments (*Paralyze*, *Burn*, *Poison*, `utamo vita`), and unit tests (`tests/combat.test.ts`, `tests/casting.test.ts`).
-3. **Milestone 1.3 — PixiJS 2.5D Oblique Renderer & VFX**:
-   - Build Y-sorted tilemap + entity renderer with crisp fallback pixel-art sprites + `manifest.json` atlas loader.
-   - Add RO-style glowing cast circles, directional waves/beams, enemy ground telegraphs, overhead Tibia spell incantations, *poff*/spark hits, corpses/blood, and dynamic `utevo lux` darkness shader.
-4. **Milestone 1.4 — Hardcore Loop, HUD & Extraction**:
-   - Build classic Tibia React HUD (HP/Mana/XP, Action Bar with cooldowns, Paper-Doll, Live Ring/Amulet Quick-Swap, Minimap, Server Log).
-   - Wire Floor 1–3 progression, *Demodras* boss fight, Level-Up 3-choice Draft, Between-Floor NPC Shrine, and **Extract to Depot vs. Descend Deeper** with `localStorage`/`IndexedDB` persistence + Amulet of Loss death stakes.
-5. **Milestone 1.5 — AI Sprite Pipeline & Polish**:
-   - Add `scripts/process-sprites.ts` and generate the first batch of AI Tibia × Ragnarok pixel-art spritesheets (4 vocations + Rat, Rotworm, Cyclops, Dragon, Giant Spider, Demon) and verify 60 FPS gameplay in the browser.
+   - Implement `SpatialHash`, fixed-timestep `Engine`, WASD movement + hard body-blocking + tile-aligned wall collisions.
+   - Implement combat math (2-target shield break, armor sparks, elemental immunities, `utamo vita`), Cooldown Groups + 100ms input buffering, enemy AI (including Dragon diagonal Fire Wave telegraphs & Giant Spider haste/poison), tight-proximity corpse looting, and deterministic Vitest unit tests.
+2. **Milestone 1.2 — PixiJS 2.5D Oblique Renderer, Combat Juice & Day-1 Audio**:
+   - Build Y-sorted 2.5D oblique tilemap + entity renderer with `manifest.json` Atlas loader and crisp fallback sprites.
+   - Implement RO-style rotating magic cast circles, Fire Waves/Energy Beams, enemy ground telegraphs, overhead Tibia spell incantations, grey *poff*/yellow spark/red shield-shatter cues, white hit-flash, persistent blood & decaying corpses, toggleable hit-stop/kick, dynamic `utevo lux` darkness shader, and throttled Web Audio SFX.
+3. **Milestone 1.3 — Classic Pixel-Bevel RPG HUD, Shrine & Depot Extraction Loop**:
+   - Build handcrafted pixel-bevel React HUD (HP/Mana/XP, Action Bar with cooldown sweeps, toggleable Paper-Doll & Minimap, live Ring/Amulet quick-swap, green/red Server Log).
+   - Wire Level-Up 3-choice Survivor Draft, Between-Floor NPC Shrine (buy potions/runes/AoL), and **Extract to Depot vs. Descend Deeper** persisted locally (`localStorage`/`IndexedDB`) with harsh death stakes.
+4. **Milestone 1.4 — AI Pixel-Art Pipeline & Visual Browser Verification**:
+   - Add `scripts/process-sprites.ts` (chroma-key transparency cleanup + pixel-grid snap + manifest registration).
+   - Generate cohesive Tibia × Ragnarok pixel-art spritesheets & tiles following `STYLE_BIBLE.md` and visually inspect the live game in Chrome DevTools until frames, HUD, and 60 FPS combat feel genuinely polished.
+5. **Phase 2 (Post-Slice — preceded by quick `/grill-me`)**:
+   - Scale out **Paladin** & **Druid**, Level 20 Promotions, Floors 2–4 (*Mines*, *Dragon Lair*, *Demon Forge*), full Rune suite (*Magic Wall*, *Wild Growth*, *SD*, *GFB*, *Avalanche*), and *Orshabaal* / *Ferumbras* raids.

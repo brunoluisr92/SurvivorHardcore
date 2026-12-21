@@ -1,0 +1,1286 @@
+import { getFloorDef } from '../data/floors';
+import { getItemDef } from '../data/items';
+import { getMonsterDef } from '../data/monsters';
+import { SPELLS } from '../data/spells';
+import type { Direction4, EquipmentSlot, FloorDef, UpgradeDef, VocationId } from '../data/types';
+import { UPGRADES } from '../data/upgrades';
+import { getVocationDef } from '../data/vocations';
+import {
+  addBackpackItem,
+  consumeBackpackItem,
+  tryCastSpell,
+  tryQuickSwapRing,
+  tryUsePotion,
+} from './casting';
+import {
+  applyDamageToMonster,
+  applyDamageToPlayer,
+  applyStatus,
+  computePlayerStats,
+  hasStatus,
+} from './combat';
+import { DungeonMap } from './mapGrid';
+import { SeededRng } from './rng';
+import { SpatialHash } from './spatialHash';
+import type {
+  BufferedAction,
+  CorpseEntity,
+  GroundFieldEntity,
+  InputFrame,
+  InventoryStack,
+  LootDropEntity,
+  MonsterEntity,
+  PlayerState,
+  ProjectileEntity,
+  RunPhase,
+  SimEvent,
+} from './types';
+
+export const FIXED_DT = 1 / 60;
+const INPUT_BUFFER_WINDOW = 0.1; // 100ms Tibia exhaustion input buffer
+const PLAYER_RADIUS = 13;
+
+export interface RunStartOptions {
+  vocationId: VocationId;
+  seed?: number;
+  floorNumber?: number;
+  carriedEquipment?: Partial<Record<EquipmentSlot, string>>;
+  carriedBackpack?: InventoryStack[];
+  startingGold?: number;
+}
+
+export interface RunSummary {
+  vocationId: VocationId;
+  level: number;
+  elapsedSeconds: number;
+  kills: number;
+  gold: number;
+  floorNumber: number;
+  bossDefeated: boolean;
+  killerName?: string;
+  protectedByAoL?: boolean;
+}
+
+function vectorToDirection4(dx: number, dy: number, fallback: Direction4): Direction4 {
+  if (Math.abs(dx) < 0.01 && Math.abs(dy) < 0.01) return fallback;
+  if (Math.abs(dx) >= Math.abs(dy)) {
+    return dx > 0 ? 'right' : 'left';
+  }
+  return dy > 0 ? 'down' : 'up';
+}
+
+function normalizeAngle(a: number): number {
+  while (a > Math.PI) a -= Math.PI * 2;
+  while (a < -Math.PI) a += Math.PI * 2;
+  return a;
+}
+
+export class GameSimulation {
+  readonly rng: SeededRng;
+  floor: FloorDef;
+  map: DungeonMap;
+  readonly spatialHash = new SpatialHash<MonsterEntity>(64);
+
+  player: PlayerState;
+  monsters: MonsterEntity[] = [];
+  projectiles: ProjectileEntity[] = [];
+  groundFields: GroundFieldEntity[] = [];
+  corpses: CorpseEntity[] = [];
+  lootDrops: LootDropEntity[] = [];
+
+  phase: RunPhase = 'playing';
+  elapsedTime = 0;
+  floorTime = 0;
+  totalKills = 0;
+  bossSpawned = false;
+  bossDefeated = false;
+  pendingUpgradeChoices: UpgradeDef[] = [];
+  killerName = '';
+  protectedByAoL = false;
+
+  private waveSpawnTimer = 0.6;
+  private lastWavePhaseIdx = -1;
+  private actionBuffer: BufferedAction[] = [];
+  private events: SimEvent[] = [];
+  private nextEntityId = 1;
+  private queryScratch: MonsterEntity[] = [];
+
+  constructor(options: RunStartOptions) {
+    this.rng = new SeededRng(options.seed ?? (Date.now() & 0xffffffff));
+    this.floor = getFloorDef(options.floorNumber ?? 1);
+    this.map = new DungeonMap(this.floor);
+
+    const voc = getVocationDef(options.vocationId);
+    const center = this.map.getCenterPx();
+
+    const defaultEquip: Partial<Record<EquipmentSlot, string>> = {
+      weapon: voc.startingWeaponId,
+      armor: voc.startingArmorId,
+      ...(voc.startingShieldId ? { shield: voc.startingShieldId } : {}),
+      ...(options.carriedEquipment ?? {}),
+    };
+
+    const starterBackpack: InventoryStack[] = [
+      { itemId: 'health_potion', count: 4 },
+      { itemId: 'mana_potion', count: options.vocationId === 'sorcerer' ? 5 : 3 },
+      { itemId: 'rune_gfb', count: 2 },
+      { itemId: 'rune_mwall', count: 2 },
+    ];
+
+    if (options.carriedBackpack) {
+      for (const stack of options.carriedBackpack) {
+        const existing = starterBackpack.find((s) => s.itemId === stack.itemId);
+        if (existing) existing.count += stack.count;
+        else starterBackpack.push({ ...stack });
+      }
+    }
+
+    this.player = {
+      vocationId: options.vocationId,
+      x: center.x,
+      y: center.y,
+      vx: 0,
+      vy: 0,
+      radius: PLAYER_RADIUS,
+      facing: 'down',
+      aimAngle: Math.PI / 2,
+      level: 1,
+      xp: 0,
+      xpToNext: 100,
+      hp: voc.baseHp,
+      maxHp: voc.baseHp,
+      mana: voc.baseMana,
+      maxMana: voc.baseMana,
+      gold: options.startingGold ?? 0,
+      foodTimer: 35, // Start fed for 35s
+      foodRegenAccum: 0,
+      meleeSkill: voc.baseMeleeSkill,
+      distanceSkill: voc.baseDistanceSkill,
+      shieldingSkill: voc.baseShieldingSkill,
+      magicLevel: voc.baseMagicLevel,
+      shieldedHitsThisCycle: 0,
+      shieldCycleTimer: 1.0,
+      hitFlashTimer: 0,
+      lockedTargetId: null,
+      autoAttackTimer: 0.35,
+      groupCooldowns: { attack: 0, healing: 0, support: 0, potion: 0 },
+      spellCooldowns: {},
+      unlockedSpells: [...voc.startingSpells],
+      equipment: defaultEquip,
+      backpack: starterBackpack,
+      statuses: [],
+      upgradeStacks: {},
+      animTimer: 0,
+      isMoving: false,
+    };
+
+    // Sync initial derived max HP/Mana (in case Depot gear was brought in!)
+    const initialStats = computePlayerStats(this.player);
+    this.player.maxHp = initialStats.maxHp;
+    this.player.hp = initialStats.maxHp;
+    this.player.maxMana = initialStats.maxMana;
+    this.player.mana = initialStats.maxMana;
+  }
+
+  emit(event: SimEvent): void {
+    this.events.push(event);
+  }
+
+  drainEvents(): SimEvent[] {
+    if (this.events.length === 0) return [];
+    const out = this.events;
+    this.events = [];
+    return out;
+  }
+
+  getSummary(): RunSummary {
+    return {
+      vocationId: this.player.vocationId,
+      level: this.player.level,
+      elapsedSeconds: this.elapsedTime,
+      kills: this.totalKills,
+      gold: this.player.gold,
+      floorNumber: this.floor.floorNumber,
+      bossDefeated: this.bossDefeated,
+      killerName: this.killerName || undefined,
+      protectedByAoL: this.protectedByAoL || undefined,
+    };
+  }
+
+  /** Executes a single fixed 60 Hz simulation step */
+  step(input: InputFrame, dt = FIXED_DT): void {
+    if (this.phase !== 'playing') return;
+
+    this.elapsedTime += dt;
+    this.floorTime += dt;
+
+    // 1. Update timers & derived stat caps
+    this.tickTimers(dt);
+    this.map.tickTempWalls(dt);
+
+    // 2. Aim & optional target lock
+    this.player.aimAngle = Math.atan2(
+      input.aimWorldY - this.player.y,
+      input.aimWorldX - this.player.x,
+    );
+    if (input.clickTarget) {
+      this.tryLockTargetAt(input.clickTarget.x, input.clickTarget.y);
+    }
+
+    // 3. Process incoming actions & 100ms input buffer
+    for (const actionId of input.actions) {
+      this.actionBuffer.push({ actionId, remaining: INPUT_BUFFER_WINDOW });
+    }
+    this.processActionBuffer(input.aimWorldX, input.aimWorldY, dt);
+
+    // 4. Rebuild spatial hash for O(1) combat & collision queries
+    this.rebuildSpatialHash();
+
+    // 5. Move player + resolve wall collisions
+    this.updatePlayerMovement(input.moveX, input.moveY, dt);
+
+    // 6. Primary auto-attack
+    this.updateAutoAttack(dt);
+
+    // 7. Update monsters (AI, telegraphs, status DoTs) & hard body-blocking
+    this.updateMonsters(dt);
+    this.resolveHardBodyBlocking();
+
+    // 8. Projectiles & Ground Fields
+    this.updateProjectiles(dt);
+    this.updateGroundFields(dt);
+
+    // 9. Corpses & tight-proximity loot pickup
+    this.updateCorpsesAndLoot(dt);
+
+    // 10. Wave Director & Demodras Raid Boss
+    this.updateWaveDirector(dt);
+  }
+
+  private tickTimers(dt: number): void {
+    const p = this.player;
+    const stats = computePlayerStats(p);
+    p.maxHp = stats.maxHp;
+    p.maxMana = stats.maxMana;
+    if (p.hp > p.maxHp) p.hp = p.maxHp;
+    if (p.mana > p.maxMana) p.mana = p.maxMana;
+
+    // 1.0s Tibia shielding cycle reset
+    p.shieldCycleTimer -= dt;
+    if (p.shieldCycleTimer <= 0) {
+      p.shieldCycleTimer = 1.0;
+      p.shieldedHitsThisCycle = 0;
+    }
+
+    if (p.hitFlashTimer > 0) p.hitFlashTimer = Math.max(0, p.hitFlashTimer - dt);
+
+    // Cooldown groups
+    p.groupCooldowns.attack = Math.max(0, p.groupCooldowns.attack - dt);
+    p.groupCooldowns.healing = Math.max(0, p.groupCooldowns.healing - dt);
+    p.groupCooldowns.support = Math.max(0, p.groupCooldowns.support - dt);
+    p.groupCooldowns.potion = Math.max(0, p.groupCooldowns.potion - dt);
+
+    for (const id of Object.keys(p.spellCooldowns)) {
+      const next = (p.spellCooldowns[id] ?? 0) - dt;
+      if (next <= 0) delete p.spellCooldowns[id];
+      else p.spellCooldowns[id] = next;
+    }
+
+    // Food regeneration (authentic Tibia slow sustain)
+    if (p.foodTimer > 0) {
+      p.foodTimer = Math.max(0, p.foodTimer - dt);
+      const manaConsUp = p.upgradeStacks['mana_conservation'] ?? 0;
+      const hpPerSec = p.vocationId === 'knight' ? 2.4 : 1.1;
+      const mpPerSec = (p.vocationId === 'sorcerer' ? 5.2 : 2.2) + manaConsUp * 2.5;
+      p.hp = Math.min(p.maxHp, p.hp + hpPerSec * dt);
+      p.mana = Math.min(p.maxMana, p.mana + mpPerSec * dt);
+    }
+
+    // Active status effects on player
+    for (let i = p.statuses.length - 1; i >= 0; i--) {
+      const st = p.statuses[i]!;
+      st.remaining -= dt;
+
+      if (st.type === 'poison' || st.type === 'burn') {
+        st.tickTimer -= dt;
+        if (st.tickTimer <= 0) {
+          st.tickTimer = 1.0;
+          const elem = st.type === 'poison' ? 'earth' : 'fire';
+          applyDamageToPlayer(this, st.magnitude, elem, false, st.type === 'poison' ? 'Poison' : 'Fire');
+        }
+      }
+
+      if (st.remaining <= 0) {
+        p.statuses.splice(i, 1);
+      }
+    }
+  }
+
+  private processActionBuffer(aimWorldX: number, aimWorldY: number, dt: number): void {
+    for (let i = this.actionBuffer.length - 1; i >= 0; i--) {
+      const entry = this.actionBuffer[i]!;
+      let res: 'executed' | 'on_cooldown' | 'unavailable';
+
+      if (entry.actionId === 'use_hp_potion') {
+        res = tryUsePotion(this, 'hp');
+      } else if (entry.actionId === 'use_mp_potion') {
+        res = tryUsePotion(this, 'mp');
+      } else if (entry.actionId === 'quick_swap_ring') {
+        res = tryQuickSwapRing(this);
+      } else {
+        res = tryCastSpell(this, entry.actionId, aimWorldX, aimWorldY);
+      }
+
+      if (res === 'executed' || res === 'unavailable') {
+        this.actionBuffer.splice(i, 1);
+      } else {
+        entry.remaining -= dt;
+        if (entry.remaining <= 0) {
+          this.actionBuffer.splice(i, 1);
+        }
+      }
+    }
+  }
+
+  private rebuildSpatialHash(): void {
+    this.spatialHash.clear();
+    for (let i = 0; i < this.monsters.length; i++) {
+      const m = this.monsters[i]!;
+      if (m.hp > 0) this.spatialHash.insert(m);
+    }
+  }
+
+  private updatePlayerMovement(moveX: number, moveY: number, dt: number): void {
+    const p = this.player;
+    const stats = computePlayerStats(p);
+
+    let mx = moveX;
+    let my = moveY;
+
+    // Drunk directional jitter (unless wearing Dwarven Ring)
+    if (!stats.preventsDrunk && hasStatus(p.statuses, 'drunk') && (mx !== 0 || my !== 0)) {
+      const jitter = Math.sin(this.elapsedTime * 11) * 0.75;
+      const cos = Math.cos(jitter);
+      const sin = Math.sin(jitter);
+      const nx = mx * cos - my * sin;
+      const ny = mx * sin + my * cos;
+      mx = nx;
+      my = ny;
+    }
+
+    const len = Math.hypot(mx, my);
+    if (len > 0.001) {
+      mx /= len;
+      my /= len;
+      p.vx = mx * stats.speed;
+      p.vy = my * stats.speed;
+      p.x += p.vx * dt;
+      p.y += p.vy * dt;
+      p.facing = vectorToDirection4(mx, my, p.facing);
+      p.isMoving = true;
+      p.animTimer += dt * (stats.speed / 120);
+    } else {
+      p.vx = 0;
+      p.vy = 0;
+      p.isMoving = false;
+    }
+
+    this.map.resolveCircleCollision(p, p.radius);
+  }
+
+  private tryLockTargetAt(worldX: number, worldY: number): void {
+    let best: MonsterEntity | null = null;
+    let bestDistSq = 48 * 48;
+    for (const m of this.monsters) {
+      if (m.hp <= 0) continue;
+      const dx = m.x - worldX;
+      const dy = m.y - worldY;
+      const dSq = dx * dx + dy * dy;
+      if (dSq < bestDistSq) {
+        bestDistSq = dSq;
+        best = m;
+      }
+    }
+    this.player.lockedTargetId = best ? best.id : null;
+  }
+
+  private findAutoAttackTarget(range: number): MonsterEntity | null {
+    const p = this.player;
+
+    // Prefer locked Battle-List target if still alive & in range
+    if (p.lockedTargetId !== null) {
+      const locked = this.monsters.find((m) => m.id === p.lockedTargetId && m.hp > 0);
+      if (!locked) {
+        p.lockedTargetId = null;
+      } else {
+        const dist = Math.hypot(locked.x - p.x, locked.y - p.y);
+        if (dist <= range + locked.radius && this.map.hasLineOfSight(p.x, p.y, locked.x, locked.y)) {
+          return locked;
+        }
+      }
+    }
+
+    // Otherwise nearest monster with line-of-sight
+    const candidates = this.spatialHash.queryRadius(p.x, p.y, range, this.queryScratch);
+    let nearest: MonsterEntity | null = null;
+    let bestDistSq = Infinity;
+    for (const m of candidates) {
+      const dx = m.x - p.x;
+      const dy = m.y - p.y;
+      const dSq = dx * dx + dy * dy;
+      if (dSq < bestDistSq && this.map.hasLineOfSight(p.x, p.y, m.x, m.y)) {
+        bestDistSq = dSq;
+        nearest = m;
+      }
+    }
+    return nearest;
+  }
+
+  private updateAutoAttack(dt: number): void {
+    const p = this.player;
+    const voc = getVocationDef(p.vocationId);
+    const stats = computePlayerStats(p);
+
+    p.autoAttackTimer -= dt * stats.attackSpeedMult;
+    if (p.autoAttackTimer > 0) return;
+
+    const target = this.findAutoAttackTarget(voc.autoAttack.range);
+    if (!target) return;
+
+    p.autoAttackTimer = voc.autoAttack.interval;
+    const angle = Math.atan2(target.y - p.y, target.x - p.x);
+
+    const element = stats.elementalOverride ?? voc.autoAttack.element;
+    const baseDmg = this.rng.range(voc.autoAttack.minDamage, voc.autoAttack.maxDamage);
+    const skillBonus = voc.autoAttack.isRanged
+      ? stats.magicLevel * 0.9 + stats.attackBonus
+      : stats.meleeSkill * 0.75 + stats.attackBonus;
+
+    let dmg = baseDmg + skillBonus;
+    if (!voc.autoAttack.isRanged && hasStatus(p.statuses, 'blood_rage')) {
+      dmg *= 1.38;
+    }
+
+    if (voc.autoAttack.isRanged) {
+      const speed = voc.autoAttack.projectileSpeed ?? 420;
+      this.spawnProjectile({
+        owner: 'player',
+        x: p.x,
+        y: p.y,
+        vx: Math.cos(angle) * speed,
+        vy: Math.sin(angle) * speed,
+        radius: 8,
+        damage: Math.round(dmg),
+        element,
+        remainingDist: voc.autoAttack.range + 40,
+        colorHex: element === 'fire' ? '#F26419' : '#9B5DE5',
+        glowHex: element === 'fire' ? '#FFE066' : '#E9D5FF',
+        kind: 'bolt',
+      });
+    } else {
+      p.meleeSkill += 0.03;
+      applyDamageToMonster(this, target, Math.round(dmg), element, angle, 55, false);
+    }
+  }
+
+  private updateMonsters(dt: number): void {
+    const p = this.player;
+
+    for (let i = this.monsters.length - 1; i >= 0; i--) {
+      const m = this.monsters[i]!;
+      if (m.hp <= 0) {
+        this.monsters.splice(i, 1);
+        continue;
+      }
+
+      const def = getMonsterDef(m.defId);
+      if (m.hitFlashTimer > 0) m.hitFlashTimer = Math.max(0, m.hitFlashTimer - dt);
+
+      // Tick attack cooldowns
+      for (const atkId of Object.keys(m.attackCooldowns)) {
+        m.attackCooldowns[atkId] = Math.max(0, (m.attackCooldowns[atkId] ?? 0) - dt);
+      }
+
+      // Tick monster statuses (Burn, Haste, etc.)
+      let speedMult = 1;
+      for (let s = m.statuses.length - 1; s >= 0; s--) {
+        const st = m.statuses[s]!;
+        st.remaining -= dt;
+        if (st.type === 'haste') speedMult += st.magnitude;
+        if (st.type === 'burn' || st.type === 'poison') {
+          st.tickTimer -= dt;
+          if (st.tickTimer <= 0) {
+            st.tickTimer = 1.0;
+            applyDamageToMonster(this, m, st.magnitude, st.type === 'burn' ? 'fire' : 'earth', 0, 0);
+          }
+        }
+        if (st.remaining <= 0) m.statuses.splice(s, 1);
+      }
+
+      if (m.hp <= 0) continue;
+
+      const dx = p.x - m.x;
+      const dy = p.y - m.y;
+      const dist = Math.hypot(dx, dy);
+
+      // Handle active telegraph (freezes rotation so player can step diagonally!)
+      if (m.telegraph) {
+        m.telegraph.remaining -= dt;
+        // Damp knockback while telegraphing
+        m.vx *= 0.85;
+        m.vy *= 0.85;
+        m.x += m.vx * dt;
+        m.y += m.vy * dt;
+        this.map.resolveCircleCollision(m, m.radius);
+
+        if (m.telegraph.remaining <= 0) {
+          this.executeTelegraphedMonsterAttack(m, m.telegraph);
+          m.telegraph = null;
+        }
+        continue;
+      }
+
+      // Movement toward player (with smooth knockback damping)
+      if (dist > m.radius + p.radius - 2) {
+        const dirX = dx / dist;
+        const dirY = dy / dist;
+        const moveSpeed = def.speed * speedMult;
+        m.vx = m.vx * 0.82 + dirX * moveSpeed * 0.18;
+        m.vy = m.vy * 0.82 + dirY * moveSpeed * 0.18;
+        m.facing = vectorToDirection4(dirX, dirY, m.facing);
+        m.animTimer += dt * (moveSpeed / 85);
+      } else {
+        m.vx *= 0.7;
+        m.vy *= 0.7;
+      }
+
+      m.x += m.vx * dt;
+      m.y += m.vy * dt;
+      this.map.resolveCircleCollision(m, m.radius);
+
+      // Evaluate monster attacks
+      this.tryMonsterAttacks(m, dist, Math.atan2(dy, dx));
+    }
+  }
+
+  private tryMonsterAttacks(m: MonsterEntity, distToPlayer: number, angleToPlayer: number): void {
+    const def = getMonsterDef(m.defId);
+    const p = this.player;
+
+    for (const atk of def.attacks) {
+      if ((m.attackCooldowns[atk.id] ?? 0) > 0) continue;
+
+      if (atk.kind === 'self_heal') {
+        if (m.hp < m.maxHp * 0.58) {
+          m.attackCooldowns[atk.id] = atk.cooldown;
+          const heal = Math.round(this.rng.range(atk.minDamage, atk.maxDamage));
+          m.hp = Math.min(m.maxHp, m.hp + heal);
+          this.emit({ type: 'heal', target: 'monster', x: m.x, y: m.y, amount: heal });
+        }
+        continue;
+      }
+
+      const effectiveRange = atk.range + (atk.kind === 'melee' ? p.radius : 0);
+      if (distToPlayer > effectiveRange) continue;
+
+      if (atk.kind === 'melee') {
+        m.attackCooldowns[atk.id] = atk.cooldown;
+        const raw = Math.round(this.rng.range(atk.minDamage, atk.maxDamage));
+        const dealt = applyDamageToPlayer(this, raw, atk.element, true, def.name);
+        if (dealt > 0 && atk.appliesStatus) {
+          applyStatus(
+            p.statuses,
+            atk.appliesStatus.type,
+            atk.appliesStatus.duration,
+            atk.appliesStatus.magnitude,
+          );
+        }
+        return;
+      }
+
+      // Non-melee signature attacks require LoS and start a readable telegraph
+      if (!this.map.hasLineOfSight(m.x, m.y, p.x, p.y)) continue;
+
+      m.attackCooldowns[atk.id] = atk.cooldown;
+      m.telegraph = {
+        attackId: atk.id,
+        kind: atk.kind,
+        remaining: atk.telegraphDuration,
+        duration: atk.telegraphDuration,
+        angle: angleToPlayer,
+        targetX: p.x,
+        targetY: p.y,
+        range: atk.range,
+        spread: atk.spread,
+      };
+      return;
+    }
+  }
+
+  private executeTelegraphedMonsterAttack(
+    m: MonsterEntity,
+    telegraph: NonNullable<MonsterEntity['telegraph']>,
+  ): void {
+    const def = getMonsterDef(m.defId);
+    const atk = def.attacks.find((a) => a.id === telegraph.attackId);
+    if (!atk) return;
+    const p = this.player;
+
+    if (atk.kind === 'fire_wave') {
+      this.emit({
+        type: 'monster_wave_fired',
+        x: m.x,
+        y: m.y,
+        angle: telegraph.angle,
+        range: atk.range,
+        spread: atk.spread,
+        element: atk.element,
+      });
+
+      const dx = p.x - m.x;
+      const dy = p.y - m.y;
+      const dist = Math.hypot(dx, dy);
+      if (dist <= atk.range + p.radius) {
+        const angleToP = Math.atan2(dy, dx);
+        const delta = Math.abs(normalizeAngle(angleToP - telegraph.angle));
+        if (delta <= atk.spread && this.map.hasLineOfSight(m.x, m.y, p.x, p.y)) {
+          const raw = Math.round(this.rng.range(atk.minDamage, atk.maxDamage));
+          const dealt = applyDamageToPlayer(this, raw, atk.element, false, `${def.name}'s Fire Wave`);
+          if (dealt > 0 && atk.appliesStatus) {
+            applyStatus(
+              p.statuses,
+              atk.appliesStatus.type,
+              atk.appliesStatus.duration,
+              atk.appliesStatus.magnitude,
+            );
+          }
+        }
+      }
+      return;
+    }
+
+    if (atk.kind === 'projectile') {
+      const speed = 290;
+      const raw = Math.round(this.rng.range(atk.minDamage, atk.maxDamage));
+      this.spawnProjectile({
+        owner: 'monster',
+        x: m.x,
+        y: m.y,
+        vx: Math.cos(telegraph.angle) * speed,
+        vy: Math.sin(telegraph.angle) * speed,
+        radius: 10,
+        damage: raw,
+        element: atk.element,
+        remainingDist: atk.range + 60,
+        colorHex: '#F26419',
+        glowHex: '#FFE066',
+        kind: 'fireball',
+      });
+      return;
+    }
+
+    if (atk.kind === 'poison_field') {
+      this.groundFields.push({
+        id: this.nextEntityId++,
+        owner: 'monster',
+        x: telegraph.targetX,
+        y: telegraph.targetY,
+        radius: atk.spread,
+        element: atk.element,
+        damagePerTick: Math.round(this.rng.range(atk.minDamage, atk.maxDamage)),
+        tickInterval: 0.75,
+        tickTimer: 0.05,
+        remaining: 5.5,
+        appliesStatus: atk.appliesStatus,
+      });
+      return;
+    }
+
+    if (atk.kind === 'haste_burst' && atk.appliesStatus) {
+      applyStatus(
+        m.statuses,
+        atk.appliesStatus.type,
+        atk.appliesStatus.duration,
+        atk.appliesStatus.magnitude,
+      );
+      return;
+    }
+
+    if (atk.kind === 'summon' && atk.summonMonsterId) {
+      const count = atk.summonCount ?? 1;
+      for (let i = 0; i < count; i++) {
+        if (this.monsters.length >= 65) break;
+        const a = this.rng.range(0, Math.PI * 2);
+        const sx = m.x + Math.cos(a) * (m.radius + 26);
+        const sy = m.y + Math.sin(a) * (m.radius + 26);
+        this.spawnMonster(atk.summonMonsterId, sx, sy);
+      }
+    }
+  }
+
+  /**
+   * Hard Tibia body-blocking separation:
+   * Monsters cannot stack onto one point or phase through the player,
+   * creating genuine trapping ("boxed in") danger in tight passages.
+   */
+  private resolveHardBodyBlocking(): void {
+    const p = this.player;
+
+    // 1. Monster vs Monster separation
+    for (let i = 0; i < this.monsters.length; i++) {
+      const a = this.monsters[i]!;
+      if (a.hp <= 0) continue;
+
+      const neighbors = this.spatialHash.queryRadius(a.x, a.y, a.radius + 28, this.queryScratch);
+      for (let j = 0; j < neighbors.length; j++) {
+        const b = neighbors[j]!;
+        if (b.id <= a.id || b.hp <= 0) continue;
+
+        const dx = b.x - a.x;
+        const dy = b.y - a.y;
+        const minDist = a.radius + b.radius;
+        const distSq = dx * dx + dy * dy;
+
+        if (distSq < minDist * minDist) {
+          const dist = Math.sqrt(distSq) || 0.001;
+          const overlap = (minDist - dist) * 0.5;
+          const nx = dx / dist;
+          const ny = dy / dist;
+          a.x -= nx * overlap;
+          a.y -= ny * overlap;
+          b.x += nx * overlap;
+          b.y += ny * overlap;
+        }
+      }
+    }
+
+    // 2. Player vs Monster hard body-blocking
+    const nearPlayer = this.spatialHash.queryRadius(p.x, p.y, p.radius + 36, this.queryScratch);
+    for (let i = 0; i < nearPlayer.length; i++) {
+      const m = nearPlayer[i]!;
+      if (m.hp <= 0) continue;
+
+      const dx = p.x - m.x;
+      const dy = p.y - m.y;
+      const minDist = p.radius + m.radius;
+      const distSq = dx * dx + dy * dy;
+
+      if (distSq < minDist * minDist) {
+        const dist = Math.sqrt(distSq) || 0.001;
+        const overlap = minDist - dist;
+        const nx = dx / dist;
+        const ny = dy / dist;
+        // Player gets pushed back firmly (heavy monsters / bosses barely budge)
+        const playerShare = m.isBoss ? 0.92 : 0.72;
+        p.x += nx * overlap * playerShare;
+        p.y += ny * overlap * playerShare;
+        m.x -= nx * overlap * (1 - playerShare);
+        m.y -= ny * overlap * (1 - playerShare);
+      }
+    }
+
+    // Keep player out of walls after body-block pushes
+    this.map.resolveCircleCollision(p, p.radius);
+  }
+
+  spawnProjectile(proj: Omit<ProjectileEntity, 'id'>): void {
+    this.projectiles.push({
+      id: this.nextEntityId++,
+      ...proj,
+    });
+  }
+
+  private updateProjectiles(dt: number): void {
+    const p = this.player;
+
+    for (let i = this.projectiles.length - 1; i >= 0; i--) {
+      const proj = this.projectiles[i]!;
+      const stepX = proj.vx * dt;
+      const stepY = proj.vy * dt;
+      proj.x += stepX;
+      proj.y += stepY;
+      proj.remainingDist -= Math.hypot(stepX, stepY);
+
+      // Wall impact
+      const { tx, ty } = this.map.worldToTile(proj.x, proj.y);
+      if (proj.remainingDist <= 0 || this.map.isTileBlocked(tx, ty)) {
+        this.projectiles.splice(i, 1);
+        continue;
+      }
+
+      if (proj.owner === 'player') {
+        const hits = this.spatialHash.queryRadius(proj.x, proj.y, proj.radius, this.queryScratch);
+        if (hits.length > 0) {
+          const target = hits[0]!;
+          const angle = Math.atan2(proj.vy, proj.vx);
+          const kb = proj.kind === 'sd' ? 140 : 60;
+          applyDamageToMonster(this, target, proj.damage, proj.element, angle, kb, proj.kind === 'sd');
+          this.projectiles.splice(i, 1);
+        }
+      } else {
+        const dx = p.x - proj.x;
+        const dy = p.y - proj.y;
+        const hitRad = p.radius + proj.radius;
+        if (dx * dx + dy * dy <= hitRad * hitRad) {
+          applyDamageToPlayer(this, proj.damage, proj.element, false, 'Fireball');
+          this.projectiles.splice(i, 1);
+        }
+      }
+    }
+  }
+
+  private updateGroundFields(dt: number): void {
+    const p = this.player;
+    for (let i = this.groundFields.length - 1; i >= 0; i--) {
+      const f = this.groundFields[i]!;
+      f.remaining -= dt;
+      f.tickTimer -= dt;
+
+      if (f.tickTimer <= 0) {
+        f.tickTimer = f.tickInterval;
+        if (f.owner === 'monster') {
+          const dx = p.x - f.x;
+          const dy = p.y - f.y;
+          if (dx * dx + dy * dy <= (f.radius + p.radius) * (f.radius + p.radius)) {
+            const dealt = applyDamageToPlayer(this, f.damagePerTick, f.element, false, 'Poison Field');
+            if (dealt > 0 && f.appliesStatus) {
+              applyStatus(
+                p.statuses,
+                f.appliesStatus.type,
+                f.appliesStatus.duration,
+                f.appliesStatus.magnitude,
+              );
+            }
+          }
+        }
+      }
+
+      if (f.remaining <= 0) {
+        this.groundFields.splice(i, 1);
+      }
+    }
+  }
+
+  handleMonsterKilled(m: MonsterEntity): void {
+    const def = getMonsterDef(m.defId);
+    const p = this.player;
+    this.totalKills += 1;
+
+    if (p.lockedTargetId === m.id) p.lockedTargetId = null;
+
+    // Kill leech upgrades
+    const manaLeech = p.upgradeStacks['mana_leech'] ?? 0;
+    const lifeLeech = p.upgradeStacks['life_leech'] ?? 0;
+    if (manaLeech > 0) p.mana = Math.min(p.maxMana, p.mana + manaLeech * 4);
+    if (lifeLeech > 0) p.hp = Math.min(p.maxHp, p.hp + lifeLeech * 3);
+
+    // Spawn decaying corpse
+    this.corpses.push({
+      id: this.nextEntityId++,
+      monsterDefId: m.defId,
+      x: m.x,
+      y: m.y,
+      age: 0,
+      maxAge: 28,
+      bloodType: def.bloodType,
+      bodyColor: def.bodyColor,
+    });
+    if (this.corpses.length > 90) this.corpses.shift();
+
+    // Roll Gold & Tibia Loot
+    const lootSummary: string[] = [];
+    const gold = this.rng.int(def.goldMin, def.goldMax);
+    if (gold > 0) {
+      lootSummary.push(`${gold} gold coins`);
+      this.lootDrops.push({
+        id: this.nextEntityId++,
+        x: m.x + this.rng.range(-10, 10),
+        y: m.y + this.rng.range(-10, 10),
+        itemId: 'gold',
+        count: gold,
+        isGold: true,
+        isRare: false,
+        age: 0,
+        colorHex: '#F0C75E',
+        label: `${gold} gp`,
+      });
+    }
+
+    for (const entry of def.lootTable) {
+      if (!this.rng.chance(entry.chance)) continue;
+      const itemDef = getItemDef(entry.itemId);
+      if (!itemDef) continue;
+      const count = this.rng.int(entry.minCount, entry.maxCount);
+      const isRare =
+        itemDef.rarity === 'rare' ||
+        itemDef.rarity === 'epic' ||
+        itemDef.rarity === 'legendary';
+
+      lootSummary.push(count > 1 ? `${count}x ${itemDef.name.toLowerCase()}` : `a ${itemDef.name.toLowerCase()}`);
+
+      this.lootDrops.push({
+        id: this.nextEntityId++,
+        x: m.x + this.rng.range(-16, 16),
+        y: m.y + this.rng.range(-16, 16),
+        itemId: itemDef.id,
+        count,
+        isGold: false,
+        isRare,
+        age: 0,
+        colorHex: itemDef.colorHex,
+        label: itemDef.name,
+      });
+    }
+
+    // Classic green Tibia Loot Server Log
+    if (lootSummary.length > 0 && (def.tier >= 2 || lootSummary.length > 1 || def.isBoss)) {
+      this.emit({
+        type: 'server_log',
+        tone: 'loot',
+        text: `Loot of ${def.isBoss ? '' : 'a '}${def.name.toLowerCase()}: ${lootSummary.join(', ')}.`,
+      });
+    }
+
+    // Grant XP & check level-up
+    this.grantXp(def.xp);
+
+    // Check Boss victory -> open Shrine / Extract vs. Descend!
+    if (def.isBoss) {
+      this.bossDefeated = true;
+      this.emit({
+        type: 'server_log',
+        tone: 'raid',
+        text: `${def.name} has been slain! The Sanctuary Shrine is open — collect your loot!`,
+      });
+      this.emit({ type: 'floor_cleared', floorNumber: this.floor.floorNumber });
+    }
+  }
+
+  private grantXp(amount: number): void {
+    const p = this.player;
+    p.xp += amount;
+
+    if (p.xp >= p.xpToNext) {
+      p.xp -= p.xpToNext;
+      p.level += 1;
+      p.xpToNext = Math.round(100 * Math.pow(1.36, p.level - 1));
+
+      // Unlock milestone spells for this vocation
+      for (const spell of Object.values(SPELLS)) {
+        if (
+          (spell.vocation === p.vocationId || spell.vocation === 'shared') &&
+          !spell.runeItemId &&
+          spell.unlockLevel <= p.level &&
+          !p.unlockedSpells.includes(spell.id)
+        ) {
+          p.unlockedSpells.push(spell.id);
+          this.emit({
+            type: 'server_log',
+            tone: 'system',
+            text: `You learned a new spell: ${spell.name} ("${spell.incantation}")!`,
+          });
+        }
+      }
+
+      const stats = computePlayerStats(p);
+      p.maxHp = stats.maxHp;
+      p.maxMana = stats.maxMana;
+      // Modest Tibia-style level-up restore (not full heal freebie!)
+      p.hp = Math.min(p.maxHp, p.hp + Math.round(p.maxHp * 0.25));
+      p.mana = Math.min(p.maxMana, p.mana + Math.round(p.maxMana * 0.25));
+
+      this.pendingUpgradeChoices = this.rollUpgradeChoices();
+      this.phase = 'level_up';
+      this.emit({
+        type: 'level_up',
+        level: p.level,
+        choices: this.pendingUpgradeChoices,
+      });
+      this.emit({
+        type: 'server_log',
+        tone: 'system',
+        text: `You advanced from Level ${p.level - 1} to Level ${p.level}.`,
+      });
+    }
+  }
+
+  private rollUpgradeChoices(): UpgradeDef[] {
+    const p = this.player;
+    const pool = UPGRADES.filter(
+      (u) =>
+        (u.vocation === p.vocationId || u.vocation === 'shared') &&
+        (p.upgradeStacks[u.id] ?? 0) < u.maxStacks,
+    );
+
+    const picks: UpgradeDef[] = [];
+    const copy = [...pool];
+    while (picks.length < 3 && copy.length > 0) {
+      const idx = Math.floor(this.rng.next() * copy.length);
+      picks.push(copy.splice(idx, 1)[0]!);
+    }
+    return picks;
+  }
+
+  applyUpgradeChoice(upgradeId: string): void {
+    if (this.phase !== 'level_up') return;
+    const p = this.player;
+    p.upgradeStacks[upgradeId] = (p.upgradeStacks[upgradeId] ?? 0) + 1;
+
+    if (upgradeId === 'vitality_boost') {
+      const stats = computePlayerStats(p);
+      p.maxHp = stats.maxHp;
+      p.hp = Math.min(p.maxHp, p.hp + 35);
+    }
+
+    this.pendingUpgradeChoices = [];
+    this.phase = 'playing';
+  }
+
+  private updateCorpsesAndLoot(dt: number): void {
+    for (let i = this.corpses.length - 1; i >= 0; i--) {
+      const c = this.corpses[i]!;
+      c.age += dt;
+      if (c.age >= c.maxAge) this.corpses.splice(i, 1);
+    }
+
+    const p = this.player;
+    for (let i = this.lootDrops.length - 1; i >= 0; i--) {
+      const drop = this.lootDrops[i]!;
+      drop.age += dt;
+      if (drop.age > 75 && !drop.isRare) {
+        this.lootDrops.splice(i, 1);
+        continue;
+      }
+
+      // Tight-proximity looting (step close to corpses for risk/reward!)
+      const pickupDist = drop.isGold ? 36 : 28;
+      const dx = p.x - drop.x;
+      const dy = p.y - drop.y;
+      if (dx * dx + dy * dy <= pickupDist * pickupDist) {
+        this.collectLootDrop(drop);
+        this.lootDrops.splice(i, 1);
+      }
+    }
+  }
+
+  private collectLootDrop(drop: LootDropEntity): void {
+    const p = this.player;
+    if (drop.isGold) {
+      p.gold += drop.count;
+    } else {
+      const def = getItemDef(drop.itemId);
+      if (def?.category === 'food' && def.consumable?.foodDuration) {
+        p.foodTimer = Math.min(180, p.foodTimer + def.consumable.foodDuration * drop.count);
+      } else if (def?.category === 'equipment' && def.slot && !p.equipment[def.slot]) {
+        // Auto-equip into empty slot cleanly
+        p.equipment[def.slot] = def.id;
+      } else {
+        addBackpackItem(this, drop.itemId, drop.count);
+      }
+    }
+
+    this.emit({
+      type: 'loot_collected',
+      itemId: drop.itemId,
+      label: drop.label,
+      count: drop.count,
+      isRare: drop.isRare,
+      x: drop.x,
+      y: drop.y,
+    });
+  }
+
+  private updateWaveDirector(dt: number): void {
+    const waves = this.floor.waves;
+    let activeIdx = waves.length - 1;
+    for (let i = 0; i < waves.length; i++) {
+      const w = waves[i]!;
+      if (this.floorTime >= w.startTime && this.floorTime < w.endTime) {
+        activeIdx = i;
+        break;
+      }
+    }
+
+    const wave = waves[activeIdx]!;
+    if (activeIdx !== this.lastWavePhaseIdx) {
+      this.lastWavePhaseIdx = activeIdx;
+      if (wave.announcement) {
+        this.emit({ type: 'server_log', tone: 'system', text: wave.announcement });
+      }
+    }
+
+    // Spawn Demodras Raid Boss at floor climax
+    if (!this.bossSpawned && this.floorTime >= this.floor.bossSpawnTime) {
+      this.bossSpawned = true;
+      const bossDef = getMonsterDef(this.floor.bossId);
+      const anchor = this.pickFarSpawnAnchor();
+      this.spawnMonster(bossDef.id, anchor.x, anchor.y);
+      const announcement =
+        bossDef.raidAnnouncement ?? `${bossDef.name} has entered the dungeon!`;
+      this.emit({
+        type: 'boss_spawned',
+        monsterId: bossDef.id,
+        name: bossDef.name,
+        announcement,
+      });
+      this.emit({ type: 'server_log', tone: 'raid', text: announcement });
+    }
+
+    // Stop regular wave spawns once the floor boss is defeated so player can grab loot & enter Shrine
+    if (this.bossDefeated) return;
+
+    this.waveSpawnTimer -= dt;
+    if (this.waveSpawnTimer <= 0 && this.monsters.length < wave.maxAlive) {
+      this.waveSpawnTimer = wave.spawnInterval;
+      const monsterId = this.rollWeightedMonster(wave.weights);
+      const anchor = this.pickFarSpawnAnchor();
+      this.spawnMonster(
+        monsterId,
+        anchor.x + this.rng.range(-24, 24),
+        anchor.y + this.rng.range(-24, 24),
+      );
+    }
+  }
+
+  private rollWeightedMonster(weights: Array<{ monsterId: string; weight: number }>): string {
+    const total = weights.reduce((acc, w) => acc + w.weight, 0);
+    let r = this.rng.range(0, total);
+    for (const w of weights) {
+      r -= w.weight;
+      if (r <= 0) return w.monsterId;
+    }
+    return weights[weights.length - 1]!.monsterId;
+  }
+
+  private pickFarSpawnAnchor(): { x: number; y: number } {
+    const p = this.player;
+    const far = this.map.spawnAnchors.filter(
+      (a) => Math.hypot(a.x - p.x, a.y - p.y) > 260,
+    );
+    const list = far.length > 0 ? far : this.map.spawnAnchors;
+    return this.rng.pick(list);
+  }
+
+  spawnMonster(defId: string, x: number, y: number): MonsterEntity {
+    const def = getMonsterDef(defId);
+    const pos = { x, y };
+    this.map.resolveCircleCollision(pos, def.radius);
+    const entity: MonsterEntity = {
+      id: this.nextEntityId++,
+      defId,
+      x: pos.x,
+      y: pos.y,
+      vx: 0,
+      vy: 0,
+      radius: def.radius,
+      facing: 'down',
+      hp: def.maxHp,
+      maxHp: def.maxHp,
+      isBoss: Boolean(def.isBoss),
+      hitFlashTimer: 0,
+      animTimer: this.rng.range(0, 4),
+      attackCooldowns: {},
+      telegraph: null,
+      statuses: [],
+    };
+    this.monsters.push(entity);
+    return entity;
+  }
+
+  openShrine(): void {
+    if (this.phase === 'playing' && this.bossDefeated) {
+      this.phase = 'shrine';
+    }
+  }
+
+  buyShrineItem(itemId: string): boolean {
+    const def = getItemDef(itemId);
+    if (!def || this.player.gold < def.shopPrice) return false;
+    this.player.gold -= def.shopPrice;
+    if (def.category === 'food' && def.consumable?.foodDuration) {
+      this.player.foodTimer = Math.min(180, this.player.foodTimer + def.consumable.foodDuration);
+    } else {
+      addBackpackItem(this, itemId, 1);
+    }
+    this.emit({
+      type: 'server_log',
+      tone: 'system',
+      text: `Bought ${def.name} for ${def.shopPrice} gold.`,
+    });
+    return true;
+  }
+
+  equipFromBackpack(itemId: string): boolean {
+    const def = getItemDef(itemId);
+    if (!def || def.category !== 'equipment' || !def.slot) return false;
+    if (!consumeBackpackItem(this, itemId, 1)) return false;
+
+    const prev = this.player.equipment[def.slot];
+    if (prev) addBackpackItem(this, prev, 1);
+    this.player.equipment[def.slot] = itemId;
+    return true;
+  }
+
+  /** Extract safely to Depot with all carried gear & gold */
+  extractToDepot(): void {
+    this.phase = 'extracted';
+  }
+
+  /** Descend into a harder Endless floor cycle from the Shrine */
+  descendDeeper(): void {
+    this.floor = {
+      ...this.floor,
+      floorNumber: this.floor.floorNumber + 1,
+      name: `Catacombs Depth -${this.floor.floorNumber + 1}`,
+      subtitle: `Floor -${this.floor.floorNumber + 1} — Escalated Hardcore Descent`,
+      bossSpawnTime: 160,
+    };
+    this.map = new DungeonMap(this.floor);
+    const center = this.map.getCenterPx();
+    this.player.x = center.x;
+    this.player.y = center.y;
+    this.monsters = [];
+    this.projectiles = [];
+    this.groundFields = [];
+    this.corpses = [];
+    this.lootDrops = [];
+    this.floorTime = 0;
+    this.bossSpawned = false;
+    this.bossDefeated = false;
+    this.lastWavePhaseIdx = -1;
+    this.phase = 'playing';
+    this.emit({
+      type: 'server_log',
+      tone: 'raid',
+      text: `You descend to Floor -${this.floor.floorNumber}. Monsters grow more relentless!`,
+    });
+  }
+
+  handlePlayerDeath(killerName: string, hasAoL: boolean): void {
+    this.phase = 'dead';
+    this.killerName = killerName;
+    this.protectedByAoL = hasAoL;
+
+    if (hasAoL) {
+      // Consume Amulet of Loss; all other gear & backpack are saved!
+      delete this.player.equipment.amulet;
+      this.emit({
+        type: 'server_log',
+        tone: 'raid',
+        text: `You were slain by ${killerName}! Your Amulet of Loss shattered to save your gear!`,
+      });
+    } else {
+      this.emit({
+        type: 'server_log',
+        tone: 'raid',
+        text: `You are dead. Slain by ${killerName} — all carried equipment and backpack loot were lost!`,
+      });
+    }
+
+    this.emit({
+      type: 'player_died',
+      killerName,
+      protectedByAoL: hasAoL,
+    });
+  }
+}

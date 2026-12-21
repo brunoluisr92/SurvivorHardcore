@@ -1,0 +1,238 @@
+import type {
+  CooldownGroup,
+  Direction4,
+  ElementType,
+  EquipmentSlot,
+  StatusEffectType,
+  UpgradeDef,
+  Vec2,
+  VocationId,
+} from '../data/types';
+
+export interface ActiveStatusEffect {
+  type: StatusEffectType;
+  remaining: number;
+  magnitude: number;
+  tickTimer: number;
+}
+
+export interface InventoryStack {
+  itemId: string;
+  count: number;
+}
+
+export interface PlayerState {
+  vocationId: VocationId;
+  x: number;
+  y: number;
+  vx: number;
+  vy: number;
+  radius: number;
+  facing: Direction4;
+  aimAngle: number;
+  level: number;
+  xp: number;
+  xpToNext: number;
+  hp: number;
+  maxHp: number;
+  mana: number;
+  maxMana: number;
+  gold: number;
+  foodTimer: number;
+  foodRegenAccum: number;
+  meleeSkill: number;
+  distanceSkill: number;
+  shieldingSkill: number;
+  magicLevel: number;
+  /** Number of melee hits blocked/received in current 1.0s defense cycle */
+  shieldedHitsThisCycle: number;
+  shieldCycleTimer: number;
+  /** Timestamp timer for brief visual hit-flash */
+  hitFlashTimer: number;
+  /** Locked target monster ID (Battle List / click target) */
+  lockedTargetId: number | null;
+  autoAttackTimer: number;
+  /** Cooldown group timers (exhaustion) */
+  groupCooldowns: Record<CooldownGroup, number>;
+  /** Per-spell cooldown timers */
+  spellCooldowns: Record<string, number>;
+  /** Unlocked spell IDs */
+  unlockedSpells: string[];
+  /** Equipped gear by slot */
+  equipment: Partial<Record<EquipmentSlot, string>>;
+  /** Backpack items (potions, runes, food, extra rings/gear) */
+  backpack: InventoryStack[];
+  /** Active buffs & ailments */
+  statuses: ActiveStatusEffect[];
+  /** Level-up upgrade stacks */
+  upgradeStacks: Record<string, number>;
+  /** Walk animation phase */
+  animTimer: number;
+  isMoving: boolean;
+}
+
+export interface TelegraphState {
+  attackId: string;
+  kind: 'fire_wave' | 'poison_field' | 'projectile' | 'summon' | 'haste_burst';
+  remaining: number;
+  duration: number;
+  angle: number;
+  targetX: number;
+  targetY: number;
+  range: number;
+  spread: number;
+}
+
+export interface MonsterEntity {
+  id: number;
+  defId: string;
+  x: number;
+  y: number;
+  vx: number;
+  vy: number;
+  radius: number;
+  facing: Direction4;
+  hp: number;
+  maxHp: number;
+  isBoss: boolean;
+  hitFlashTimer: number;
+  animTimer: number;
+  attackCooldowns: Record<string, number>;
+  telegraph: TelegraphState | null;
+  statuses: ActiveStatusEffect[];
+}
+
+export interface ProjectileEntity {
+  id: number;
+  owner: 'player' | 'monster';
+  x: number;
+  y: number;
+  vx: number;
+  vy: number;
+  radius: number;
+  damage: number;
+  element: ElementType;
+  remainingDist: number;
+  colorHex: string;
+  glowHex: string;
+  kind: 'bolt' | 'weapon_throw' | 'sd' | 'fireball';
+  appliesStatus?: { type: StatusEffectType; duration: number; magnitude: number };
+}
+
+export interface GroundFieldEntity {
+  id: number;
+  owner: 'player' | 'monster';
+  x: number;
+  y: number;
+  radius: number;
+  element: ElementType;
+  damagePerTick: number;
+  tickInterval: number;
+  tickTimer: number;
+  remaining: number;
+  appliesStatus?: { type: StatusEffectType; duration: number; magnitude: number };
+}
+
+export interface CorpseEntity {
+  id: number;
+  monsterDefId: string;
+  x: number;
+  y: number;
+  age: number;
+  maxAge: number;
+  bloodType: 'red' | 'green' | 'fire';
+  bodyColor: string;
+}
+
+export interface LootDropEntity {
+  id: number;
+  x: number;
+  y: number;
+  itemId: string;
+  count: number;
+  isGold: boolean;
+  isRare: boolean;
+  age: number;
+  colorHex: string;
+  label: string;
+}
+
+export interface InputFrame {
+  moveX: number;
+  moveY: number;
+  aimWorldX: number;
+  aimWorldY: number;
+  /** Actions triggered on this tick (spell IDs, 'use_hp_potion', 'use_mp_potion', 'quick_swap_ring') */
+  actions: string[];
+  /** Optional target lock click in world coordinates */
+  clickTarget?: Vec2;
+}
+
+export interface BufferedAction {
+  actionId: string;
+  remaining: number;
+}
+
+export type RunPhase =
+  | 'playing'
+  | 'level_up'
+  | 'shrine'
+  | 'dead'
+  | 'extracted';
+
+export type SimEvent =
+  | {
+      type: 'spell_cast';
+      spellId: string;
+      incantation: string;
+      x: number;
+      y: number;
+      aimAngle: number;
+      targetX: number;
+      targetY: number;
+      shape: string;
+      range: number;
+      spread: number;
+      colorHex: string;
+      glowHex: string;
+      heavy: boolean;
+    }
+  | {
+      type: 'damage_dealt';
+      target: 'player' | 'monster';
+      targetId: number;
+      x: number;
+      y: number;
+      amount: number;
+      element: ElementType;
+      immune?: boolean;
+      manaAbsorbed?: boolean;
+      crit?: boolean;
+    }
+  | {
+      type: 'heal';
+      target: 'player' | 'monster';
+      x: number;
+      y: number;
+      amount: number;
+    }
+  | { type: 'shield_blocked'; x: number; y: number }
+  | { type: 'shield_broken'; x: number; y: number }
+  | { type: 'armor_spark'; x: number; y: number }
+  | { type: 'magic_shield_shattered'; x: number; y: number }
+  | {
+      type: 'monster_wave_fired';
+      x: number;
+      y: number;
+      angle: number;
+      range: number;
+      spread: number;
+      element: ElementType;
+    }
+  | { type: 'potion_used'; kind: 'hp' | 'mp'; x: number; y: number; amount: number }
+  | { type: 'loot_collected'; itemId: string; label: string; count: number; isRare: boolean; x: number; y: number }
+  | { type: 'server_log'; tone: 'loot' | 'raid' | 'system' | 'danger'; text: string }
+  | { type: 'level_up'; level: number; choices: UpgradeDef[] }
+  | { type: 'boss_spawned'; monsterId: string; name: string; announcement: string }
+  | { type: 'floor_cleared'; floorNumber: number }
+  | { type: 'player_died'; killerName: string; protectedByAoL: boolean };

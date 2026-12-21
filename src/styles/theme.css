@@ -1,0 +1,81 @@
+/* SurvivorHardcore — Classic Pixel-Bevel Medieval RPG Design Tokens */
+:root {
+  --bg-void: #0c0a0e;
+  --stone-dark: #1c1921;
+  --stone-mid: #2e2a35;
+  --stone-light: #433e4b;
+
+  --ui-frame-bg: #1a171d;
+  --ui-panel-bg: #242029;
+  --ui-bevel-light: #5c5566;
+  --ui-bevel-dark: #0f0d12;
+  --ui-gold-trim: #c89b3c;
+  --ui-gold-bright: #f0c75e;
+
+  --ui-hp-fill: #c92a2a;
+  --ui-hp-hi: #e03131;
+  --ui-hp-lo: #8c1818;
+
+  --ui-mp-fill: #1c5ed6;
+  --ui-mp-hi: #337bff;
+  --ui-mp-lo: #123a8c;
+
+  --ui-xp-fill: #b07d2b;
+  --ui-xp-hi: #e6b84c;
+
+  --log-loot: #4ade80;
+  --log-raid: #ff4d4d;
+  --log-spell: #ffa94d;
+  --log-system: #d4cedb;
+
+  --font-pixel: 'Silkscreen', monospace;
+  --font-title: 'Cinzel', Georgia, serif;
+  --font-log: 'VT323', monospace;
+}
+
+* {
+  box-sizing: border-box;
+  user-select: none;
+}
+
+html,
+body,
+#root {
+  margin: 0;
+  padding: 0;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  background-color: var(--bg-void);
+  color: #ede7f3;
+  font-family: var(--font-pixel);
+  image-rendering: pixelated;
+}
+
+/* Handcrafted 2px Pixel-Bevel RPG Frame — Zero SaaS rounded cards */
+.rpg-frame {
+  background-color: var(--ui-frame-bg);
+  border-top: 2px solid var(--ui-bevel-light);
+  border-left: 2px solid var(--ui-bevel-light);
+  border-right: 2px solid var(--ui-bevel-dark);
+  border-bottom: 2px solid var(--ui-bevel-dark);
+  box-shadow:
+    inset 0 0 0 1px #0f0d12,
+    0 4px 14px rgba(0, 0, 0, 0.75);
+}
+
+.rpg-well {
+  background-color: var(--ui-panel-bg);
+  border-top: 2px solid var(--ui-bevel-dark);
+  border-left: 2px solid var(--ui-bevel-dark);
+  border-right: 2px solid var(--ui-bevel-light);
+  border-bottom: 2px solid var(--ui-bevel-light);
+}
+
+.rpg-gold-frame {
+  background-color: var(--ui-frame-bg);
+  border: 2px solid var(--ui-gold-trim);
+  box-shadow:
+    inset 0 0 0 2px var(--ui-bevel-dark),
+    0 6px 22px rgba(0, 0, 0, 0.85);
+}
