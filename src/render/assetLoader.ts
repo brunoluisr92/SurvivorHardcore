@@ -1,0 +1,395 @@
+import { Assets, Texture } from 'pixi.js';
+
+export interface AssetManifest {
+  version: number;
+  tileSize: number;
+  sprites: Record<string, string>;
+  tiles: Record<string, string>;
+}
+
+export interface SpriteBundle {
+  knight: Texture;
+  sorcerer: Texture;
+  rat: Texture;
+  rotworm: Texture;
+  poison_spider: Texture;
+  cyclops: Texture;
+  giant_spider: Texture;
+  dragon: Texture;
+  demodras: Texture;
+  tileFloor: Texture;
+  tileMoss: Texture;
+  tileDirt: Texture;
+  tileGrate: Texture;
+  tileWall: Texture;
+}
+
+/**
+ * Helper that paints crisp 1px pixel-art onto an offscreen canvas and wraps it
+ * in a PixiJS nearest-neighbor Texture. Guarantees zero blurry vector circles!
+ */
+function bakePixelTexture(
+  width: number,
+  height: number,
+  draw: (ctx: CanvasRenderingContext2D) => void,
+): Texture {
+  const canvas = document.createElement('canvas');
+  canvas.width = width;
+  canvas.height = height;
+  const ctx = canvas.getContext('2d')!;
+  ctx.imageSmoothingEnabled = false;
+  draw(ctx);
+  const tex = Texture.from(canvas);
+  tex.source.scaleMode = 'nearest';
+  return tex;
+}
+
+function px(ctx: CanvasRenderingContext2D, x: number, y: number, w: number, h: number, color: string) {
+  ctx.fillStyle = color;
+  ctx.fillRect(Math.floor(x), Math.floor(y), Math.floor(w), Math.floor(h));
+}
+
+function createFloorTile(variant: 'stone' | 'moss' | 'dirt' | 'grate'): Texture {
+  return bakePixelTexture(32, 32, (ctx) => {
+    // Muted gritty Tibia dungeon floor (~30% saturation per Style Bible)
+    px(ctx, 0, 0, 32, 32, '#25212C');
+    // Flagstone grid seams
+    px(ctx, 0, 0, 32, 1, '#1A1720');
+    px(ctx, 0, 16, 32, 1, '#1A1720');
+    px(ctx, 0, 0, 1, 16, '#1A1720');
+    px(ctx, 16, 0, 1, 16, '#1A1720');
+    px(ctx, 8, 16, 1, 16, '#1A1720');
+    px(ctx, 24, 16, 1, 16, '#1A1720');
+
+    // Subtle top-left bevel highlight on stones
+    px(ctx, 1, 1, 14, 1, '#363140');
+    px(ctx, 17, 1, 14, 1, '#322D3B');
+    px(ctx, 9, 17, 14, 1, '#363140');
+    px(ctx, 1, 17, 6, 1, '#312C3A');
+    px(ctx, 25, 17, 6, 1, '#312C3A');
+
+    // Stone grain speckles
+    px(ctx, 5, 6, 2, 1, '#1E1B24');
+    px(ctx, 22, 10, 2, 2, '#1E1B24');
+    px(ctx, 14, 24, 3, 1, '#1E1B24');
+    px(ctx, 27, 21, 2, 1, '#3B3646');
+
+    if (variant === 'moss') {
+      px(ctx, 2, 13, 6, 4, '#293B2A');
+      px(ctx, 4, 12, 4, 2, '#354F36');
+      px(ctx, 20, 25, 7, 4, '#293B2A');
+      px(ctx, 22, 26, 3, 2, '#3D5C3E');
+    } else if (variant === 'dirt') {
+      px(ctx, 4, 4, 20, 18, '#2A201B');
+      px(ctx, 8, 8, 12, 10, '#332720');
+      px(ctx, 11, 12, 3, 2, '#1E1612');
+      px(ctx, 19, 16, 2, 2, '#42332A');
+    } else if (variant === 'grate') {
+      px(ctx, 4, 4, 24, 24, '#110E14');
+      for (let gx = 6; gx <= 24; gx += 4) {
+        px(ctx, gx, 4, 2, 24, '#3D3A47');
+        px(ctx, gx, 4, 1, 24, '#565263');
+      }
+      px(ctx, 4, 15, 24, 2, '#3D3A47');
+    }
+  });
+}
+
+function createObliqueWallTile(): Texture {
+  // 32x48 2.5D Oblique wall (top cap + front masonry face!)
+  return bakePixelTexture(32, 48, (ctx) => {
+    // Top cap (0..18)
+    px(ctx, 0, 0, 32, 18, '#3B3544');
+    px(ctx, 0, 0, 32, 2, '#564E63');
+    px(ctx, 0, 0, 2, 18, '#4E4759');
+    px(ctx, 30, 0, 2, 18, '#231F29');
+    px(ctx, 0, 16, 32, 2, '#1B1821');
+    // Cracks on cap
+    px(ctx, 8, 6, 6, 1, '#2B2633');
+    px(ctx, 14, 7, 1, 5, '#2B2633');
+
+    // Front 2.5D vertical masonry face (18..48)
+    px(ctx, 0, 18, 32, 30, '#26212E');
+    // Brick rows
+    const rows = [18, 25, 32, 39];
+    rows.forEach((ry, ri) => {
+      px(ctx, 0, ry, 32, 1, '#15121A');
+      const offset = ri % 2 === 0 ? 0 : 8;
+      for (let bx = offset; bx < 32; bx += 16) {
+        px(ctx, bx, ry + 1, 1, 6, '#15121A');
+        px(ctx, bx + 1, ry + 1, 14, 1, '#383242');
+      }
+    });
+    // Bottom ambient occlusion
+    px(ctx, 0, 44, 32, 4, '#141118');
+  });
+}
+
+function createKnightSprite(): Texture {
+  return bakePixelTexture(48, 48, (ctx) => {
+    // Crisp dark outline #151118, Ragnarok vibrant red cape + gleaming steel plate
+    // Ground contact shadow
+    px(ctx, 14, 41, 20, 4, 'rgba(0,0,0,0.45)');
+    // Flowing crimson cape
+    px(ctx, 13, 18, 22, 18, '#151118');
+    px(ctx, 14, 19, 20, 16, '#8F1D24');
+    px(ctx, 15, 20, 18, 12, '#C92A2A');
+    // Boots
+    px(ctx, 16, 36, 6, 6, '#151118');
+    px(ctx, 26, 36, 6, 6, '#151118');
+    px(ctx, 17, 37, 4, 4, '#5C4332');
+    px(ctx, 27, 37, 4, 4, '#5C4332');
+    // Armored torso
+    px(ctx, 15, 18, 18, 18, '#151118');
+    px(ctx, 16, 19, 16, 16, '#8D99AE');
+    px(ctx, 17, 20, 12, 6, '#CBD5E1');
+    px(ctx, 18, 28, 12, 3, '#C89B3C'); // Gold belt
+    // Knight helmet + plume (Ragnarok expressive proportions)
+    px(ctx, 21, 4, 6, 5, '#E03A3E');
+    px(ctx, 22, 3, 4, 3, '#FF6B6B');
+    px(ctx, 16, 8, 16, 12, '#151118');
+    px(ctx, 17, 9, 14, 10, '#A5B4C8');
+    px(ctx, 18, 10, 10, 4, '#E2E8F0');
+    px(ctx, 19, 14, 10, 2, '#151118'); // Visor slit
+    px(ctx, 21, 14, 2, 2, '#FACC15'); // Eyes glow
+    px(ctx, 25, 14, 2, 2, '#FACC15');
+    // Dwarven / Knight Shield (left side)
+    px(ctx, 9, 20, 9, 13, '#151118');
+    px(ctx, 10, 21, 7, 11, '#475569');
+    px(ctx, 11, 22, 5, 9, '#94A3B8');
+    px(ctx, 12, 24, 3, 5, '#C89B3C');
+    // Broadsword (right side)
+    px(ctx, 34, 10, 4, 20, '#151118');
+    px(ctx, 35, 11, 2, 17, '#E2E8F0');
+    px(ctx, 32, 26, 8, 3, '#C89B3C');
+    px(ctx, 35, 29, 2, 4, '#6B4423');
+  });
+}
+
+function createSorcererSprite(): Texture {
+  return bakePixelTexture(48, 48, (ctx) => {
+    px(ctx, 14, 41, 20, 4, 'rgba(0,0,0,0.45)');
+    // Flowing violet/royal-blue RO mage robe
+    px(ctx, 14, 19, 20, 22, '#151118');
+    px(ctx, 15, 20, 18, 20, '#3B1E6E');
+    px(ctx, 16, 21, 15, 18, '#5B21B6');
+    px(ctx, 22, 20, 4, 20, '#C89B3C'); // Gold stole trim
+    px(ctx, 23, 21, 2, 18, '#F0C75E');
+    // Face & glowing eyes
+    px(ctx, 17, 12, 14, 9, '#151118');
+    px(ctx, 18, 13, 12, 7, '#F1C6A7');
+    px(ctx, 20, 15, 2, 2, '#9B5DE5');
+    px(ctx, 26, 15, 2, 2, '#9B5DE5');
+    // Classic Ragnarok pointed wizard hat
+    px(ctx, 11, 11, 26, 4, '#151118');
+    px(ctx, 12, 12, 24, 2, '#4C1D95');
+    px(ctx, 16, 6, 16, 6, '#151118');
+    px(ctx, 17, 7, 14, 5, '#6D28D9');
+    px(ctx, 20, 2, 9, 5, '#151118');
+    px(ctx, 21, 3, 7, 4, '#7C3AED');
+    px(ctx, 17, 10, 14, 2, '#F0C75E'); // Hat band
+    // Wand of Vortex with glowing orb
+    px(ctx, 35, 14, 3, 22, '#151118');
+    px(ctx, 36, 15, 1, 20, '#8B5A3C');
+    px(ctx, 33, 8, 7, 7, '#151118');
+    px(ctx, 34, 9, 5, 5, '#9B5DE5');
+    px(ctx, 35, 10, 3, 3, '#E9D5FF');
+  });
+}
+
+function createRatSprite(): Texture {
+  return bakePixelTexture(48, 48, (ctx) => {
+    px(ctx, 15, 34, 18, 4, 'rgba(0,0,0,0.4)');
+    // Tail
+    px(ctx, 8, 29, 8, 3, '#151118');
+    px(ctx, 9, 30, 6, 1, '#C49A8A');
+    // Body
+    px(ctx, 15, 23, 18, 12, '#151118');
+    px(ctx, 16, 24, 16, 10, '#7A6855');
+    px(ctx, 18, 25, 11, 5, '#9C8670');
+    // Ears & snout
+    px(ctx, 26, 19, 5, 5, '#151118');
+    px(ctx, 27, 20, 3, 3, '#C49A8A');
+    px(ctx, 32, 26, 6, 6, '#151118');
+    px(ctx, 33, 27, 4, 4, '#9C8670');
+    px(ctx, 33, 26, 2, 2, '#EF4444'); // Red eye
+  });
+}
+
+function createRotwormSprite(): Texture {
+  return bakePixelTexture(48, 48, (ctx) => {
+    px(ctx, 12, 36, 24, 5, 'rgba(0,0,0,0.45)');
+    // Segmented coiled worm body
+    px(ctx, 12, 22, 24, 15, '#151118');
+    px(ctx, 13, 23, 22, 13, '#7C4D34');
+    px(ctx, 15, 24, 18, 5, '#A96F4E');
+    // Segment rings
+    px(ctx, 18, 23, 2, 13, '#4E2E1E');
+    px(ctx, 24, 23, 2, 13, '#4E2E1E');
+    // Iconic circular toothed maw
+    px(ctx, 26, 15, 13, 13, '#151118');
+    px(ctx, 27, 16, 11, 11, '#A96F4E');
+    px(ctx, 29, 18, 7, 7, '#4A1217');
+    px(ctx, 30, 18, 2, 2, '#F1F5F9'); // Fangs
+    px(ctx, 34, 20, 2, 2, '#F1F5F9');
+    px(ctx, 30, 23, 2, 2, '#F1F5F9');
+  });
+}
+
+function createPoisonSpiderSprite(): Texture {
+  return bakePixelTexture(48, 48, (ctx) => {
+    px(ctx, 14, 34, 20, 4, 'rgba(0,0,0,0.4)');
+    // 8 legs
+    for (let i = 0; i < 4; i++) {
+      const ly = 21 + i * 4;
+      px(ctx, 10, ly, 8, 2, '#151118');
+      px(ctx, 30, ly, 8, 2, '#151118');
+    }
+    px(ctx, 17, 20, 14, 15, '#151118');
+    px(ctx, 18, 21, 12, 13, '#365314');
+    px(ctx, 21, 24, 6, 6, '#84CC16');
+    px(ctx, 20, 31, 2, 2, '#EF4444');
+    px(ctx, 26, 31, 2, 2, '#EF4444');
+  });
+}
+
+function createCyclopsSprite(): Texture {
+  return bakePixelTexture(48, 48, (ctx) => {
+    px(ctx, 11, 41, 26, 5, 'rgba(0,0,0,0.48)');
+    // Heavy legs & loincloth
+    px(ctx, 14, 32, 8, 10, '#151118');
+    px(ctx, 26, 32, 8, 10, '#151118');
+    px(ctx, 15, 33, 6, 8, '#8D5E3F');
+    px(ctx, 27, 33, 6, 8, '#8D5E3F');
+    px(ctx, 14, 28, 20, 7, '#151118');
+    px(ctx, 15, 29, 18, 5, '#4A3728');
+    // Broad muscular torso
+    px(ctx, 10, 13, 28, 17, '#151118');
+    px(ctx, 11, 14, 26, 15, '#A97856');
+    px(ctx, 13, 15, 20, 8, '#C99672');
+    // Head + single giant glowing eye
+    px(ctx, 16, 4, 16, 12, '#151118');
+    px(ctx, 17, 5, 14, 10, '#B58360');
+    px(ctx, 21, 7, 6, 5, '#151118');
+    px(ctx, 22, 8, 4, 3, '#F8FAFC');
+    px(ctx, 23, 8, 2, 3, '#DC2626');
+    // Giant wooden club
+    px(ctx, 36, 8, 8, 24, '#151118');
+    px(ctx, 37, 9, 6, 22, '#6B4423');
+    px(ctx, 38, 11, 4, 6, '#94A3B8'); // Iron studs
+  });
+}
+
+function createGiantSpiderSprite(): Texture {
+  return bakePixelTexture(64, 64, (ctx) => {
+    px(ctx, 12, 48, 40, 8, 'rgba(0,0,0,0.48)');
+    // Spindly terrifying Tibia GS legs
+    const legOffsets = [
+      [4, 14, 16, 26],
+      [2, 28, 16, 32],
+      [4, 42, 16, 38],
+      [10, 52, 20, 44],
+      [44, 14, 58, 26],
+      [46, 28, 60, 32],
+      [44, 42, 58, 38],
+      [42, 52, 52, 44],
+    ];
+    for (const [x1, y1, x2, y2] of legOffsets) {
+      px(ctx, Math.min(x1!, x2!), Math.min(y1!, y2!), Math.abs(x2! - x1!) + 4, 4, '#151118');
+      px(ctx, Math.min(x1!, x2!) + 1, Math.min(y1!, y2!) + 1, Math.abs(x2! - x1!) + 2, 2, '#4C3D5E');
+    }
+    // Bulbous abdomen with toxic green markings
+    px(ctx, 16, 12, 32, 28, '#151118');
+    px(ctx, 18, 14, 28, 24, '#2A2136');
+    px(ctx, 21, 16, 20, 14, '#3F3152');
+    px(ctx, 25, 19, 14, 12, '#65A30D');
+    px(ctx, 28, 21, 8, 6, '#A3E635');
+    // Head + 6 red eyes + venom fangs
+    px(ctx, 21, 36, 22, 14, '#151118');
+    px(ctx, 23, 38, 18, 10, '#382B47');
+    px(ctx, 25, 42, 3, 3, '#EF4444');
+    px(ctx, 30, 41, 4, 4, '#EF4444');
+    px(ctx, 36, 42, 3, 3, '#EF4444');
+    px(ctx, 26, 48, 3, 5, '#A3E635');
+    px(ctx, 35, 48, 3, 5, '#A3E635');
+  });
+}
+
+function createDragonSprite(isBoss: boolean): Texture {
+  const size = isBoss ? 96 : 64;
+  const s = isBoss ? 1.5 : 1;
+  const main = isBoss ? '#991B1B' : '#1E6B30';
+  const hi = isBoss ? '#DC2626' : '#2FA84C';
+  const belly = isBoss ? '#F59E0B' : '#D9B96A';
+  const wing = isBoss ? '#5C1111' : '#144921';
+
+  return bakePixelTexture(size, size, (ctx) => {
+    px(ctx, 12 * s, 50 * s, 40 * s, 8 * s, 'rgba(0,0,0,0.5)');
+    // Bat wings
+    px(ctx, 2 * s, 12 * s, 20 * s, 26 * s, '#151118');
+    px(ctx, 4 * s, 14 * s, 16 * s, 22 * s, wing);
+    px(ctx, 42 * s, 12 * s, 20 * s, 26 * s, '#151118');
+    px(ctx, 44 * s, 14 * s, 16 * s, 22 * s, wing);
+    // Tail
+    px(ctx, 26 * s, 46 * s, 12 * s, 14 * s, '#151118');
+    px(ctx, 28 * s, 47 * s, 8 * s, 11 * s, main);
+    // Scaled body & golden belly plates
+    px(ctx, 18 * s, 20 * s, 28 * s, 30 * s, '#151118');
+    px(ctx, 20 * s, 22 * s, 24 * s, 26 * s, main);
+    px(ctx, 23 * s, 24 * s, 18 * s, 12 * s, hi);
+    px(ctx, 25 * s, 32 * s, 14 * s, 14 * s, belly);
+    // Horned dragon head
+    px(ctx, 20 * s, 6 * s, 24 * s, 18 * s, '#151118');
+    px(ctx, 22 * s, 8 * s, 20 * s, 14 * s, hi);
+    // Horns
+    px(ctx, 19 * s, 2 * s, 5 * s, 8 * s, '#F5F0DC');
+    px(ctx, 40 * s, 2 * s, 5 * s, 8 * s, '#F5F0DC');
+    // Fiery eyes & nostrils
+    px(ctx, 25 * s, 13 * s, 4 * s, 3 * s, '#FACC15');
+    px(ctx, 35 * s, 13 * s, 4 * s, 3 * s, '#FACC15');
+    px(ctx, 29 * s, 18 * s, 6 * s, 3 * s, '#F26419');
+  });
+}
+
+async function tryLoadManifestTexture(path: string | undefined): Promise<Texture | null> {
+  if (!path) return null;
+  try {
+    const tex = await Assets.load<Texture>(path);
+    tex.source.scaleMode = 'nearest';
+    return tex;
+  } catch {
+    return null;
+  }
+}
+
+export async function loadSpriteBundle(): Promise<SpriteBundle> {
+  let manifest: AssetManifest = { version: 1, tileSize: 32, sprites: {}, tiles: {} };
+  try {
+    const res = await fetch('/assets/manifest.json');
+    if (res.ok) {
+      manifest = (await res.json()) as AssetManifest;
+    }
+  } catch {
+    // Use built-in pixel art fallbacks cleanly
+  }
+
+  return {
+    knight: (await tryLoadManifestTexture(manifest.sprites['knight'])) ?? createKnightSprite(),
+    sorcerer: (await tryLoadManifestTexture(manifest.sprites['sorcerer'])) ?? createSorcererSprite(),
+    rat: (await tryLoadManifestTexture(manifest.sprites['rat'])) ?? createRatSprite(),
+    rotworm: (await tryLoadManifestTexture(manifest.sprites['rotworm'])) ?? createRotwormSprite(),
+    poison_spider:
+      (await tryLoadManifestTexture(manifest.sprites['poison_spider'])) ?? createPoisonSpiderSprite(),
+    cyclops: (await tryLoadManifestTexture(manifest.sprites['cyclops'])) ?? createCyclopsSprite(),
+    giant_spider:
+      (await tryLoadManifestTexture(manifest.sprites['giant_spider'])) ?? createGiantSpiderSprite(),
+    dragon: (await tryLoadManifestTexture(manifest.sprites['dragon'])) ?? createDragonSprite(false),
+    demodras:
+      (await tryLoadManifestTexture(manifest.sprites['demodras'])) ?? createDragonSprite(true),
+    tileFloor: (await tryLoadManifestTexture(manifest.tiles['floor'])) ?? createFloorTile('stone'),
+    tileMoss: (await tryLoadManifestTexture(manifest.tiles['moss'])) ?? createFloorTile('moss'),
+    tileDirt: (await tryLoadManifestTexture(manifest.tiles['dirt'])) ?? createFloorTile('dirt'),
+    tileGrate: (await tryLoadManifestTexture(manifest.tiles['grate'])) ?? createFloorTile('grate'),
+    tileWall: (await tryLoadManifestTexture(manifest.tiles['wall'])) ?? createObliqueWallTile(),
+  };
+}

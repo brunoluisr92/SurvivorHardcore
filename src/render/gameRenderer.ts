@@ -1,0 +1,963 @@
+import { Application, Container, Graphics, Sprite, Text, TextStyle, Texture } from 'pixi.js';
+import type { ElementType } from '../data/types';
+import { hasStatus } from '../sim/combat';
+import type { GameSimulation } from '../sim/engine';
+import { TILE_DIRT, TILE_GRATE, TILE_MOSS, TILE_WALL } from '../sim/mapGrid';
+import type { SimEvent } from '../sim/types';
+import { loadSpriteBundle, type SpriteBundle } from './assetLoader';
+
+interface FloatingLabel {
+  text: Text;
+  vx: number;
+  vy: number;
+  age: number;
+  maxAge: number;
+}
+
+interface CastCircleVfx {
+  x: number;
+  y: number;
+  radius: number;
+  color: number;
+  age: number;
+  maxAge: number;
+}
+
+interface BurstVfx {
+  kind: 'cone' | 'beam' | 'radial' | 'poff' | 'spark' | 'shield_break' | 'magic_shatter' | 'aoe';
+  x: number;
+  y: number;
+  angle: number;
+  range: number;
+  spread: number;
+  color: number;
+  glow: number;
+  age: number;
+  maxAge: number;
+}
+
+function hexToNum(hex: string): number {
+  return parseInt(hex.replace('#', ''), 16);
+}
+
+function elementColor(el: ElementType): number {
+  switch (el) {
+    case 'fire':
+      return 0xf26419;
+    case 'ice':
+      return 0x38bdf8;
+    case 'energy':
+      return 0x9b5de5;
+    case 'earth':
+      return 0x52b788;
+    case 'death':
+      return 0xa855f7;
+    case 'holy':
+      return 0xfacc15;
+    default:
+      return 0xe03a3e;
+  }
+}
+
+export class GameRenderer {
+  private app: Application;
+  private sprites!: SpriteBundle;
+
+  private worldRoot = new Container();
+  private floorLayer = new Container();
+  private decalGraphics = new Graphics();
+  private telegraphGraphics = new Graphics();
+  private ySortedLayer = new Container();
+  private vfxGraphics = new Graphics();
+  private textLayer = new Container();
+
+  // Dynamic darkness + torchlight + utevo lux lightmap
+  private lightCanvas: HTMLCanvasElement;
+  private lightCtx: CanvasRenderingContext2D;
+  private lightSprite: Sprite;
+  private lightScale = 0.25;
+
+  // Cached entity visuals to prevent per-frame allocations
+  private playerSprite!: Sprite;
+  private playerAuraGraphics = new Graphics();
+  private monsterSprites = new Map<number, { container: Container; sprite: Sprite; hpBar: Graphics }>();
+  private wallSprites: Sprite[] = [];
+  private tempWallGraphics = new Graphics();
+  private lootGraphics = new Graphics();
+  private projectileGraphics = new Graphics();
+
+  // Active VFX pools
+  private castCircles: CastCircleVfx[] = [];
+  private bursts: BurstVfx[] = [];
+  private floatingLabels: FloatingLabel[] = [];
+
+  // Camera state
+  cameraX = 0;
+  cameraY = 0;
+  zoom = 1.45;
+  private shakeTime = 0;
+  private shakeIntensity = 0;
+  hitStopRemaining = 0;
+  enableShake = true;
+  enableHitStop = true;
+
+  private currentFloorKey = '';
+  private destroyed = false;
+
+  private constructor(app: Application) {
+    this.app = app;
+    this.ySortedLayer.sortableChildren = true;
+
+    this.lightCanvas = document.createElement('canvas');
+    this.lightCanvas.width = 320;
+    this.lightCanvas.height = 180;
+    this.lightCtx = this.lightCanvas.getContext('2d')!;
+    this.lightSprite = new Sprite(Texture.from(this.lightCanvas));
+    this.lightSprite.zIndex = 9999;
+
+    this.worldRoot.addChild(this.floorLayer);
+    this.worldRoot.addChild(this.decalGraphics);
+    this.worldRoot.addChild(this.telegraphGraphics);
+    this.worldRoot.addChild(this.lootGraphics);
+    this.worldRoot.addChild(this.ySortedLayer);
+    this.worldRoot.addChild(this.tempWallGraphics);
+    this.worldRoot.addChild(this.vfxGraphics);
+    this.worldRoot.addChild(this.projectileGraphics);
+    this.worldRoot.addChild(this.textLayer);
+
+    this.app.stage.addChild(this.worldRoot);
+    this.app.stage.addChild(this.lightSprite);
+  }
+
+  static async create(hostEl: HTMLElement): Promise<GameRenderer> {
+    const app = new Application();
+    await app.init({
+      resizeTo: hostEl,
+      background: '#0c0a0e',
+      antialias: false,
+      roundPixels: true,
+      resolution: Math.min(window.devicePixelRatio || 1, 2),
+      autoDensity: true,
+    });
+    app.canvas.style.display = 'block';
+    app.canvas.style.imageRendering = 'pixelated';
+    hostEl.appendChild(app.canvas);
+
+    const renderer = new GameRenderer(app);
+    renderer.sprites = await loadSpriteBundle();
+    return renderer;
+  }
+
+  getCanvas(): HTMLCanvasElement {
+    return this.app.canvas;
+  }
+
+  screenToWorld(sx: number, sy: number): { x: number; y: number } {
+    const cx = this.app.screen.width * 0.5;
+    const cy = this.app.screen.height * 0.5;
+    return {
+      x: this.cameraX + (sx - cx) / this.zoom,
+      y: this.cameraY + (sy - cy) / this.zoom,
+    };
+  }
+
+  private buildMapLayers(sim: GameSimulation): void {
+    this.floorLayer.removeChildren();
+    for (const ws of this.wallSprites) {
+      this.ySortedLayer.removeChild(ws);
+      ws.destroy();
+    }
+    this.wallSprites = [];
+
+    const map = sim.map;
+    const ts = map.tileSize;
+
+    for (let ty = 0; ty < map.heightTiles; ty++) {
+      for (let tx = 0; tx < map.widthTiles; tx++) {
+        const tile = map.tiles[ty * map.widthTiles + tx]!;
+        let tex = this.sprites.tileFloor;
+        if (tile === TILE_MOSS) tex = this.sprites.tileMoss;
+        else if (tile === TILE_DIRT) tex = this.sprites.tileDirt;
+        else if (tile === TILE_GRATE) tex = this.sprites.tileGrate;
+
+        const floorSprite = new Sprite(tex);
+        floorSprite.x = tx * ts;
+        floorSprite.y = ty * ts;
+        this.floorLayer.addChild(floorSprite);
+
+        if (tile === TILE_WALL) {
+          const wallSprite = new Sprite(this.sprites.tileWall);
+          // 2.5D Oblique wall extends 16px upward for vertical stone depth
+          wallSprite.x = tx * ts;
+          wallSprite.y = ty * ts - 16;
+          wallSprite.zIndex = (ty + 1) * ts;
+          this.ySortedLayer.addChild(wallSprite);
+          this.wallSprites.push(wallSprite);
+        }
+      }
+    }
+
+    // Create player sprite
+    if (this.playerSprite) {
+      this.ySortedLayer.removeChild(this.playerSprite);
+      this.ySortedLayer.removeChild(this.playerAuraGraphics);
+      this.playerSprite.destroy();
+    }
+    const vocTex = sim.player.vocationId === 'sorcerer' ? this.sprites.sorcerer : this.sprites.knight;
+    this.playerSprite = new Sprite(vocTex);
+    this.playerSprite.anchor.set(0.5, 0.72);
+    this.ySortedLayer.addChild(this.playerAuraGraphics);
+    this.ySortedLayer.addChild(this.playerSprite);
+
+    this.cameraX = sim.player.x;
+    this.cameraY = sim.player.y;
+    this.currentFloorKey = `${sim.floor.id}_${sim.floor.floorNumber}`;
+  }
+
+  private getMonsterTexture(defId: string): Texture {
+    switch (defId) {
+      case 'rat':
+        return this.sprites.rat;
+      case 'rotworm':
+        return this.sprites.rotworm;
+      case 'poison_spider':
+        return this.sprites.poison_spider;
+      case 'cyclops':
+        return this.sprites.cyclops;
+      case 'giant_spider':
+        return this.sprites.giant_spider;
+      case 'dragon':
+        return this.sprites.dragon;
+      case 'demodras':
+        return this.sprites.demodras;
+      default:
+        return this.sprites.rat;
+    }
+  }
+
+  private spawnFloatingText(
+    msg: string,
+    x: number,
+    y: number,
+    fillHex: string,
+    fontSize = 11,
+    duration = 0.85,
+  ): void {
+    if (this.floatingLabels.length > 60) {
+      const oldest = this.floatingLabels.shift()!;
+      this.textLayer.removeChild(oldest.text);
+      oldest.text.destroy();
+    }
+
+    const style = new TextStyle({
+      fontFamily: 'Silkscreen, monospace',
+      fontSize,
+      fill: fillHex,
+      stroke: { color: '#0c0a0e', width: 3 },
+      fontWeight: 'bold',
+    });
+    const text = new Text({ text: msg, style });
+    text.anchor.set(0.5);
+    // Prevent overlapping stacked overhead incantations / rapid damage popups
+    let spawnY = y;
+    for (const existing of this.floatingLabels) {
+      if (Math.abs(existing.text.x - x) < 42 && Math.abs(existing.text.y - spawnY) < 14) {
+        spawnY = existing.text.y - 14;
+      }
+    }
+    text.x = x;
+    text.y = spawnY;
+    this.textLayer.addChild(text);
+
+    this.floatingLabels.push({
+      text,
+      vx: (Math.random() - 0.5) * 14,
+      vy: -32,
+      age: 0,
+      maxAge: duration,
+    });
+  }
+
+  consumeEvents(events: SimEvent[]): void {
+    for (const ev of events) {
+      switch (ev.type) {
+        case 'spell_cast': {
+          const color = hexToNum(ev.colorHex);
+          const glow = hexToNum(ev.glowHex);
+          // Classic Tibia overhead orange spell incantation!
+          this.spawnFloatingText(ev.incantation, ev.x, ev.y - 34, '#FFA94D', 10, 1.05);
+
+          // Ragnarok Online geometric rotating cast circle beneath player!
+          this.castCircles.push({
+            x: ev.x,
+            y: ev.y + 4,
+            radius: ev.heavy ? 40 : 28,
+            color,
+            age: 0,
+            maxAge: ev.heavy ? 0.5 : 0.34,
+          });
+
+          if (ev.shape === 'cone') {
+            this.bursts.push({
+              kind: 'cone',
+              x: ev.x,
+              y: ev.y,
+              angle: ev.aimAngle,
+              range: ev.range,
+              spread: ev.spread,
+              color,
+              glow,
+              age: 0,
+              maxAge: 0.34,
+            });
+          } else if (ev.shape === 'beam') {
+            this.bursts.push({
+              kind: 'beam',
+              x: ev.x,
+              y: ev.y,
+              angle: ev.aimAngle,
+              range: ev.range,
+              spread: ev.spread,
+              color,
+              glow,
+              age: 0,
+              maxAge: 0.3,
+            });
+          } else if (ev.shape === 'radial') {
+            this.bursts.push({
+              kind: 'radial',
+              x: ev.x,
+              y: ev.y,
+              angle: 0,
+              range: ev.range,
+              spread: 0,
+              color,
+              glow,
+              age: 0,
+              maxAge: ev.heavy ? 0.42 : 0.28,
+            });
+          } else if (ev.shape === 'aoe_cursor') {
+            this.bursts.push({
+              kind: 'aoe',
+              x: ev.targetX,
+              y: ev.targetY,
+              angle: 0,
+              range: ev.spread,
+              spread: 0,
+              color,
+              glow,
+              age: 0,
+              maxAge: 0.36,
+            });
+          }
+
+          if (ev.heavy) {
+            if (this.enableShake) {
+              this.shakeTime = 0.18;
+              this.shakeIntensity = 4.5;
+            }
+            if (this.enableHitStop) {
+              this.hitStopRemaining = 0.028;
+            }
+          }
+          break;
+        }
+
+        case 'monster_wave_fired':
+          this.bursts.push({
+            kind: 'cone',
+            x: ev.x,
+            y: ev.y,
+            angle: ev.angle,
+            range: ev.range,
+            spread: ev.spread,
+            color: 0xf26419,
+            glow: 0xffe066,
+            age: 0,
+            maxAge: 0.38,
+          });
+          if (this.enableShake) {
+            this.shakeTime = 0.14;
+            this.shakeIntensity = 3.2;
+          }
+          break;
+
+        case 'damage_dealt':
+          if (ev.immune) {
+            this.spawnFloatingText('IMMUNE', ev.x, ev.y - 22, '#9CA3AF', 9, 0.75);
+          } else if (ev.manaAbsorbed) {
+            this.spawnFloatingText(`-${ev.amount}`, ev.x, ev.y - 22, '#3B82F6', 11, 0.78);
+          } else if (ev.target === 'player') {
+            this.spawnFloatingText(`-${ev.amount}`, ev.x, ev.y - 24, '#FF4D4D', 12, 0.85);
+            if (this.enableShake) {
+              this.shakeTime = 0.1;
+              this.shakeIntensity = 3;
+            }
+          } else {
+            const hex =
+              ev.element === 'fire'
+                ? '#F97316'
+                : ev.element === 'energy'
+                  ? '#C084FC'
+                  : ev.element === 'death'
+                    ? '#D8B4FE'
+                    : ev.element === 'earth'
+                      ? '#4ADE80'
+                      : ev.crit
+                        ? '#FACC15'
+                        : '#F8FAFC';
+            this.spawnFloatingText(
+              `${ev.amount}${ev.crit ? '!' : ''}`,
+              ev.x + (Math.random() - 0.5) * 14,
+              ev.y - 20,
+              hex,
+              ev.crit ? 13 : 10,
+              0.72,
+            );
+          }
+          break;
+
+        case 'heal':
+          this.spawnFloatingText(`+${ev.amount}`, ev.x, ev.y - 26, '#4ADE80', 11, 0.8);
+          break;
+
+        case 'potion_used':
+          if (ev.kind === 'mp') {
+            this.spawnFloatingText(`+${ev.amount} MP`, ev.x, ev.y - 26, '#60A5FA', 10, 0.8);
+          }
+          break;
+
+        case 'shield_blocked':
+          this.bursts.push({
+            kind: 'poff',
+            x: ev.x,
+            y: ev.y - 6,
+            angle: 0,
+            range: 16,
+            spread: 0,
+            color: 0x9ca3af,
+            glow: 0xe5e7eb,
+            age: 0,
+            maxAge: 0.35,
+          });
+          break;
+
+        case 'armor_spark':
+          this.bursts.push({
+            kind: 'spark',
+            x: ev.x,
+            y: ev.y - 6,
+            angle: 0,
+            range: 16,
+            spread: 0,
+            color: 0xfbbf24,
+            glow: 0xfef08a,
+            age: 0,
+            maxAge: 0.25,
+          });
+          break;
+
+        case 'shield_broken':
+          this.bursts.push({
+            kind: 'shield_break',
+            x: ev.x,
+            y: ev.y - 4,
+            angle: 0,
+            range: 34,
+            spread: 0,
+            color: 0xef4444,
+            glow: 0xfca5a5,
+            age: 0,
+            maxAge: 0.48,
+          });
+          this.spawnFloatingText('SHIELD BREAK!', ev.x, ev.y - 36, '#EF4444', 11, 1.0);
+          if (this.enableShake) {
+            this.shakeTime = 0.2;
+            this.shakeIntensity = 5;
+          }
+          break;
+
+        case 'magic_shield_shattered':
+          this.bursts.push({
+            kind: 'magic_shatter',
+            x: ev.x,
+            y: ev.y - 4,
+            angle: 0,
+            range: 42,
+            spread: 0,
+            color: 0x3b82f6,
+            glow: 0xbae6fd,
+            age: 0,
+            maxAge: 0.45,
+          });
+          this.spawnFloatingText('UTAMO SHATTERED!', ev.x, ev.y - 38, '#60A5FA', 11, 1.1);
+          break;
+
+        case 'loot_collected':
+          this.spawnFloatingText(
+            ev.isRare ? `★ ${ev.label}` : `+${ev.label}`,
+            ev.x,
+            ev.y - 18,
+            ev.isRare ? '#F0C75E' : '#86EFAC',
+            ev.isRare ? 11 : 9,
+            ev.isRare ? 1.2 : 0.7,
+          );
+          break;
+      }
+    }
+  }
+
+  render(sim: GameSimulation, frameDt: number): void {
+    if (this.destroyed) return;
+
+    const floorKey = `${sim.floor.id}_${sim.floor.floorNumber}`;
+    if (floorKey !== this.currentFloorKey) {
+      this.buildMapLayers(sim);
+    }
+
+    // Smooth camera follow + clamped inside map edges
+    const lerp = Math.min(1, frameDt * 9);
+    this.cameraX += (sim.player.x - this.cameraX) * lerp;
+    this.cameraY += (sim.player.y - this.cameraY) * lerp;
+
+    let shakeX = 0;
+    let shakeY = 0;
+    if (this.shakeTime > 0) {
+      this.shakeTime = Math.max(0, this.shakeTime - frameDt);
+      shakeX = (Math.random() - 0.5) * 2 * this.shakeIntensity;
+      shakeY = (Math.random() - 0.5) * 2 * this.shakeIntensity;
+    }
+
+    this.worldRoot.scale.set(this.zoom);
+    this.worldRoot.x = Math.round(this.app.screen.width * 0.5 - this.cameraX * this.zoom + shakeX);
+    this.worldRoot.y = Math.round(this.app.screen.height * 0.5 - this.cameraY * this.zoom + shakeY);
+
+    // 1. Render corpses, blood pools, and ground fields
+    this.renderDecals(sim);
+
+    // 2. Render Dragon telegraphs & RO rotating cast circles
+    this.renderTelegraphsAndCastCircles(sim, frameDt);
+
+    // 3. Render Player & Monsters (Y-sorted with 2.5D oblique walls!)
+    this.renderEntities(sim);
+
+    // 4. Render Magic Walls, Loot Drops, Projectiles, and Combat VFX bursts
+    this.renderTempWalls(sim);
+    this.renderLootDrops(sim);
+    this.renderProjectiles(sim);
+    this.renderBursts(frameDt);
+    this.renderFloatingTexts(frameDt);
+
+    // 5. Render Dynamic Dungeon Darkness + Flickering Torches + utevo lux
+    this.renderLighting(sim);
+  }
+
+  private renderDecals(sim: GameSimulation): void {
+    const g = this.decalGraphics;
+    g.clear();
+
+    // Persistent decaying corpses & blood stains
+    for (const c of sim.corpses) {
+      const stage = c.age / c.maxAge;
+      const alpha = stage > 0.8 ? (1 - stage) / 0.2 : 0.85;
+      const poolColor =
+        c.bloodType === 'green' ? 0x4b7f32 : c.bloodType === 'fire' ? 0x7c2d12 : 0x6b141a;
+
+      // Blood / slime pool
+      g.ellipse(c.x, c.y + 4, 14, 9);
+      g.fill({ color: poolColor, alpha: alpha * 0.55 });
+
+      if (stage < 0.45) {
+        // Fresh fallen body silhouette
+        g.ellipse(c.x, c.y + 2, 11, 7);
+        g.fill({ color: hexToNum(c.bodyColor), alpha: alpha * 0.85 });
+        g.stroke({ color: 0x151118, width: 1.5, alpha: alpha * 0.85 });
+      } else {
+        // Classic Tibia bleached bones decay stage!
+        g.rect(c.x - 6, c.y + 1, 12, 3);
+        g.rect(c.x - 2, c.y - 3, 4, 9);
+        g.fill({ color: 0xd6cfc2, alpha: alpha * 0.8 });
+      }
+    }
+
+    // Hazardous monster/player ground fields (poison/fire pools)
+    for (const f of sim.groundFields) {
+      const pulse = 0.88 + Math.sin(sim.elapsedTime * 7 + f.id) * 0.12;
+      const col = f.element === 'fire' ? 0xf26419 : 0x52b788;
+      g.circle(f.x, f.y, f.radius * pulse);
+      g.fill({ color: col, alpha: 0.26 });
+      g.stroke({ color: col, width: 2, alpha: 0.72 });
+    }
+  }
+
+  private renderTelegraphsAndCastCircles(sim: GameSimulation, dt: number): void {
+    const g = this.telegraphGraphics;
+    g.clear();
+
+    // Enemy telegraphs (Dragon Fire Wave cone, Giant Spider poison target)
+    for (const m of sim.monsters) {
+      const t = m.telegraph;
+      if (!t) continue;
+      const progress = 1 - t.remaining / Math.max(0.01, t.duration);
+
+      if (t.kind === 'fire_wave') {
+        const startA = t.angle - t.spread;
+        const endA = t.angle + t.spread;
+
+        g.moveTo(m.x, m.y);
+        g.arc(m.x, m.y, t.range, startA, endA);
+        g.closePath();
+        g.fill({ color: 0xdc2626, alpha: 0.16 + progress * 0.28 });
+        g.stroke({ color: 0xf97316, width: 2, alpha: 0.85 });
+
+        // Inner charging wave edge so exact fire timing is readable
+        g.moveTo(m.x, m.y);
+        g.arc(m.x, m.y, t.range * progress, startA, endA);
+        g.closePath();
+        g.fill({ color: 0xffe066, alpha: 0.16 });
+      } else if (t.kind === 'poison_field') {
+        g.circle(t.targetX, t.targetY, t.spread);
+        g.fill({ color: 0x52b788, alpha: 0.14 + progress * 0.2 });
+        g.stroke({ color: 0x84cc16, width: 2, alpha: 0.8 });
+      }
+    }
+
+    // Ragnarok Online rotating arcane magic cast circles!
+    for (let i = this.castCircles.length - 1; i >= 0; i--) {
+      const c = this.castCircles[i]!;
+      c.age += dt;
+      if (c.age >= c.maxAge) {
+        this.castCircles.splice(i, 1);
+        continue;
+      }
+      const p = c.age / c.maxAge;
+      const alpha = (1 - p) * 0.85;
+      const rad = c.radius * (0.85 + p * 0.3);
+      const rot = c.age * 5.2;
+
+      g.circle(c.x, c.y, rad);
+      g.stroke({ color: c.color, width: 2, alpha });
+      g.circle(c.x, c.y, rad * 0.72);
+      g.stroke({ color: 0xffffff, width: 1, alpha: alpha * 0.65 });
+
+      // Rotating arcane hexagram vertices
+      for (let s = 0; s < 2; s++) {
+        const base = rot + (s * Math.PI) / 3;
+        for (let k = 0; k < 3; k++) {
+          const a1 = base + (k * Math.PI * 2) / 3;
+          const a2 = base + ((k + 1) * Math.PI * 2) / 3;
+          g.moveTo(c.x + Math.cos(a1) * rad * 0.92, c.y + Math.sin(a1) * rad * 0.92);
+          g.lineTo(c.x + Math.cos(a2) * rad * 0.92, c.y + Math.sin(a2) * rad * 0.92);
+        }
+        g.stroke({ color: c.color, width: 1.5, alpha: alpha * 0.9 });
+      }
+    }
+  }
+
+  private renderEntities(sim: GameSimulation): void {
+    const p = sim.player;
+
+    // Player sprite & walk bob
+    const bob = p.isMoving ? Math.abs(Math.sin(p.animTimer * 10)) * 3 : 0;
+    this.playerSprite.x = Math.round(p.x);
+    this.playerSprite.y = Math.round(p.y - bob);
+    this.playerSprite.zIndex = p.y;
+    this.playerSprite.scale.x = p.facing === 'left' ? -1 : 1;
+    this.playerSprite.tint = p.hitFlashTimer > 0 ? 0xff9999 : 0xffffff;
+
+    // Player active status auras (utamo vita sapphire bubble, utito tempo crimson ring, haste cyan)
+    const aura = this.playerAuraGraphics;
+    aura.clear();
+    aura.zIndex = p.y - 1;
+    if (hasStatus(p.statuses, 'magic_shield')) {
+      const pulse = 20 + Math.sin(sim.elapsedTime * 8) * 2;
+      aura.circle(p.x, p.y - 6, pulse);
+      aura.fill({ color: 0x3b82f6, alpha: 0.16 });
+      aura.stroke({ color: 0x60a5fa, width: 2, alpha: 0.85 });
+    }
+    if (hasStatus(p.statuses, 'blood_rage')) {
+      aura.circle(p.x, p.y + 2, 18);
+      aura.stroke({ color: 0xef4444, width: 2, alpha: 0.9 });
+    }
+    if (hasStatus(p.statuses, 'haste')) {
+      aura.ellipse(p.x, p.y + 8, 16, 7);
+      aura.stroke({ color: 0x38bdf8, width: 1.5, alpha: 0.7 });
+    }
+
+    // Subtle directional aim chevron around player
+    const ax = p.x + Math.cos(p.aimAngle) * 24;
+    const ay = p.y + Math.sin(p.aimAngle) * 24;
+    aura.circle(ax, ay, 2.5);
+    aura.fill({ color: 0xf0c75e, alpha: 0.75 });
+
+    // Sync active monsters
+    const activeIds = new Set<number>();
+    for (const m of sim.monsters) {
+      activeIds.add(m.id);
+      let entry = this.monsterSprites.get(m.id);
+      if (!entry) {
+        const container = new Container();
+        const sprite = new Sprite(this.getMonsterTexture(m.defId));
+        sprite.anchor.set(0.5, 0.72);
+        const hpBar = new Graphics();
+        container.addChild(sprite);
+        container.addChild(hpBar);
+        this.ySortedLayer.addChild(container);
+        entry = { container, sprite, hpBar };
+        this.monsterSprites.set(m.id, entry);
+      }
+
+      const mbob = Math.abs(Math.sin(m.animTimer * 8)) * (m.isBoss ? 3.5 : 2.2);
+      entry.container.x = Math.round(m.x);
+      entry.container.y = Math.round(m.y);
+      entry.container.zIndex = m.y;
+
+      entry.sprite.y = -mbob;
+      entry.sprite.scale.x = m.facing === 'left' ? -1 : 1;
+      entry.sprite.tint = m.hitFlashTimer > 0 ? 0xffcccc : hasStatus(m.statuses, 'burn') ? 0xffaa77 : 0xffffff;
+
+      // Classic Tibia overhead HP bar + red target-lock square!
+      const bar = entry.hpBar;
+      bar.clear();
+      const bw = m.isBoss ? 56 : 30;
+      const by = m.isBoss ? -58 : m.radius > 20 ? -42 : -30;
+      const ratio = Math.max(0, m.hp / m.maxHp);
+      const hpCol = ratio > 0.6 ? 0x22c55e : ratio > 0.3 ? 0xeab308 : 0xef4444;
+
+      bar.rect(-bw / 2 - 1, by - 1, bw + 2, 5);
+      bar.fill({ color: 0x0c0a0e });
+      bar.rect(-bw / 2, by, bw * ratio, 3);
+      bar.fill({ color: hpCol });
+
+      // Red Tibia target-lock square
+      if (p.lockedTargetId === m.id) {
+        const box = m.radius + 6;
+        bar.rect(-box, -box - 6, box * 2, box * 2);
+        bar.stroke({ color: 0xef4444, width: 2, alpha: 0.9 });
+      }
+    }
+
+    // Remove dead monster sprites cleanly
+    for (const [id, entry] of this.monsterSprites) {
+      if (!activeIds.has(id)) {
+        this.ySortedLayer.removeChild(entry.container);
+        entry.container.destroy({ children: true });
+        this.monsterSprites.delete(id);
+      }
+    }
+  }
+
+  private renderTempWalls(sim: GameSimulation): void {
+    const g = this.tempWallGraphics;
+    g.clear();
+    const ts = sim.map.tileSize;
+    for (const w of sim.map.tempWalls) {
+      const pulse = 0.72 + Math.sin(sim.elapsedTime * 9 + w.id) * 0.2;
+      g.rect(w.tx * ts + 2, w.ty * ts - 10, ts - 4, ts + 8);
+      g.fill({ color: 0x0284c7, alpha: 0.55 * pulse });
+      g.stroke({ color: 0x7dd3fc, width: 2, alpha: 0.9 });
+    }
+  }
+
+  private renderLootDrops(sim: GameSimulation): void {
+    const g = this.lootGraphics;
+    g.clear();
+    for (const drop of sim.lootDrops) {
+      const bob = Math.sin(sim.elapsedTime * 5 + drop.id) * 2;
+      if (drop.isGold) {
+        g.circle(drop.x, drop.y + bob, 4.5);
+        g.fill({ color: 0xf0c75e });
+        g.stroke({ color: 0x713f12, width: 1.2 });
+      } else if (drop.isRare) {
+        // Sparkling rare Tibia loot bag!
+        const glow = 10 + Math.sin(sim.elapsedTime * 7 + drop.id) * 3;
+        g.circle(drop.x, drop.y + bob, glow);
+        g.fill({ color: hexToNum(drop.colorHex), alpha: 0.25 });
+        g.rect(drop.x - 6, drop.y - 6 + bob, 12, 12);
+        g.fill({ color: hexToNum(drop.colorHex) });
+        g.stroke({ color: 0xfef08a, width: 2 });
+      } else {
+        g.rect(drop.x - 4.5, drop.y - 4.5 + bob, 9, 9);
+        g.fill({ color: hexToNum(drop.colorHex) });
+        g.stroke({ color: 0x151118, width: 1.2 });
+      }
+    }
+  }
+
+  private renderProjectiles(sim: GameSimulation): void {
+    const g = this.projectileGraphics;
+    g.clear();
+
+    for (const proj of sim.projectiles) {
+      const col = hexToNum(proj.colorHex);
+      const glow = hexToNum(proj.glowHex);
+      g.circle(proj.x, proj.y, proj.radius + 3);
+      g.fill({ color: col, alpha: 0.35 });
+      g.circle(proj.x, proj.y, proj.radius * 0.72);
+      g.fill({ color: glow });
+
+      if (proj.kind === 'sd') {
+        // Iconic dark-violet SD skull aura
+        g.circle(proj.x, proj.y, proj.radius + 6);
+        g.stroke({ color: 0xd8b4fe, width: 1.5, alpha: 0.8 });
+      }
+    }
+  }
+
+  private renderBursts(dt: number): void {
+    const g = this.vfxGraphics;
+    g.clear();
+
+    for (let i = this.bursts.length - 1; i >= 0; i--) {
+      const b = this.bursts[i]!;
+      b.age += dt;
+      if (b.age >= b.maxAge) {
+        this.bursts.splice(i, 1);
+        continue;
+      }
+
+      const p = b.age / b.maxAge;
+      const alpha = 1 - p;
+
+      if (b.kind === 'cone') {
+        const startA = b.angle - b.spread;
+        const endA = b.angle + b.spread;
+        g.moveTo(b.x, b.y);
+        g.arc(b.x, b.y, b.range * (0.4 + p * 0.65), startA, endA);
+        g.closePath();
+        g.fill({ color: b.color, alpha: alpha * 0.55 });
+        g.moveTo(b.x, b.y);
+        g.arc(b.x, b.y, b.range * (0.25 + p * 0.5), startA * 0.99, endA * 1.01);
+        g.closePath();
+        g.fill({ color: b.glow, alpha: alpha * 0.45 });
+      } else if (b.kind === 'beam') {
+        const ex = b.x + Math.cos(b.angle) * b.range;
+        const ey = b.y + Math.sin(b.angle) * b.range;
+        g.moveTo(b.x, b.y);
+        g.lineTo(ex, ey);
+        g.stroke({ color: b.color, width: b.spread * 1.4 * alpha, alpha: alpha * 0.7 });
+        g.moveTo(b.x, b.y);
+        g.lineTo(ex, ey);
+        g.stroke({ color: b.glow, width: Math.max(2, b.spread * 0.5 * alpha), alpha });
+      } else if (b.kind === 'radial' || b.kind === 'aoe') {
+        const r = b.range * (0.35 + p * 0.7);
+        g.circle(b.x, b.y, r);
+        g.fill({ color: b.color, alpha: alpha * 0.3 });
+        g.stroke({ color: b.glow, width: 3 * alpha + 1, alpha });
+      } else if (b.kind === 'poff') {
+        // Classic Tibia grey smoke puff!
+        const r = 6 + p * 14;
+        g.circle(b.x - 4, b.y - p * 8, r * 0.65);
+        g.circle(b.x + 5, b.y - 2 - p * 8, r * 0.55);
+        g.fill({ color: 0xcbd5e1, alpha: alpha * 0.7 });
+      } else if (b.kind === 'spark') {
+        // Yellow armor absorb sparks
+        for (let s = 0; s < 5; s++) {
+          const a = (s * Math.PI * 2) / 5 + p * 2;
+          const dist = 6 + p * 14;
+          g.rect(b.x + Math.cos(a) * dist, b.y + Math.sin(a) * dist, 3, 3);
+        }
+        g.fill({ color: 0xfef08a, alpha });
+      } else if (b.kind === 'shield_break' || b.kind === 'magic_shatter') {
+        const r = b.range * (0.4 + p * 0.8);
+        g.circle(b.x, b.y, r);
+        g.stroke({ color: b.color, width: 4 * alpha, alpha });
+        g.circle(b.x, b.y, r * 0.65);
+        g.stroke({ color: b.glow, width: 2 * alpha, alpha });
+      }
+    }
+  }
+
+  private renderFloatingTexts(dt: number): void {
+    for (let i = this.floatingLabels.length - 1; i >= 0; i--) {
+      const f = this.floatingLabels[i]!;
+      f.age += dt;
+      if (f.age >= f.maxAge) {
+        this.textLayer.removeChild(f.text);
+        f.text.destroy();
+        this.floatingLabels.splice(i, 1);
+        continue;
+      }
+      f.text.x += f.vx * dt;
+      f.text.y += f.vy * dt;
+      f.vy *= 0.94;
+      f.text.alpha = Math.min(1, (1 - f.age / f.maxAge) * 1.5);
+    }
+  }
+
+  private renderLighting(sim: GameSimulation): void {
+    const sw = this.app.screen.width;
+    const sh = this.app.screen.height;
+    const lw = Math.max(160, Math.floor(sw * this.lightScale));
+    const lh = Math.max(90, Math.floor(sh * this.lightScale));
+
+    if (this.lightCanvas.width !== lw || this.lightCanvas.height !== lh) {
+      this.lightCanvas.width = lw;
+      this.lightCanvas.height = lh;
+    }
+
+    const ctx = this.lightCtx;
+    ctx.globalCompositeOperation = 'source-over';
+    ctx.clearRect(0, 0, lw, lh);
+
+    // Base ambient dungeon darkness
+    ctx.fillStyle = `rgba(9, 7, 13, ${sim.floor.ambientDarkness})`;
+    ctx.fillRect(0, 0, lw, lh);
+
+    // Cut soft warm radial pools for player lantern (+ utevo lux!) and wall torches
+    ctx.globalCompositeOperation = 'destination-out';
+
+    const worldToLight = (wx: number, wy: number) => {
+      const sx = sw * 0.5 + (wx - this.cameraX) * this.zoom;
+      const sy = sh * 0.5 + (wy - this.cameraY) * this.zoom;
+      return { x: sx * this.lightScale, y: sy * this.lightScale };
+    };
+
+    const hasLux = hasStatus(sim.player.statuses, 'light');
+    const playerLightRad = (hasLux ? 340 : 195) * this.zoom * this.lightScale;
+    const pl = worldToLight(sim.player.x, sim.player.y);
+    const pGrad = ctx.createRadialGradient(pl.x, pl.y, playerLightRad * 0.15, pl.x, pl.y, playerLightRad);
+    pGrad.addColorStop(0, 'rgba(0,0,0,1)');
+    pGrad.addColorStop(0.65, 'rgba(0,0,0,0.65)');
+    pGrad.addColorStop(1, 'rgba(0,0,0,0)');
+    ctx.fillStyle = pGrad;
+    ctx.beginPath();
+    ctx.arc(pl.x, pl.y, playerLightRad, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Wall torches with subtle warm flicker
+    for (const torch of sim.map.torches) {
+      const tl = worldToLight(torch.x, torch.y);
+      const flick = 1 + Math.sin(sim.elapsedTime * 9 + torch.flickerPhase) * 0.06;
+      const rad = torch.radius * flick * this.zoom * this.lightScale;
+      if (tl.x + rad < 0 || tl.x - rad > lw || tl.y + rad < 0 || tl.y - rad > lh) continue;
+
+      const tGrad = ctx.createRadialGradient(tl.x, tl.y, rad * 0.1, tl.x, tl.y, rad);
+      tGrad.addColorStop(0, 'rgba(0,0,0,0.92)');
+      tGrad.addColorStop(1, 'rgba(0,0,0,0)');
+      ctx.fillStyle = tGrad;
+      ctx.beginPath();
+      ctx.arc(tl.x, tl.y, rad, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Draw tiny glowing torch flame directly in VFX layer
+      const fg = this.vfxGraphics;
+      fg.circle(torch.x, torch.y - 6, 4.5 * flick);
+      fg.fill({ color: 0xf59e3d, alpha: 0.85 });
+      fg.circle(torch.x, torch.y - 7, 2.2 * flick);
+      fg.fill({ color: 0xfef08a, alpha: 0.95 });
+    }
+
+    // Upload updated lightmap texture
+    this.lightSprite.texture.source.update();
+    this.lightSprite.width = sw;
+    this.lightSprite.height = sh;
+  }
+
+  destroy(): void {
+    this.destroyed = true;
+    this.app.destroy(true, { children: true, texture: true });
+  }
+}
+
+export { elementColor };

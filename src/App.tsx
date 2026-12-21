@@ -1,21 +1,355 @@
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { RetroSfxEngine } from './audio/sfx';
+import type { EquipmentSlot, VocationId } from './data/types';
+import { InputManager } from './input/inputManager';
+import { GameRenderer } from './render/gameRenderer';
+import { FIXED_DT, GameSimulation } from './sim/engine';
+import type { InventoryStack, RunPhase } from './sim/types';
+import {
+  bankRunLootToDepot,
+  loadDepot,
+  saveDepot,
+  type DepotState,
+  type UserSettings,
+} from './storage/persistence';
+import { DepotScreen } from './ui/DepotScreen';
+import { HudOverlay } from './ui/HudOverlay';
+import { buildHudSnapshot, type HudSnapshot, type ServerLogLine } from './ui/hudSnapshot';
+import { LevelUpModal, PauseModal, RunEndModal, ShrineModal } from './ui/Modals';
+
+interface ActiveRunConfig {
+  vocationId: VocationId;
+  carriedEquipment: Partial<Record<EquipmentSlot, string>>;
+  carriedBackpack: InventoryStack[];
+  runId: number;
+}
+
 export function App() {
+  const [depot, setDepot] = useState<DepotState>(() => loadDepot());
+  const [activeRun, setActiveRun] = useState<ActiveRunConfig | null>(null);
+  const [hud, setHud] = useState<HudSnapshot | null>(null);
+  const [paused, setPaused] = useState(false);
+  const [serverLog, setServerLog] = useState<ServerLogLine[]>([]);
+
+  const hostRef = useRef<HTMLDivElement | null>(null);
+  const simRef = useRef<GameSimulation | null>(null);
+  const rendererRef = useRef<GameRenderer | null>(null);
+  const inputRef = useRef<InputManager>(new InputManager());
+  const sfxRef = useRef<RetroSfxEngine>(new RetroSfxEngine());
+  const pausedRef = useRef(false);
+  const bankedRef = useRef(false);
+  const logIdRef = useRef(1);
+  const settingsRef = useRef<UserSettings>(depot.settings);
+
+  useEffect(() => {
+    pausedRef.current = paused;
+  }, [paused]);
+
+  useEffect(() => {
+    settingsRef.current = depot.settings;
+    sfxRef.current.muted = depot.settings.muted;
+    sfxRef.current.volume = depot.settings.sfxVolume;
+    if (rendererRef.current) {
+      rendererRef.current.enableShake = depot.settings.screenShake;
+      rendererRef.current.enableHitStop = depot.settings.hitStop;
+    }
+  }, [depot.settings]);
+
+  const updateSettings = useCallback((patch: Partial<UserSettings>) => {
+    setDepot((prev) => {
+      const next: DepotState = {
+        ...prev,
+        settings: { ...prev.settings, ...patch },
+      };
+      saveDepot(next);
+      return next;
+    });
+  }, []);
+
+  // Keyboard shortcuts 1/2/3 inside LevelUpModal
+  useEffect(() => {
+    if (!hud || hud.phase !== 'level_up') return;
+    const onKey = (e: KeyboardEvent) => {
+      const idx = e.code === 'Digit1' ? 0 : e.code === 'Digit2' ? 1 : e.code === 'Digit3' ? 2 : -1;
+      const choice = idx >= 0 ? hud.pendingUpgradeChoices[idx] : undefined;
+      if (choice && simRef.current) {
+        simRef.current.applyUpgradeChoice(choice.id);
+        setHud(buildHudSnapshot(simRef.current));
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [hud]);
+
+  // Mount PixiJS renderer + 60 Hz fixed-timestep game loop when a run starts
+  useEffect(() => {
+    if (!activeRun || !hostRef.current) return;
+
+    let cancelled = false;
+    let rafId = 0;
+    let detachInput: (() => void) | null = null;
+    bankedRef.current = false;
+    setPaused(false);
+
+    const sim = new GameSimulation({
+      vocationId: activeRun.vocationId,
+      carriedEquipment: activeRun.carriedEquipment,
+      carriedBackpack: activeRun.carriedBackpack,
+    });
+    simRef.current = sim;
+    inputRef.current.setUnlockedSpells(sim.player.unlockedSpells);
+
+    setServerLog([
+      {
+        id: logIdRef.current++,
+        tone: 'system',
+        text: `Welcome, ${activeRun.vocationId.toUpperCase()}. Survive the Catacombs — stand diagonally against Dragons!`,
+      },
+    ]);
+    setHud(buildHudSnapshot(sim));
+
+    const hostEl = hostRef.current;
+
+    void GameRenderer.create(hostEl).then((renderer) => {
+      if (cancelled) {
+        renderer.destroy();
+        return;
+      }
+
+      rendererRef.current = renderer;
+      renderer.enableShake = settingsRef.current.screenShake;
+      renderer.enableHitStop = settingsRef.current.hitStop;
+
+      detachInput = inputRef.current.attach(
+        renderer.getCanvas(),
+        activeRun.vocationId,
+        () => {
+          if (sim.phase === 'playing') {
+            setPaused((p) => !p);
+          }
+        },
+      );
+
+      let lastTime = performance.now();
+      let accumulator = 0;
+      let hudSyncAccum = 0;
+
+      const tickLoop = (now: number) => {
+        if (cancelled) return;
+        rafId = requestAnimationFrame(tickLoop);
+
+        const rawDt = Math.min(0.05, (now - lastTime) / 1000);
+        lastTime = now;
+
+        // Subtle toggleable hit-stop freeze on heavy spells
+        if (renderer.hitStopRemaining > 0) {
+          renderer.hitStopRemaining = Math.max(0, renderer.hitStopRemaining - rawDt);
+          renderer.render(sim, 0);
+          return;
+        }
+
+        if (!pausedRef.current && sim.phase === 'playing') {
+          accumulator += rawDt;
+          while (accumulator >= FIXED_DT) {
+            inputRef.current.setUnlockedSpells(sim.player.unlockedSpells);
+            const frame = inputRef.current.sampleInput((sx, sy) =>
+              renderer.screenToWorld(sx, sy),
+            );
+            sim.step(frame, FIXED_DT);
+            accumulator -= FIXED_DT;
+            if (sim.phase !== 'playing') break;
+          }
+
+          const events = sim.drainEvents();
+          if (events.length > 0) {
+            renderer.consumeEvents(events);
+            const newLogLines: ServerLogLine[] = [];
+            for (const ev of events) {
+              sfxRef.current.handleEvent(ev);
+              if (ev.type === 'server_log') {
+                newLogLines.push({
+                  id: logIdRef.current++,
+                  tone: ev.tone,
+                  text: ev.text,
+                });
+              }
+            }
+            if (newLogLines.length > 0) {
+              setServerLog((prev) => [...prev.slice(-24), ...newLogLines]);
+            }
+          }
+
+          // Handle terminal run end banking immediately once
+          const phaseAfter = sim.phase as RunPhase;
+          if ((phaseAfter === 'dead' || phaseAfter === 'extracted') && !bankedRef.current) {
+            bankedRef.current = true;
+            const saveItems = phaseAfter === 'extracted' || sim.protectedByAoL;
+            setDepot((prev) =>
+              bankRunLootToDepot(
+                prev,
+                sim.player.gold,
+                sim.player.equipment,
+                sim.player.backpack,
+                sim.getSummary(),
+                saveItems,
+              ),
+            );
+            setHud(buildHudSnapshot(sim));
+          }
+        }
+
+        renderer.render(sim, pausedRef.current ? 0 : rawDt);
+
+        hudSyncAccum += rawDt;
+        if (hudSyncAccum >= 0.065 || sim.phase !== 'playing') {
+          hudSyncAccum = 0;
+          setHud(buildHudSnapshot(sim));
+        }
+      };
+
+      rafId = requestAnimationFrame(tickLoop);
+    });
+
+    return () => {
+      cancelled = true;
+      cancelAnimationFrame(rafId);
+      detachInput?.();
+      rendererRef.current?.destroy();
+      rendererRef.current = null;
+      simRef.current = null;
+      if (hostEl) hostEl.innerHTML = '';
+    };
+  }, [activeRun]);
+
+  if (!activeRun) {
+    return (
+      <DepotScreen
+        depot={depot}
+        onUpdateDepot={setDepot}
+        onStartRun={(vocationId, carriedEquipment, carriedBackpack) =>
+          setActiveRun({
+            vocationId,
+            carriedEquipment,
+            carriedBackpack,
+            runId: Date.now(),
+          })
+        }
+      />
+    );
+  }
+
   return (
-    <main
-      style={{
-        display: 'grid',
-        placeItems: 'center',
-        height: '100vh',
-        background: 'var(--bg-void)',
-      }}
-    >
-      <section className="rpg-gold-frame" style={{ padding: '24px 32px', textAlign: 'center' }}>
-        <h1 style={{ fontFamily: 'var(--font-title)', color: 'var(--ui-gold-bright)', margin: 0 }}>
-          SURVIVOR HARDCORE
-        </h1>
-        <p style={{ color: 'var(--log-system)', fontSize: '12px', marginTop: '12px' }}>
-          Core 60 Hz simulation engine initialized. Renderer &amp; HUD coming in Milestones 1.2–1.3.
-        </p>
-      </section>
-    </main>
+    <div style={{ position: 'relative', width: '100vw', height: '100vh', overflow: 'hidden' }}>
+      <div ref={hostRef} style={{ width: '100%', height: '100%' }} />
+
+      {hud && (
+        <HudOverlay
+          hud={hud}
+          simRef={simRef}
+          serverLog={serverLog}
+          muted={depot.settings.muted}
+          onTriggerAction={(id) => inputRef.current.triggerAction(id)}
+          onEquipFromBackpack={(itemId) => {
+            if (simRef.current?.equipFromBackpack(itemId)) {
+              setHud(buildHudSnapshot(simRef.current));
+            }
+          }}
+          onOpenShrine={() => {
+            if (simRef.current) {
+              simRef.current.openShrine();
+              setHud(buildHudSnapshot(simRef.current));
+            }
+          }}
+          onToggleMute={() => updateSettings({ muted: !depot.settings.muted })}
+          onTogglePause={() => {
+            if (simRef.current?.phase === 'playing') setPaused((p) => !p);
+          }}
+        />
+      )}
+
+      {hud && hud.phase === 'level_up' && (
+        <LevelUpModal
+          level={hud.level}
+          choices={hud.pendingUpgradeChoices}
+          onSelect={(upgradeId) => {
+            if (simRef.current) {
+              simRef.current.applyUpgradeChoice(upgradeId);
+              setHud(buildHudSnapshot(simRef.current));
+            }
+          }}
+        />
+      )}
+
+      {hud && hud.phase === 'shrine' && (
+        <ShrineModal
+          hud={hud}
+          onBuy={(itemId) => {
+            if (simRef.current?.buyShrineItem(itemId)) {
+              setHud(buildHudSnapshot(simRef.current));
+            }
+          }}
+          onExtract={() => {
+            if (simRef.current && !bankedRef.current) {
+              simRef.current.extractToDepot();
+              bankedRef.current = true;
+              setDepot((prev) =>
+                bankRunLootToDepot(
+                  prev,
+                  simRef.current!.player.gold,
+                  simRef.current!.player.equipment,
+                  simRef.current!.player.backpack,
+                  simRef.current!.getSummary(),
+                  true,
+                ),
+              );
+              setHud(buildHudSnapshot(simRef.current));
+            }
+          }}
+          onDescend={() => {
+            if (simRef.current) {
+              simRef.current.descendDeeper();
+              setHud(buildHudSnapshot(simRef.current));
+            }
+          }}
+        />
+      )}
+
+      {paused && hud && hud.phase === 'playing' && (
+        <PauseModal
+          hud={hud}
+          settings={depot.settings}
+          onUpdateSettings={updateSettings}
+          onResume={() => setPaused(false)}
+          onAbandon={() => {
+            if (simRef.current && !bankedRef.current) {
+              simRef.current.handlePlayerDeath('Abandonment', false);
+              bankedRef.current = true;
+              setDepot((prev) =>
+                bankRunLootToDepot(
+                  prev,
+                  0,
+                  {},
+                  [],
+                  simRef.current!.getSummary(),
+                  false,
+                ),
+              );
+            }
+            setPaused(false);
+            setActiveRun(null);
+          }}
+        />
+      )}
+
+      {hud && (hud.phase === 'dead' || hud.phase === 'extracted') && (
+        <RunEndModal
+          hud={hud}
+          onReturnToDepot={() => {
+            setPaused(false);
+            setActiveRun(null);
+          }}
+        />
+      )}
+    </div>
   );
 }

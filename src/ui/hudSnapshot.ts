@@ -1,0 +1,90 @@
+import type { EquipmentSlot, StatusEffectType, UpgradeDef, VocationId } from '../data/types';
+import { computePlayerStats, type DerivedPlayerStats } from '../sim/combat';
+import type { GameSimulation } from '../sim/engine';
+import type { InventoryStack, RunPhase } from '../sim/types';
+
+export interface ServerLogLine {
+  id: number;
+  tone: 'loot' | 'raid' | 'system' | 'danger';
+  text: string;
+}
+
+export interface HudSnapshot {
+  phase: RunPhase;
+  vocationId: VocationId;
+  level: number;
+  xp: number;
+  xpToNext: number;
+  hp: number;
+  maxHp: number;
+  mana: number;
+  maxMana: number;
+  gold: number;
+  kills: number;
+  foodTimer: number;
+  floorNumber: number;
+  floorName: string;
+  floorTime: number;
+  bossSpawnTime: number;
+  bossSpawned: boolean;
+  bossDefeated: boolean;
+  bossHp: number;
+  bossMaxHp: number;
+  bossName: string;
+  shieldedHitsThisCycle: number;
+  unlockedSpells: string[];
+  groupCooldowns: {
+    attack: number;
+    healing: number;
+    support: number;
+    potion: number;
+  };
+  spellCooldowns: Record<string, number>;
+  equipment: Partial<Record<EquipmentSlot, string>>;
+  backpack: InventoryStack[];
+  statuses: Array<{ type: StatusEffectType; remaining: number }>;
+  stats: DerivedPlayerStats;
+  pendingUpgradeChoices: UpgradeDef[];
+  killerName: string;
+  protectedByAoL: boolean;
+}
+
+export function buildHudSnapshot(sim: GameSimulation): HudSnapshot {
+  const p = sim.player;
+  const boss = sim.monsters.find((m) => m.isBoss && m.hp > 0);
+
+  return {
+    phase: sim.phase,
+    vocationId: p.vocationId,
+    level: p.level,
+    xp: p.xp,
+    xpToNext: p.xpToNext,
+    hp: Math.ceil(p.hp),
+    maxHp: Math.ceil(p.maxHp),
+    mana: Math.floor(p.mana),
+    maxMana: Math.floor(p.maxMana),
+    gold: p.gold,
+    kills: sim.totalKills,
+    foodTimer: p.foodTimer,
+    floorNumber: sim.floor.floorNumber,
+    floorName: sim.floor.name,
+    floorTime: sim.floorTime,
+    bossSpawnTime: sim.floor.bossSpawnTime,
+    bossSpawned: sim.bossSpawned,
+    bossDefeated: sim.bossDefeated,
+    bossHp: boss ? Math.ceil(boss.hp) : 0,
+    bossMaxHp: boss ? Math.ceil(boss.maxHp) : 0,
+    bossName: boss ? 'DEMODRAS' : '',
+    shieldedHitsThisCycle: p.shieldedHitsThisCycle,
+    unlockedSpells: [...p.unlockedSpells],
+    groupCooldowns: { ...p.groupCooldowns },
+    spellCooldowns: { ...p.spellCooldowns },
+    equipment: { ...p.equipment },
+    backpack: p.backpack.map((s) => ({ ...s })),
+    statuses: p.statuses.map((s) => ({ type: s.type, remaining: s.remaining })),
+    stats: computePlayerStats(p),
+    pendingUpgradeChoices: [...sim.pendingUpgradeChoices],
+    killerName: sim.killerName,
+    protectedByAoL: sim.protectedByAoL,
+  };
+}
