@@ -1,10 +1,12 @@
 import { useEffect, useRef, useState } from 'react';
 import { getItemDef } from '../data/items';
 import type { EquipmentSlot } from '../data/types';
+import { UPGRADES } from '../data/upgrades';
 import type { GameSimulation } from '../sim/engine';
 import { TILE_WALL } from '../sim/mapGrid';
 import { ActionBar } from './ActionBar';
 import type { HudSnapshot, ServerLogLine } from './hudSnapshot';
+import { getItemIconUrl } from './spellIcons';
 
 interface HudOverlayProps {
   hud: HudSnapshot;
@@ -36,16 +38,25 @@ const STATUS_LABELS: Record<string, { label: string; color: string }> = {
   drunk: { label: 'DRUNK', color: '#d97706' },
 };
 
-const PAPER_DOLL_SLOTS: EquipmentSlot[] = [
+const PAPER_DOLL_GRID: Array<EquipmentSlot | null> = [
   'amulet',
   'helmet',
-  'armor',
-  'weapon',
-  'shield',
-  'legs',
   'ring',
+  'weapon',
+  'armor',
+  'shield',
+  null,
+  'legs',
   'boots',
 ];
+
+const RARITY_BORDER: Record<string, string> = {
+  common: '#5c5566',
+  uncommon: '#4ade80',
+  rare: '#60a5fa',
+  epic: '#c084fc',
+  legendary: '#f0c75e',
+};
 
 export function HudOverlay({
   hud,
@@ -59,9 +70,24 @@ export function HudOverlay({
   onTogglePause,
 }: HudOverlayProps) {
   const [panelOpen, setPanelOpen] = useState(true);
+  const [sideTab, setSideTab] = useState<'gear' | 'skills'>('gear');
+  const [levelFlash, setLevelFlash] = useState(false);
+  const prevLevelRef = useRef(hud.level);
   const minimapRef = useRef<HTMLCanvasElement | null>(null);
 
-  // Draw crisp live Tibia minimap whenever HUD snapshot ticks (~15 Hz)
+  // Trigger golden HUD surge whenever level advances!
+  useEffect(() => {
+    if (hud.level > prevLevelRef.current) {
+      prevLevelRef.current = hud.level;
+      setLevelFlash(true);
+      const t = window.setTimeout(() => setLevelFlash(false), 3200);
+      return () => window.clearTimeout(t);
+    }
+    prevLevelRef.current = hud.level;
+    return undefined;
+  }, [hud.level]);
+
+  // Draw crisp live Minimap
   useEffect(() => {
     const canvas = minimapRef.current;
     const sim = simRef.current;
@@ -76,7 +102,6 @@ export function HudOverlay({
     ctx.fillStyle = '#15121a';
     ctx.fillRect(0, 0, canvas.width, canvas.height);
 
-    // Walls
     ctx.fillStyle = '#4c4559';
     for (let ty = 0; ty < map.heightTiles; ty++) {
       for (let tx = 0; tx < map.widthTiles; tx++) {
@@ -86,13 +111,11 @@ export function HudOverlay({
       }
     }
 
-    // Magic walls
     ctx.fillStyle = '#38bdf8';
     for (const w of map.tempWalls) {
       ctx.fillRect(w.tx * scaleX, w.ty * scaleY, Math.ceil(scaleX), Math.ceil(scaleY));
     }
 
-    // Monsters & Boss
     for (const m of sim.monsters) {
       const mx = (m.x / map.widthPx) * canvas.width;
       const my = (m.y / map.heightPx) * canvas.height;
@@ -101,7 +124,6 @@ export function HudOverlay({
       ctx.fillRect(mx - sz / 2, my - sz / 2, sz, sz);
     }
 
-    // Player cross
     const px = (sim.player.x / map.widthPx) * canvas.width;
     const py = (sim.player.y / map.heightPx) * canvas.height;
     ctx.fillStyle = '#4ade80';
@@ -111,6 +133,8 @@ export function HudOverlay({
   const hpPct = Math.max(0, Math.min(100, (hud.hp / Math.max(1, hud.maxHp)) * 100));
   const mpPct = Math.max(0, Math.min(100, (hud.mana / Math.max(1, hud.maxMana)) * 100));
   const xpPct = Math.max(0, Math.min(100, (hud.xp / Math.max(1, hud.xpToNext)) * 100));
+
+  const activeUpgrades = Object.entries(hud.upgradeStacks).filter(([, count]) => count > 0);
 
   return (
     <div
@@ -127,13 +151,50 @@ export function HudOverlay({
     >
       {/* TOP BAR ROW */}
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: '10px' }}>
-        {/* Top-Left: Classic Tibia Vitals */}
-        <div className="rpg-frame" style={{ padding: '8px 10px', width: '252px', pointerEvents: 'auto' }}>
-          <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '10px', marginBottom: '6px' }}>
-            <span style={{ color: 'var(--ui-gold-bright)' }}>
+        {/* Top-Left: Classic RPG Vitals with Golden Level-Up Surge */}
+        <div
+          className={levelFlash ? 'rpg-gold-frame' : 'rpg-frame'}
+          style={{
+            padding: '8px 10px',
+            width: '264px',
+            pointerEvents: 'auto',
+            boxShadow: levelFlash
+              ? '0 0 22px rgba(240, 199, 94, 0.65), inset 0 0 12px rgba(240, 199, 94, 0.25)'
+              : undefined,
+            transition: 'box-shadow 300ms ease',
+          }}
+        >
+          {/* Golden Level-Up Celebration Ribbon */}
+          {levelFlash && (
+            <div
+              style={{
+                background: 'linear-gradient(90deg, #92400e, #f0c75e, #92400e)',
+                color: '#0c0a0e',
+                fontSize: '9px',
+                fontWeight: 'bold',
+                textAlign: 'center',
+                padding: '2px 4px',
+                marginBottom: '6px',
+                letterSpacing: '1px',
+              }}
+            >
+              ★ LEVEL {hud.level} ADVANCEMENT! ★
+            </div>
+          )}
+
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', fontSize: '10px', marginBottom: '6px' }}>
+            <span style={{ color: 'var(--ui-gold-bright)', display: 'flex', alignItems: 'center', gap: '6px' }}>
+              <img
+                src={`/assets/sprites/${hud.vocationId}.png`}
+                alt={hud.vocationId}
+                style={{ width: '18px', height: '18px', imageRendering: 'pixelated' }}
+              />
               {hud.vocationId.toUpperCase()} LV.{hud.level}
             </span>
-            <span style={{ color: '#f0c75e' }}>{hud.gold} gp</span>
+            <span style={{ color: '#f0c75e', display: 'flex', alignItems: 'center', gap: '4px' }}>
+              <img src="/assets/loot/loot_gold.png" alt="gp" style={{ width: '12px', height: '12px', imageRendering: 'pixelated' }} />
+              {hud.gold} gp
+            </span>
           </div>
 
           {/* HP Bar */}
@@ -186,15 +247,40 @@ export function HudOverlay({
             </span>
           </div>
 
-          {/* Slim XP Bar */}
-          <div className="rpg-well" style={{ height: '6px', marginBottom: '6px' }}>
+          {/* Upgraded XP Progress Bar with XP readout */}
+          <div
+            className="rpg-well"
+            style={{
+              height: '10px',
+              position: 'relative',
+              marginBottom: '6px',
+              borderColor: levelFlash ? '#f0c75e' : undefined,
+            }}
+          >
             <div
               style={{
-                width: `${xpPct}%`,
+                width: `${levelFlash ? 100 : xpPct}%`,
                 height: '100%',
-                background: 'linear-gradient(90deg, var(--ui-xp-fill), var(--ui-xp-hi))',
+                background: levelFlash
+                  ? 'linear-gradient(90deg, #f59e0b, #fef08a, #f59e0b)'
+                  : 'linear-gradient(90deg, var(--ui-xp-fill), var(--ui-xp-hi))',
+                transition: 'width 120ms ease',
               }}
             />
+            <span
+              style={{
+                position: 'absolute',
+                inset: 0,
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+                fontSize: '7px',
+                color: '#fefce8',
+                textShadow: '1px 1px 0 #000',
+              }}
+            >
+              XP {Math.floor(xpPct)}%
+            </span>
           </div>
 
           {/* Mini stats + Food */}
@@ -296,7 +382,7 @@ export function HudOverlay({
           )}
         </div>
 
-        {/* Top-Right: Compact Toggleable Tibia Side Panel */}
+        {/* Top-Right: Tabbed Visual Paper-Doll & Live Skills Panel */}
         <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-end', gap: '6px', pointerEvents: 'auto' }}>
           <div style={{ display: 'flex', gap: '4px' }}>
             <button
@@ -326,86 +412,222 @@ export function HudOverlay({
           </div>
 
           {panelOpen && (
-            <div className="rpg-frame" style={{ width: '208px', padding: '8px', display: 'flex', flexDirection: 'column', gap: '8px' }}>
+            <div className="rpg-frame" style={{ width: '218px', padding: '8px', display: 'flex', flexDirection: 'column', gap: '8px' }}>
               {/* Live Minimap */}
               <div>
                 <div style={{ fontSize: '8px', color: '#9c92aa', marginBottom: '3px' }}>MINIMAP</div>
                 <div className="rpg-well" style={{ padding: '2px' }}>
-                  <canvas ref={minimapRef} width={186} height={112} style={{ display: 'block', width: '100%' }} />
+                  <canvas ref={minimapRef} width={196} height={110} style={{ display: 'block', width: '100%' }} />
                 </div>
               </div>
 
-              {/* Compact Classic Tibia Paper-Doll */}
-              <div>
-                <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '8px', color: '#9c92aa', marginBottom: '3px' }}>
-                  <span>EQUIPMENT</span>
-                  <span>ARM {hud.stats.armor} | DEF {hud.stats.shieldDef}</span>
-                </div>
-                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '3px' }}>
-                  {PAPER_DOLL_SLOTS.map((slot) => {
-                    const id = hud.equipment[slot];
-                    const def = id ? getItemDef(id) : undefined;
-                    return (
-                      <div
-                        key={slot}
-                        className="rpg-well"
-                        title={def ? `${def.name}: ${def.description}` : `Empty ${slot}`}
-                        style={{
-                          padding: '3px 5px',
-                          fontSize: '8px',
-                          color: def ? def.colorHex : '#554d63',
-                          whiteSpace: 'nowrap',
-                          overflow: 'hidden',
-                          textOverflow: 'ellipsis',
-                        }}
-                      >
-                        {def ? def.name.slice(0, 12) : slot.toUpperCase()}
-                      </div>
-                    );
-                  })}
-                </div>
+              {/* [GEAR | SKILLS] Live Tab Switcher */}
+              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '4px' }}>
+                <button
+                  type="button"
+                  onClick={() => setSideTab('gear')}
+                  className={sideTab === 'gear' ? 'rpg-gold-frame' : 'rpg-well'}
+                  style={{
+                    padding: '5px',
+                    fontSize: '9px',
+                    color: sideTab === 'gear' ? '#fef08a' : '#9c92aa',
+                    cursor: 'pointer',
+                  }}
+                >
+                  ⚔ GEAR
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setSideTab('skills')}
+                  className={sideTab === 'skills' ? 'rpg-gold-frame' : 'rpg-well'}
+                  style={{
+                    padding: '5px',
+                    fontSize: '9px',
+                    color: sideTab === 'skills' ? '#fef08a' : '#9c92aa',
+                    cursor: 'pointer',
+                  }}
+                >
+                  ★ SKILLS
+                </button>
               </div>
 
-              {/* Backpack (click equipment to equip!) */}
-              <div>
-                <div style={{ fontSize: '8px', color: '#9c92aa', marginBottom: '3px' }}>
-                  BACKPACK (CLICK GEAR TO EQUIP)
+              {sideTab === 'gear' ? (
+                <>
+                  {/* Visual 3x3 Medieval RPG Paper-Doll */}
+                  <div>
+                    <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '8px', color: '#9c92aa', marginBottom: '4px' }}>
+                      <span>PAPER-DOLL</span>
+                      <span>ARM {hud.stats.armor} • DEF {hud.stats.shieldDef}</span>
+                    </div>
+                    <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: '4px' }}>
+                      {PAPER_DOLL_GRID.map((slot, idx) => {
+                        if (!slot) {
+                          return (
+                            <div
+                              key={`center_${idx}`}
+                              style={{
+                                height: '44px',
+                                display: 'grid',
+                                placeItems: 'center',
+                                opacity: 0.7,
+                              }}
+                            >
+                              <img
+                                src={`/assets/sprites/${hud.vocationId}.png`}
+                                alt={hud.vocationId}
+                                style={{ width: '38px', height: '38px', imageRendering: 'pixelated', objectFit: 'contain' }}
+                              />
+                            </div>
+                          );
+                        }
+                        const id = hud.equipment[slot];
+                        const def = id ? getItemDef(id) : undefined;
+                        return (
+                          <div
+                            key={slot}
+                            className="rpg-well"
+                            title={def ? `${def.name}: ${def.description}` : `Empty ${slot}`}
+                            style={{
+                              height: '44px',
+                              position: 'relative',
+                              display: 'grid',
+                              placeItems: 'center',
+                              borderColor: def ? RARITY_BORDER[def.rarity] : undefined,
+                            }}
+                          >
+                            {def ? (
+                              <img
+                                src={getItemIconUrl(def.id)}
+                                alt={def.name}
+                                style={{ width: '34px', height: '34px', imageRendering: 'pixelated', objectFit: 'contain' }}
+                              />
+                            ) : (
+                              <span style={{ fontSize: '7px', color: '#534a61' }}>
+                                {slot.slice(0, 4).toUpperCase()}
+                              </span>
+                            )}
+                          </div>
+                        );
+                      })}
+                    </div>
+                  </div>
+
+                  {/* Visual Backpack with Item Icons */}
+                  <div>
+                    <div style={{ fontSize: '8px', color: '#9c92aa', marginBottom: '3px' }}>
+                      BACKPACK (CLICK GEAR TO EQUIP)
+                    </div>
+                    <div className="rpg-well" style={{ padding: '4px', maxHeight: '116px', overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: '3px' }}>
+                      {hud.backpack.map((stack) => {
+                        const def = getItemDef(stack.itemId);
+                        if (!def) return null;
+                        const isGear = def.category === 'equipment';
+                        return (
+                          <button
+                            key={stack.itemId}
+                            type="button"
+                            onClick={() => isGear && onEquipFromBackpack(stack.itemId)}
+                            title={def.description}
+                            style={{
+                              background: isGear ? '#2f2838' : 'rgba(20,17,24,0.65)',
+                              border: isGear ? `1px solid ${RARITY_BORDER[def.rarity]}` : '1px solid #2b2633',
+                              padding: '3px 5px',
+                              display: 'flex',
+                              justifyContent: 'space-between',
+                              alignItems: 'center',
+                              fontSize: '8px',
+                              color: def.colorHex,
+                              cursor: isGear ? 'pointer' : 'default',
+                              textAlign: 'left',
+                            }}
+                          >
+                            <span style={{ display: 'flex', alignItems: 'center', gap: '5px', overflow: 'hidden' }}>
+                              <img
+                                src={getItemIconUrl(stack.itemId)}
+                                alt={def.name}
+                                style={{ width: '16px', height: '16px', imageRendering: 'pixelated', flexShrink: 0 }}
+                              />
+                              <span style={{ whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+                                {def.name}
+                              </span>
+                            </span>
+                            <span style={{ color: '#e2dce9', marginLeft: '4px' }}>x{stack.count}</span>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+                </>
+              ) : (
+                /* LIVE SKILLS & RESISTANCES TAB */
+                <div style={{ display: 'flex', flexDirection: 'column', gap: '7px' }}>
+                  <div className="rpg-well" style={{ padding: '7px', display: 'flex', flexDirection: 'column', gap: '6px' }}>
+                    <div style={{ fontSize: '8px', color: 'var(--ui-gold-bright)' }}>COMBAT SKILLS (LIVE)</div>
+                    <SkillBarRow
+                      label="Melee Fighting"
+                      value={hud.stats.meleeSkill}
+                      progress={hud.skillProgress.melee}
+                      color="#ef4444"
+                    />
+                    <SkillBarRow
+                      label="Shielding"
+                      value={hud.stats.shieldingSkill}
+                      progress={hud.skillProgress.shielding}
+                      color="#94a3b8"
+                    />
+                    <SkillBarRow
+                      label="Magic Level"
+                      value={hud.stats.magicLevel}
+                      progress={hud.skillProgress.magicLevel}
+                      color="#a855f7"
+                    />
+                  </div>
+
+                  <div className="rpg-well" style={{ padding: '7px', display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '5px', fontSize: '8px' }}>
+                    <div style={{ color: '#cbd5e1' }}>ARMOR: <strong style={{ color: '#fff' }}>{hud.stats.armor}</strong></div>
+                    <div style={{ color: '#cbd5e1' }}>SHIELD: <strong style={{ color: '#fff' }}>{hud.stats.shieldDef}</strong></div>
+                    <div style={{ color: '#38bdf8' }}>SPEED: <strong style={{ color: '#fff' }}>{Math.round(hud.stats.speed)}</strong></div>
+                    <div style={{ color: '#facc15' }}>CD: <strong style={{ color: '#fff' }}>{Math.round(hud.stats.cooldownMult * 100)}%</strong></div>
+                  </div>
+
+                  <div className="rpg-well" style={{ padding: '7px', display: 'flex', flexDirection: 'column', gap: '4px', fontSize: '8px' }}>
+                    <div style={{ color: '#9c92aa' }}>RESISTANCES</div>
+                    <div style={{ display: 'flex', justifyContent: 'space-between', color: '#fb923c' }}>
+                      <span>Fire Resist</span>
+                      <strong>{Math.round(hud.stats.fireResist * 100)}%</strong>
+                    </div>
+                    <div style={{ display: 'flex', justifyContent: 'space-between', color: '#4ade80' }}>
+                      <span>Poison / Earth</span>
+                      <strong>{Math.round(hud.stats.earthResist * 100)}%</strong>
+                    </div>
+                    <div style={{ display: 'flex', justifyContent: 'space-between', color: '#e2e8f0' }}>
+                      <span>Physical Ward</span>
+                      <strong>{Math.round(hud.stats.physicalResist * 100)}%</strong>
+                    </div>
+                  </div>
+
+                  {activeUpgrades.length > 0 && (
+                    <div className="rpg-well" style={{ padding: '6px', maxHeight: '80px', overflowY: 'auto', fontSize: '8px' }}>
+                      <div style={{ color: 'var(--ui-gold-bright)', marginBottom: '3px' }}>ACTIVE MASTERIES</div>
+                      {activeUpgrades.map(([uid, count]) => {
+                        const def = UPGRADES.find((u) => u.id === uid);
+                        return (
+                          <div key={uid} style={{ display: 'flex', justifyContent: 'space-between', color: '#d4cedb', marginBottom: '2px' }}>
+                            <span>{def?.name ?? uid}</span>
+                            <span style={{ color: '#f0c75e' }}>{'★'.repeat(count)}</span>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  )}
                 </div>
-                <div className="rpg-well" style={{ padding: '4px', maxHeight: '100px', overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: '2px' }}>
-                  {hud.backpack.map((stack) => {
-                    const def = getItemDef(stack.itemId);
-                    if (!def) return null;
-                    const isGear = def.category === 'equipment';
-                    return (
-                      <button
-                        key={stack.itemId}
-                        type="button"
-                        onClick={() => isGear && onEquipFromBackpack(stack.itemId)}
-                        style={{
-                          background: isGear ? '#2f2838' : 'transparent',
-                          border: isGear ? '1px solid #5c5566' : 'none',
-                          padding: '2px 4px',
-                          display: 'flex',
-                          justifyContent: 'space-between',
-                          fontSize: '8px',
-                          color: def.colorHex,
-                          cursor: isGear ? 'pointer' : 'default',
-                          textAlign: 'left',
-                        }}
-                      >
-                        <span>{def.name}</span>
-                        <span style={{ color: '#c4bcd0' }}>x{stack.count}</span>
-                      </button>
-                    );
-                  })}
-                </div>
-              </div>
+              )}
             </div>
           )}
         </div>
       </div>
 
-      {/* BOTTOM-LEFT: Compact Server Log (decoupled from centered Action Bar) */}
+      {/* BOTTOM-LEFT: Compact Server Log */}
       <div style={{ display: 'flex', justifyContent: 'flex-start', alignItems: 'flex-end' }}>
         <div
           className="rpg-frame"
@@ -441,6 +663,31 @@ export function HudOverlay({
 
       {/* BOTTOM-CENTER: Ornate 2-Row Medieval Pixel-Icon Action Bar */}
       <ActionBar hud={hud} onTriggerAction={onTriggerAction} />
+    </div>
+  );
+}
+
+function SkillBarRow({
+  label,
+  value,
+  progress,
+  color,
+}: {
+  label: string;
+  value: number;
+  progress: number;
+  color: string;
+}) {
+  const pct = Math.max(2, Math.min(100, Math.round(progress * 100)));
+  return (
+    <div>
+      <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '8px', marginBottom: '2px' }}>
+        <span style={{ color: '#d4cedb' }}>{label}</span>
+        <strong style={{ color }}>{value}</strong>
+      </div>
+      <div style={{ height: '5px', background: '#0e0c12', border: '1px solid #352f3f' }}>
+        <div style={{ width: `${pct}%`, height: '100%', background: color, transition: 'width 120ms linear' }} />
+      </div>
     </div>
   );
 }

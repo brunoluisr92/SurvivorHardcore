@@ -7,7 +7,7 @@ export const SPELLS: Record<string, SpellDef> = {
     name: 'Light Heal',
     shout: 'HEAL!',
     shortLabel: 'HEAL',
-    vocation: 'shared',
+    vocation: 'sorcerer',
     unlockLevel: 1,
     manaCost: 20,
     group: 'healing',

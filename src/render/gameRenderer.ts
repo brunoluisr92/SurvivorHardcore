@@ -80,7 +80,9 @@ export class GameRenderer {
   private worldRoot = new Container();
   private floorLayer = new Container();
   private decalGraphics = new Graphics();
+  private corpseLayer = new Container();
   private telegraphGraphics = new Graphics();
+  private lootSpriteLayer = new Container();
   private ySortedLayer = new Container();
   private vfxSpriteLayer = new Container();
   private vfxGraphics = new Graphics();
@@ -97,6 +99,8 @@ export class GameRenderer {
   private playerAuraGraphics = new Graphics();
   private monsterSprites = new Map<number, { container: Container; sprite: Sprite; hpBar: Graphics }>();
   private wallSprites: Sprite[] = [];
+  private corpseSprites = new Map<number, { sprite: Sprite; stage: 'fresh' | 'bones' }>();
+  private lootSprites = new Map<number, Sprite>();
   private tempWallSprites = new Map<number, Sprite>();
   private tempWallGraphics = new Graphics();
   private lootGraphics = new Graphics();
@@ -135,8 +139,10 @@ export class GameRenderer {
 
     this.worldRoot.addChild(this.floorLayer);
     this.worldRoot.addChild(this.decalGraphics);
+    this.worldRoot.addChild(this.corpseLayer);
     this.worldRoot.addChild(this.telegraphGraphics);
     this.worldRoot.addChild(this.lootGraphics);
+    this.worldRoot.addChild(this.lootSpriteLayer);
     this.worldRoot.addChild(this.ySortedLayer);
     this.worldRoot.addChild(this.tempWallGraphics);
     this.worldRoot.addChild(this.vfxGraphics);
@@ -774,6 +780,39 @@ export class GameRenderer {
             ev.isRare ? 1.2 : 0.7,
           );
           break;
+
+        case 'level_up': {
+          const px = this.playerSprite?.x ?? this.cameraX;
+          const py = this.playerSprite?.y ?? this.cameraY;
+          this.spawnFloatingText(`★ LEVEL ${ev.level}! ★`, px, py - 52, '#FEF08A', 13, 1.45);
+          if (this.sprites.vfxCastSigil) {
+            const sc = 128 / Math.max(1, this.sprites.vfxCastSigil.width);
+            this.spawnSpriteVfx(this.sprites.vfxCastSigil, {
+              x: px,
+              y: py + 6,
+              tint: 0xfacc15,
+              startScaleX: sc * 0.65,
+              endScaleX: sc * 1.35,
+              spin: 4.2,
+              maxAge: 0.9,
+              additive: true,
+              toGround: true,
+            });
+          }
+          this.bursts.push({
+            kind: 'radial',
+            x: px,
+            y: py,
+            angle: 0,
+            range: 95,
+            spread: 0,
+            color: 0xf0c75e,
+            glow: 0xfef9c3,
+            age: 0,
+            maxAge: 0.65,
+          });
+          break;
+        }
       }
     }
   }
@@ -828,27 +867,74 @@ export class GameRenderer {
     const g = this.decalGraphics;
     g.clear();
 
-    // Persistent decaying corpses & blood stains
+    const activeCorpseIds = new Set<number>();
+
+    // Two-stage fallen monster corpses: Stage 1 = fallen darkened monster sprite in blood/venom pool; Stage 2 = AI skeletal remains!
     for (const c of sim.corpses) {
-      const stage = c.age / c.maxAge;
-      const alpha = stage > 0.8 ? (1 - stage) / 0.2 : 0.85;
+      activeCorpseIds.add(c.id);
+      const progress = c.age / c.maxAge;
+      const alpha = progress > 0.82 ? (1 - progress) / 0.18 : 0.92;
       const poolColor =
-        c.bloodType === 'green' ? 0x4b7f32 : c.bloodType === 'fire' ? 0x7c2d12 : 0x6b141a;
+        c.bloodType === 'green' ? 0x3f6e28 : c.bloodType === 'fire' ? 0x7c2d12 : 0x6b141a;
+      const poolHi =
+        c.bloodType === 'green' ? 0x65a30d : c.bloodType === 'fire' ? 0xc2410c : 0x991b1b;
+      const isLarge =
+        c.monsterDefId === 'dragon' ||
+        c.monsterDefId === 'cinderlord' ||
+        c.monsterDefId === 'giant_spider';
 
-      // Blood / slime pool
-      g.ellipse(c.x, c.y + 4, 14, 9);
-      g.fill({ color: poolColor, alpha: alpha * 0.55 });
+      // Organic multi-drop blood/venom splatter on the flagstones
+      const rx = isLarge ? 24 : 14;
+      const ry = isLarge ? 14 : 8.5;
+      g.ellipse(c.x, c.y + 4, rx, ry);
+      g.fill({ color: poolColor, alpha: alpha * 0.6 });
+      g.ellipse(c.x - rx * 0.35, c.y + 7, rx * 0.45, ry * 0.4);
+      g.ellipse(c.x + rx * 0.45, c.y + 2, rx * 0.32, ry * 0.35);
+      g.fill({ color: poolHi, alpha: alpha * 0.45 });
 
-      if (stage < 0.45) {
-        // Fresh fallen body silhouette
-        g.ellipse(c.x, c.y + 2, 11, 7);
-        g.fill({ color: hexToNum(c.bodyColor), alpha: alpha * 0.85 });
-        g.stroke({ color: 0x151118, width: 1.5, alpha: alpha * 0.85 });
+      const desiredStage: 'fresh' | 'bones' = progress < 0.48 ? 'fresh' : 'bones';
+      let entry = this.corpseSprites.get(c.id);
+      if (!entry) {
+        const tex = this.getMonsterTexture(c.monsterDefId);
+        const s = new Sprite(tex);
+        s.anchor.set(0.5, 0.55);
+        this.corpseLayer.addChild(s);
+        entry = { sprite: s, stage: 'fresh' };
+        this.corpseSprites.set(c.id, entry);
+      }
+
+      if (entry.stage !== desiredStage) {
+        entry.stage = desiredStage;
+        if (desiredStage === 'bones' && this.sprites.corpseBones) {
+          entry.sprite.texture = this.sprites.corpseBones;
+        }
+      }
+
+      const s = entry.sprite;
+      s.x = c.x;
+      s.y = c.y + 2;
+      s.alpha = alpha;
+
+      if (entry.stage === 'fresh') {
+        const targetH = c.monsterDefId === 'cinderlord' ? 76 : isLarge ? 56 : 36;
+        const sc = targetH / Math.max(1, s.texture.height);
+        s.scale.set(sc * (c.id % 2 === 0 ? 1 : -1), sc * 0.62);
+        s.rotation = c.id % 2 === 0 ? 1.38 : -1.38;
+        s.tint = c.bloodType === 'green' ? 0x7ea676 : 0x8f6b6b;
       } else {
-        // Classic Tibia bleached bones decay stage!
-        g.rect(c.x - 6, c.y + 1, 12, 3);
-        g.rect(c.x - 2, c.y - 3, 4, 9);
-        g.fill({ color: 0xd6cfc2, alpha: alpha * 0.8 });
+        const targetH = c.monsterDefId === 'cinderlord' ? 54 : isLarge ? 42 : 28;
+        const sc = targetH / Math.max(1, s.texture.height);
+        s.scale.set(sc * (c.id % 2 === 0 ? 1 : -1), sc);
+        s.rotation = 0;
+        s.tint = 0xe7dfd2;
+      }
+    }
+
+    for (const [id, entry] of this.corpseSprites) {
+      if (!activeCorpseIds.has(id)) {
+        this.corpseLayer.removeChild(entry.sprite);
+        entry.sprite.destroy();
+        this.corpseSprites.delete(id);
       }
     }
 
@@ -1084,27 +1170,69 @@ export class GameRenderer {
     }
   }
 
+  private getLootTexture(itemId: string, isGold: boolean): Texture | null {
+    if (isGold) return this.sprites.lootGold;
+    if (itemId === 'cheese' || itemId === 'meat' || itemId === 'ham' || itemId === 'dragon_ham') {
+      return this.sprites.lootMeat;
+    }
+    if (itemId === 'health_potion' || itemId === 'strong_health_potion') {
+      return this.sprites.iconHpPotion;
+    }
+    if (itemId === 'mana_potion' || itemId === 'strong_mana_potion') {
+      return this.sprites.iconMpPotion;
+    }
+    if (itemId === 'rune_death') return this.sprites.iconRuneDeath;
+    if (itemId === 'rune_fireball') return this.sprites.iconRuneFireball;
+    if (itemId === 'rune_barrier') return this.sprites.iconRuneBarrier;
+    return this.sprites.lootBag;
+  }
+
   private renderLootDrops(sim: GameSimulation): void {
     const g = this.lootGraphics;
     g.clear();
+    const activeLootIds = new Set<number>();
+
     for (const drop of sim.lootDrops) {
-      const bob = Math.sin(sim.elapsedTime * 5 + drop.id) * 2;
-      if (drop.isGold) {
-        g.circle(drop.x, drop.y + bob, 4.5);
-        g.fill({ color: 0xf0c75e });
-        g.stroke({ color: 0x713f12, width: 1.2 });
-      } else if (drop.isRare) {
-        // Sparkling rare Tibia loot bag!
-        const glow = 10 + Math.sin(sim.elapsedTime * 7 + drop.id) * 3;
-        g.circle(drop.x, drop.y + bob, glow);
-        g.fill({ color: hexToNum(drop.colorHex), alpha: 0.25 });
-        g.rect(drop.x - 6, drop.y - 6 + bob, 12, 12);
-        g.fill({ color: hexToNum(drop.colorHex) });
-        g.stroke({ color: 0xfef08a, width: 2 });
+      activeLootIds.add(drop.id);
+      const bob = Math.sin(sim.elapsedTime * 4.5 + drop.id) * 2.2;
+      const tex = this.getLootTexture(drop.itemId, drop.isGold);
+
+      if (drop.isRare) {
+        // Shimmering vertical golden rare-loot beacon + floor halo!
+        const pulse = 0.75 + Math.sin(sim.elapsedTime * 7 + drop.id) * 0.25;
+        g.ellipse(drop.x, drop.y + 6, 14 * pulse, 7 * pulse);
+        g.fill({ color: hexToNum(drop.colorHex), alpha: 0.3 });
+        g.rect(drop.x - 4, drop.y - 38, 8, 42);
+        g.fill({ color: 0xfef08a, alpha: 0.16 * pulse });
+      } else if (drop.isGold) {
+        g.ellipse(drop.x, drop.y + 5, 8, 4);
+        g.fill({ color: 0x000000, alpha: 0.35 });
+      }
+
+      if (tex) {
+        let s = this.lootSprites.get(drop.id);
+        if (!s) {
+          s = new Sprite(tex);
+          s.anchor.set(0.5);
+          this.lootSpriteLayer.addChild(s);
+          this.lootSprites.set(drop.id, s);
+        }
+        const targetPx = drop.isRare ? 26 : drop.isGold ? 18 : 20;
+        const sc = targetPx / Math.max(1, tex.width);
+        s.scale.set(sc);
+        s.x = drop.x;
+        s.y = drop.y + bob;
       } else {
-        g.rect(drop.x - 4.5, drop.y - 4.5 + bob, 9, 9);
+        g.circle(drop.x, drop.y + bob, 5);
         g.fill({ color: hexToNum(drop.colorHex) });
-        g.stroke({ color: 0x151118, width: 1.2 });
+      }
+    }
+
+    for (const [id, s] of this.lootSprites) {
+      if (!activeLootIds.has(id)) {
+        this.lootSpriteLayer.removeChild(s);
+        s.destroy();
+        this.lootSprites.delete(id);
       }
     }
   }

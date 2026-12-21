@@ -31,6 +31,15 @@ export interface SpriteBundle {
   vfxDeathSkull: Texture | null;
   vfxArcaneWall: Texture | null;
   vfxCastSigil: Texture | null;
+  lootGold: Texture | null;
+  lootBag: Texture | null;
+  lootMeat: Texture | null;
+  corpseBones: Texture | null;
+  iconHpPotion: Texture | null;
+  iconMpPotion: Texture | null;
+  iconRuneDeath: Texture | null;
+  iconRuneFireball: Texture | null;
+  iconRuneBarrier: Texture | null;
 }
 
 /**
@@ -495,5 +504,14 @@ export async function loadSpriteBundle(): Promise<SpriteBundle> {
     vfxDeathSkull: await tryLoadManifestTexture('/assets/vfx/death_skull.png'),
     vfxArcaneWall: await tryLoadManifestTexture('/assets/vfx/arcane_wall.png'),
     vfxCastSigil: await tryLoadManifestTexture('/assets/vfx/cast_sigil.png'),
+    lootGold: await tryLoadManifestTexture('/assets/loot/loot_gold.png'),
+    lootBag: await tryLoadManifestTexture('/assets/loot/loot_bag.png'),
+    lootMeat: await tryLoadManifestTexture('/assets/loot/loot_meat.png'),
+    corpseBones: await tryLoadManifestTexture('/assets/loot/corpse_bones.png'),
+    iconHpPotion: await tryLoadManifestTexture('/assets/icons/use_hp_potion.png'),
+    iconMpPotion: await tryLoadManifestTexture('/assets/icons/use_mp_potion.png'),
+    iconRuneDeath: await tryLoadManifestTexture('/assets/icons/rune_death.png'),
+    iconRuneFireball: await tryLoadManifestTexture('/assets/icons/rune_fireball.png'),
+    iconRuneBarrier: await tryLoadManifestTexture('/assets/icons/rune_barrier.png'),
   };
 }

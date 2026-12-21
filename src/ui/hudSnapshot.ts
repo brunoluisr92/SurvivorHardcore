@@ -44,7 +44,17 @@ export interface HudSnapshot {
   backpack: InventoryStack[];
   statuses: Array<{ type: StatusEffectType; remaining: number }>;
   stats: DerivedPlayerStats;
+  /** Fractional skill progress [0, 1) for live RPG skill bars */
+  skillProgress: {
+    melee: number;
+    shielding: number;
+    magicLevel: number;
+  };
+  upgradeStacks: Record<string, number>;
   pendingUpgradeChoices: UpgradeDef[];
+  lastLevelUnlockedSpells: string[];
+  lastLevelHpGain: number;
+  lastLevelManaGain: number;
   killerName: string;
   protectedByAoL: boolean;
 }
@@ -83,7 +93,16 @@ export function buildHudSnapshot(sim: GameSimulation): HudSnapshot {
     backpack: p.backpack.map((s) => ({ ...s })),
     statuses: p.statuses.map((s) => ({ type: s.type, remaining: s.remaining })),
     stats: computePlayerStats(p),
+    skillProgress: {
+      melee: p.meleeSkill - Math.floor(p.meleeSkill),
+      shielding: p.shieldingSkill - Math.floor(p.shieldingSkill),
+      magicLevel: p.magicLevel - Math.floor(p.magicLevel),
+    },
+    upgradeStacks: { ...p.upgradeStacks },
     pendingUpgradeChoices: [...sim.pendingUpgradeChoices],
+    lastLevelUnlockedSpells: [...sim.lastLevelUnlockedSpells],
+    lastLevelHpGain: sim.lastLevelHpGain,
+    lastLevelManaGain: sim.lastLevelManaGain,
     killerName: sim.killerName,
     protectedByAoL: sim.protectedByAoL,
   };

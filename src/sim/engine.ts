@@ -96,6 +96,9 @@ export class GameSimulation {
   bossSpawned = false;
   bossDefeated = false;
   pendingUpgradeChoices: UpgradeDef[] = [];
+  lastLevelUnlockedSpells: string[] = [];
+  lastLevelHpGain = 0;
+  lastLevelManaGain = 0;
   killerName = '';
   protectedByAoL = false;
 
@@ -1031,6 +1034,7 @@ export class GameSimulation {
       p.xpToNext = Math.round(100 * Math.pow(1.36, p.level - 1));
 
       // Unlock milestone spells for this vocation
+      const newlyUnlocked: string[] = [];
       for (const spell of Object.values(SPELLS)) {
         if (
           (spell.vocation === p.vocationId || spell.vocation === 'shared') &&
@@ -1039,6 +1043,7 @@ export class GameSimulation {
           !p.unlockedSpells.includes(spell.id)
         ) {
           p.unlockedSpells.push(spell.id);
+          newlyUnlocked.push(spell.id);
           this.emit({
             type: 'server_log',
             tone: 'system',
@@ -1047,9 +1052,14 @@ export class GameSimulation {
         }
       }
 
+      const prevMaxHp = p.maxHp;
+      const prevMaxMana = p.maxMana;
       const stats = computePlayerStats(p);
       p.maxHp = stats.maxHp;
       p.maxMana = stats.maxMana;
+      this.lastLevelHpGain = Math.max(0, Math.round(p.maxHp - prevMaxHp));
+      this.lastLevelManaGain = Math.max(0, Math.round(p.maxMana - prevMaxMana));
+      this.lastLevelUnlockedSpells = newlyUnlocked;
       // Modest Tibia-style level-up restore (not full heal freebie!)
       p.hp = Math.min(p.maxHp, p.hp + Math.round(p.maxHp * 0.25));
       p.mana = Math.min(p.maxMana, p.mana + Math.round(p.maxMana * 0.25));

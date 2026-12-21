@@ -13,8 +13,10 @@ import sharp from 'sharp';
 const ROOT = process.cwd();
 const RAW_ICONS_DIR = path.join(ROOT, 'raw-assets', 'icon-sheets');
 const RAW_VFX_DIR = path.join(ROOT, 'raw-assets', 'vfx');
+const RAW_LOOT_DIR = path.join(ROOT, 'raw-assets', 'loot-sheets');
 const OUT_ICONS_DIR = path.join(ROOT, 'public', 'assets', 'icons');
 const OUT_VFX_DIR = path.join(ROOT, 'public', 'assets', 'vfx');
+const OUT_LOOT_DIR = path.join(ROOT, 'public', 'assets', 'loot');
 
 /** Maps each 2x2 icon sheet filename to its [TL, TR, BL, BR] icon IDs */
 const SHEET_MAP = {
@@ -25,6 +27,17 @@ const SHEET_MAP = {
   'sheet_e.jpg': ['heal_light', 'heal_full', 'cure_poison', 'haste'],
   'sheet_f.jpg': ['use_hp_potion', 'use_mp_potion', 'rune_death', 'rune_fireball'],
   'sheet_g.jpg': ['rune_barrier', 'lantern_light', 'quick_swap_ring', 'heal_greater'],
+  'sheet_equip_a.jpg': ['sword_steel', 'sword_fire', 'wand_arcane', 'shield_iron'],
+  'sheet_equip_b.jpg': ['armor_plate', 'cloak_mage', 'boots_haste', 'amulet_loss'],
+};
+
+const LOOT_SHEET_MAP = {
+  'sheet_loot.jpg': [
+    { id: 'loot_gold', size: 48 },
+    { id: 'loot_bag', size: 48 },
+    { id: 'loot_meat', size: 48 },
+    { id: 'corpse_bones', size: 64 },
+  ],
 };
 
 const VFX_SIZES = {
@@ -117,9 +130,35 @@ async function processIconSheet(filePath, ids) {
   }
 }
 
+async function processChromaQuadrantSheet(filePath, items, outDir) {
+  const meta = await sharp(filePath).metadata();
+  const w = meta.width;
+  const h = meta.height;
+  const halfW = Math.floor(w / 2);
+  const halfH = Math.floor(h / 2);
+
+  const quads = [
+    { left: 0, top: 0, width: halfW, height: halfH },
+    { left: halfW, top: 0, width: w - halfW, height: halfH },
+    { left: 0, top: halfH, width: halfW, height: h - halfH },
+    { left: halfW, top: halfH, width: w - halfW, height: h - halfH },
+  ];
+
+  for (let i = 0; i < 4; i++) {
+    const { id, size } = items[i];
+    const tmpBuf = await sharp(filePath).extract(quads[i]).png().toBuffer();
+    await processVfxBuffer(tmpBuf, id, size, outDir);
+  }
+}
+
 async function processVfxSprite(filePath, vfxId) {
   const targetSize = VFX_SIZES[vfxId] ?? 96;
-  const { data, info } = await sharp(filePath)
+  const buf = await fs.readFile(filePath);
+  await processVfxBuffer(buf, vfxId, targetSize, OUT_VFX_DIR);
+}
+
+async function processVfxBuffer(inputBuf, vfxId, targetSize, outDir) {
+  const { data, info } = await sharp(inputBuf)
     .ensureAlpha()
     .raw()
     .toBuffer({ resolveWithObject: true });
@@ -256,19 +295,20 @@ async function processVfxSprite(filePath, vfxId) {
     outBuf[i + 3] = outBuf[i + 3] >= 120 ? 255 : 0;
   }
 
-  const outPath = path.join(OUT_VFX_DIR, `${vfxId}.png`);
+  const outPath = path.join(outDir, `${vfxId}.png`);
   await sharp(outBuf, {
     raw: { width: resized.info.width, height: resized.info.height, channels: 4 },
   })
     .png({ compressionLevel: 9 })
     .toFile(outPath);
 
-  console.log(`✓ VFX ${vfxId} (${cropW}x${cropH} -> ${targetSize}x${targetSize})`);
+  console.log(`✓ Sprite ${vfxId} (${cropW}x${cropH} -> ${targetSize}x${targetSize}) -> ${path.relative(ROOT, outPath)}`);
 }
 
 async function main() {
   await fs.mkdir(OUT_ICONS_DIR, { recursive: true });
   await fs.mkdir(OUT_VFX_DIR, { recursive: true });
+  await fs.mkdir(OUT_LOOT_DIR, { recursive: true });
 
   try {
     const sheets = await fs.readdir(RAW_ICONS_DIR);
@@ -279,6 +319,17 @@ async function main() {
     }
   } catch {
     // No icon sheets directory yet
+  }
+
+  try {
+    const lootSheets = await fs.readdir(RAW_LOOT_DIR);
+    for (const file of lootSheets.sort()) {
+      const items = LOOT_SHEET_MAP[file];
+      if (!items) continue;
+      await processChromaQuadrantSheet(path.join(RAW_LOOT_DIR, file), items, OUT_LOOT_DIR);
+    }
+  } catch {
+    // No loot sheets directory yet
   }
 
   try {

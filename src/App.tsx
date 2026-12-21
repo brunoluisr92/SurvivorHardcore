@@ -15,6 +15,7 @@ import {
 import { DepotScreen } from './ui/DepotScreen';
 import { HudOverlay } from './ui/HudOverlay';
 import { buildHudSnapshot, type HudSnapshot, type ServerLogLine } from './ui/hudSnapshot';
+import { LandingScreen } from './ui/LandingScreen';
 import { LevelUpModal, PauseModal, RunEndModal, ShrineModal } from './ui/Modals';
 
 interface ActiveRunConfig {
@@ -26,6 +27,7 @@ interface ActiveRunConfig {
 
 export function App() {
   const [depot, setDepot] = useState<DepotState>(() => loadDepot());
+  const [screen, setScreen] = useState<'landing' | 'depot'>('landing');
   const [activeRun, setActiveRun] = useState<ActiveRunConfig | null>(null);
   const [hud, setHud] = useState<HudSnapshot | null>(null);
   const [paused, setPaused] = useState(false);
@@ -222,9 +224,26 @@ export function App() {
   }, [activeRun]);
 
   if (!activeRun) {
+    if (screen === 'landing') {
+      return (
+        <LandingScreen
+          depot={depot}
+          onEnterTemple={() => setScreen('depot')}
+          onQuickDescend={() =>
+            setActiveRun({
+              vocationId: depot.lastVocation,
+              carriedEquipment: {},
+              carriedBackpack: [],
+              runId: Date.now(),
+            })
+          }
+        />
+      );
+    }
     return (
       <DepotScreen
         depot={depot}
+        onBackToTitle={() => setScreen('landing')}
         onUpdateDepot={setDepot}
         onStartRun={(vocationId, carriedEquipment, carriedBackpack) =>
           setActiveRun({
@@ -269,7 +288,7 @@ export function App() {
 
       {hud && hud.phase === 'level_up' && (
         <LevelUpModal
-          level={hud.level}
+          hud={hud}
           choices={hud.pendingUpgradeChoices}
           onSelect={(upgradeId) => {
             if (simRef.current) {
@@ -346,6 +365,7 @@ export function App() {
           hud={hud}
           onReturnToDepot={() => {
             setPaused(false);
+            setScreen('depot');
             setActiveRun(null);
           }}
         />
