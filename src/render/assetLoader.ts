@@ -25,6 +25,12 @@ export interface SpriteBundle {
   tileDirt: Texture;
   tileGrate: Texture;
   tileWall: Texture;
+  vfxFirePlume: Texture | null;
+  vfxLightningBolt: Texture | null;
+  vfxSteelSlash: Texture | null;
+  vfxDeathSkull: Texture | null;
+  vfxArcaneWall: Texture | null;
+  vfxCastSigil: Texture | null;
 }
 
 /**
@@ -483,5 +489,11 @@ export async function loadSpriteBundle(): Promise<SpriteBundle> {
     tileDirt: (await tryLoadManifestTexture(manifest.tiles['dirt'])) ?? createFloorTile('dirt'),
     tileGrate: (await tryLoadManifestTexture(manifest.tiles['grate'])) ?? createFloorTile('grate'),
     tileWall: (await tryLoadManifestTexture(manifest.tiles['wall'])) ?? createObliqueWallTile(),
+    vfxFirePlume: await tryLoadManifestTexture('/assets/vfx/fire_plume.png'),
+    vfxLightningBolt: await tryLoadManifestTexture('/assets/vfx/lightning_bolt.png'),
+    vfxSteelSlash: await tryLoadManifestTexture('/assets/vfx/steel_slash.png'),
+    vfxDeathSkull: await tryLoadManifestTexture('/assets/vfx/death_skull.png'),
+    vfxArcaneWall: await tryLoadManifestTexture('/assets/vfx/arcane_wall.png'),
+    vfxCastSigil: await tryLoadManifestTexture('/assets/vfx/cast_sigil.png'),
   };
 }

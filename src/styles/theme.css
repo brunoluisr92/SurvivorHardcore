@@ -79,3 +79,71 @@ body,
     inset 0 0 0 2px var(--ui-bevel-dark),
     0 6px 22px rgba(0, 0, 0, 0.85);
 }
+
+/* Ornate Medieval Iron & Gold Riveted Action Bar Dock */
+.rpg-dock {
+  background: linear-gradient(180deg, #25202d 0%, #17141c 55%, #110e15 100%);
+  border: 2px solid #756b84;
+  outline: 2px solid #09070c;
+  box-shadow:
+    inset 0 1px 0 rgba(240, 199, 94, 0.35),
+    inset 0 -2px 0 #0b090e,
+    inset 0 0 0 3px #191520,
+    0 10px 28px rgba(0, 0, 0, 0.92);
+  position: relative;
+}
+
+.rpg-dock::before,
+.rpg-dock::after {
+  content: '';
+  position: absolute;
+  top: -3px;
+  bottom: -3px;
+  width: 6px;
+  background: linear-gradient(180deg, #f0c75e 0%, #9b7223 50%, #5c4112 100%);
+  border: 1px solid #09070c;
+  pointer-events: none;
+}
+
+.rpg-dock::before {
+  left: -4px;
+}
+
+.rpg-dock::after {
+  right: -4px;
+}
+
+.rpg-slot {
+  background: radial-gradient(circle at 50% 35%, #231e2c 0%, #120f17 100%);
+  border-top: 2px solid #0c0a0e;
+  border-left: 2px solid #0c0a0e;
+  border-right: 2px solid #595168;
+  border-bottom: 2px solid #595168;
+  box-shadow:
+    inset 0 0 0 1px rgba(255, 255, 255, 0.06),
+    0 2px 5px rgba(0, 0, 0, 0.7);
+  transition: transform 60ms ease, border-color 120ms ease, filter 120ms ease;
+}
+
+.rpg-slot:hover:not(:disabled) {
+  border-color: #f0c75e;
+  filter: brightness(1.14);
+  transform: translateY(-1px);
+}
+
+.rpg-slot:active:not(:disabled) {
+  transform: translateY(1px);
+}
+
+.rpg-keycap {
+  background: linear-gradient(180deg, #2d2736 0%, #17141d 100%);
+  border: 1px solid #6b627a;
+  box-shadow: 0 1px 0 #09070c;
+  color: #f8fafc;
+  font-family: var(--font-pixel);
+  font-size: 7px;
+  line-height: 1;
+  padding: 2px 3px;
+  text-shadow: 1px 1px 0 #000;
+}
+

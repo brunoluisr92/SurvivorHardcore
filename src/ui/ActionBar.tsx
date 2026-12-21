@@ -1,0 +1,600 @@
+import { useState } from 'react';
+import { getItemDef } from '../data/items';
+import { getSpellDef } from '../data/spells';
+import { getVocationActionSlots, getVocationHealSpell } from '../input/inputManager';
+import type { HudSnapshot } from './hudSnapshot';
+import { getActionIconUrl } from './spellIcons';
+
+interface ActionBarProps {
+  hud: HudSnapshot;
+  onTriggerAction: (actionId: string) => void;
+}
+
+interface TooltipData {
+  title: string;
+  hotkey: string;
+  tag: string;
+  tagColor: string;
+  manaCost?: number;
+  cooldown?: number;
+  count?: number;
+  lockedLevel?: number;
+  description: string;
+}
+
+function getBackpackCount(hud: HudSnapshot, itemId: string): number {
+  return hud.backpack.filter((s) => s.itemId === itemId).reduce((a, b) => a + b.count, 0);
+}
+
+/**
+ * Centered 2-Row Ornate Medieval RPG Action Bar Dock.
+ * Top Row: 1-8 Vocation Combat Spells (50x50 crisp AI pixel icons).
+ * Bottom Row: Survival & Utility (Heal, Cure, Light, Haste) | Potions (Q/E) | Runes (Z/X/C) | Ring (R).
+ * Zero text boxes obstructing icon art — crisp corner keycaps, mana gems,
+ * vertical sweeping cooldown curtains, and a gold-trimmed RPG hover tooltip.
+ */
+export function ActionBar({ hud, onTriggerAction }: ActionBarProps) {
+  const [tooltip, setTooltip] = useState<TooltipData | null>(null);
+
+  const healSpellId = getVocationHealSpell(hud.vocationId, hud.unlockedSpells);
+  const actionSlots = getVocationActionSlots(hud.vocationId);
+
+  const hpPotCount =
+    getBackpackCount(hud, 'health_potion') + getBackpackCount(hud, 'strong_health_potion');
+  const mpPotCount =
+    getBackpackCount(hud, 'mana_potion') + getBackpackCount(hud, 'strong_mana_potion');
+  const deathRuneCount = getBackpackCount(hud, 'rune_death');
+  const fireballRuneCount = getBackpackCount(hud, 'rune_fireball');
+  const wallRuneCount = getBackpackCount(hud, 'rune_barrier');
+  const extraRingCount = hud.backpack.filter((s) => getItemDef(s.itemId)?.slot === 'ring').length;
+
+  return (
+    <div
+      style={{
+        position: 'fixed',
+        left: '50%',
+        bottom: '12px',
+        transform: 'translateX(-50%)',
+        display: 'flex',
+        flexDirection: 'column',
+        alignItems: 'center',
+        pointerEvents: 'none',
+        zIndex: 20,
+      }}
+    >
+      {/* Handcrafted Gold-Trimmed Medieval RPG Hover Tooltip */}
+      {tooltip && (
+        <div
+          className="rpg-gold-frame"
+          style={{
+            marginBottom: '8px',
+            padding: '8px 12px',
+            width: '320px',
+            backgroundColor: 'rgba(18, 15, 23, 0.96)',
+            pointerEvents: 'none',
+          }}
+        >
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '8px' }}>
+            <span style={{ fontSize: '11px', color: '#fef08a' }}>{tooltip.title}</span>
+            <span
+              style={{
+                fontSize: '8px',
+                padding: '2px 5px',
+                border: `1px solid ${tooltip.tagColor}`,
+                color: tooltip.tagColor,
+              }}
+            >
+              {tooltip.tag}
+            </span>
+          </div>
+          <div style={{ display: 'flex', gap: '12px', fontSize: '9px', color: '#9c92aa', marginTop: '4px' }}>
+            <span>KEY: {tooltip.hotkey}</span>
+            {tooltip.manaCost !== undefined && tooltip.manaCost > 0 && (
+              <span style={{ color: '#60a5fa' }}>MANA: {tooltip.manaCost}</span>
+            )}
+            {tooltip.cooldown !== undefined && tooltip.cooldown > 0 && (
+              <span style={{ color: '#d4cedb' }}>CD: {tooltip.cooldown.toFixed(1)}s</span>
+            )}
+            {tooltip.count !== undefined && (
+              <span style={{ color: '#f0c75e' }}>STOCK: x{tooltip.count}</span>
+            )}
+          </div>
+          {tooltip.lockedLevel !== undefined && (
+            <div style={{ fontSize: '9px', color: '#f87171', marginTop: '4px' }}>
+              LOCKED — Unlocks automatically at Level {tooltip.lockedLevel}
+            </div>
+          )}
+          <div
+            style={{
+              fontFamily: 'var(--font-log)',
+              fontSize: '16px',
+              color: '#e2dce9',
+              marginTop: '5px',
+              lineHeight: 1.15,
+            }}
+          >
+            {tooltip.description}
+          </div>
+        </div>
+      )}
+
+      {/* Ornate Iron & Gold 2-Row RPG Dock */}
+      <div
+        className="rpg-dock"
+        style={{
+          padding: '7px 12px',
+          display: 'flex',
+          flexDirection: 'column',
+          alignItems: 'center',
+          gap: '6px',
+          pointerEvents: 'auto',
+        }}
+      >
+        {/* TOP ROW: 8 Vocation Combat Spells (50x50 showcase icons) */}
+        <div style={{ display: 'flex', alignItems: 'center', gap: '5px' }}>
+          {actionSlots.map((spellId, idx) => (
+            <SpellIconSlot
+              key={spellId}
+              hotkey={`${idx + 1}`}
+              spellId={spellId}
+              hud={hud}
+              size={50}
+              onTrigger={() => onTriggerAction(spellId)}
+              onHover={setTooltip}
+            />
+          ))}
+        </div>
+
+        {/* Decorative iron divider with central gold stud */}
+        <div
+          style={{
+            width: '100%',
+            height: '2px',
+            background: 'linear-gradient(90deg, transparent, #4d4559 15%, #c89b3c 50%, #4d4559 85%, transparent)',
+          }}
+        />
+
+        {/* BOTTOM ROW: Survival/Utility • Potions • Runes • Ring Swap */}
+        <div style={{ display: 'flex', alignItems: 'center', gap: '5px' }}>
+          {/* Cluster 1: Survival & Utility */}
+          <SpellIconSlot
+            hotkey="SPC"
+            spellId={healSpellId}
+            hud={hud}
+            size={42}
+            onTrigger={() => onTriggerAction(healSpellId)}
+            onHover={setTooltip}
+          />
+          <SpellIconSlot
+            hotkey="V"
+            spellId="cure_poison"
+            hud={hud}
+            size={42}
+            onTrigger={() => onTriggerAction('cure_poison')}
+            onHover={setTooltip}
+          />
+          <SpellIconSlot
+            hotkey="F"
+            spellId="lantern_light"
+            hud={hud}
+            size={42}
+            onTrigger={() => onTriggerAction('lantern_light')}
+            onHover={setTooltip}
+          />
+          {hud.vocationId === 'sorcerer' && (
+            <SpellIconSlot
+              hotkey="SHF"
+              spellId="haste"
+              hud={hud}
+              size={42}
+              onTrigger={() => onTriggerAction('haste')}
+              onHover={setTooltip}
+            />
+          )}
+
+          <DockDivider />
+
+          {/* Cluster 2: Potions */}
+          <SupplyIconSlot
+            actionId="use_hp_potion"
+            hotkey="Q"
+            title="Health Potion"
+            tag="POTION"
+            tagColor="#ef4444"
+            description="Instantly restores HP (uses Strong Health Potion first if carried)."
+            count={hpPotCount}
+            cd={hud.groupCooldowns.potion}
+            maxCd={1.0}
+            accent="#ef4444"
+            onTrigger={() => onTriggerAction('use_hp_potion')}
+            onHover={setTooltip}
+          />
+          <SupplyIconSlot
+            actionId="use_mp_potion"
+            hotkey="E"
+            title="Mana Potion"
+            tag="POTION"
+            tagColor="#3b82f6"
+            description="Instantly restores Mana (uses Strong Mana Potion first if carried)."
+            count={mpPotCount}
+            cd={hud.groupCooldowns.potion}
+            maxCd={1.0}
+            accent="#3b82f6"
+            onTrigger={() => onTriggerAction('use_mp_potion')}
+            onHover={setTooltip}
+          />
+
+          <DockDivider />
+
+          {/* Cluster 3: Tactical Runes & Ring Quick-Swap */}
+          <SupplyIconSlot
+            actionId="rune_death"
+            hotkey="Z"
+            title="Death Rune"
+            tag="DEATH RUNE"
+            tagColor="#c084fc"
+            description="Fires a high-burst Death skull projectile toward your cursor. Consumes 1 charge."
+            count={deathRuneCount}
+            cd={Math.max(hud.groupCooldowns.attack, hud.spellCooldowns['rune_death'] ?? 0)}
+            maxCd={2.0}
+            accent="#a855f7"
+            onTrigger={() => onTriggerAction('rune_death')}
+            onHover={setTooltip}
+          />
+          <SupplyIconSlot
+            actionId="rune_fireball"
+            hotkey="X"
+            title="Fireball Rune"
+            tag="FIRE RUNE"
+            tagColor="#fb923c"
+            description="Unleashes a wide Fire AoE explosion at your cursor. Consumes 1 charge."
+            count={fireballRuneCount}
+            cd={Math.max(hud.groupCooldowns.attack, hud.spellCooldowns['rune_fireball'] ?? 0)}
+            maxCd={2.0}
+            accent="#f26419"
+            onTrigger={() => onTriggerAction('rune_fireball')}
+            onHover={setTooltip}
+          />
+          <SupplyIconSlot
+            actionId="rune_barrier"
+            hotkey="C"
+            title="Arcane Wall Rune"
+            tag="BARRIER RUNE"
+            tagColor="#38bdf8"
+            description="Raises an impassable crystalline wall at your cursor for 8s to seal choke points."
+            count={wallRuneCount}
+            cd={Math.max(hud.groupCooldowns.support, hud.spellCooldowns['rune_barrier'] ?? 0)}
+            maxCd={2.5}
+            accent="#38bdf8"
+            onTrigger={() => onTriggerAction('rune_barrier')}
+            onHover={setTooltip}
+          />
+          <SupplyIconSlot
+            actionId="quick_swap_ring"
+            hotkey="R"
+            title="Quick-Swap Ring"
+            tag="RING SWAP"
+            tagColor="#f0c75e"
+            description="Hot-swaps an emergency Ring from your backpack mid-combat (Time, Might, Energy, Dwarven)."
+            count={extraRingCount}
+            cd={0}
+            maxCd={1}
+            accent="#f0c75e"
+            onTrigger={() => onTriggerAction('quick_swap_ring')}
+            onHover={setTooltip}
+          />
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function DockDivider() {
+  return (
+    <div
+      style={{
+        width: '2px',
+        height: '34px',
+        margin: '0 3px',
+        background: 'linear-gradient(180deg, transparent, #655b75 30%, #655b75 70%, transparent)',
+      }}
+    />
+  );
+}
+
+function SpellIconSlot({
+  hotkey,
+  spellId,
+  hud,
+  size,
+  onTrigger,
+  onHover,
+}: {
+  hotkey: string;
+  spellId: string;
+  hud: HudSnapshot;
+  size: number;
+  onTrigger: () => void;
+  onHover: (t: TooltipData | null) => void;
+}) {
+  const spell = getSpellDef(spellId);
+  if (!spell) return null;
+
+  const unlocked = hud.unlockedSpells.includes(spellId);
+  const spellCd = hud.spellCooldowns[spellId] ?? 0;
+  const groupCd = hud.groupCooldowns[spell.group];
+  const activeCd = Math.max(spellCd, groupCd);
+  const maxCd = Math.max(spell.cooldown, spell.groupCooldown, 0.1);
+  const cdRatio = Math.max(0, Math.min(1, activeCd / maxCd));
+  const manaCost = Math.round(spell.manaCost * hud.stats.manaCostMult);
+  const enoughMana = hud.mana >= manaCost;
+  const ready = unlocked && activeCd <= 0 && enoughMana;
+
+  const iconUrl = getActionIconUrl(spellId);
+
+  return (
+    <button
+      type="button"
+      onClick={onTrigger}
+      disabled={!unlocked}
+      onMouseEnter={() =>
+        onHover({
+          title: spell.name,
+          hotkey,
+          tag: spell.element.toUpperCase(),
+          tagColor: spell.colorHex,
+          manaCost,
+          cooldown: spell.cooldown,
+          lockedLevel: unlocked ? undefined : spell.unlockLevel,
+          description: spell.description,
+        })
+      }
+      onMouseLeave={() => onHover(null)}
+      className="rpg-slot"
+      style={{
+        width: `${size}px`,
+        height: `${size}px`,
+        position: 'relative',
+        padding: 0,
+        cursor: unlocked ? 'pointer' : 'not-allowed',
+        borderColor: ready ? spell.colorHex : undefined,
+        boxShadow: ready
+          ? `inset 0 0 0 1px rgba(255,255,255,0.12), 0 0 8px ${spell.colorHex}44`
+          : undefined,
+        overflow: 'hidden',
+      }}
+    >
+      {/* Clean unobstructed AI pixel-art RPG icon */}
+      <img
+        src={iconUrl}
+        alt={spell.name}
+        style={{
+          position: 'absolute',
+          inset: '2px',
+          width: 'calc(100% - 4px)',
+          height: 'calc(100% - 4px)',
+          imageRendering: 'pixelated',
+          objectFit: 'contain',
+          filter: !unlocked
+            ? 'grayscale(1) brightness(0.28)'
+            : !enoughMana
+              ? 'saturate(0.35) brightness(0.6)'
+              : 'none',
+          pointerEvents: 'none',
+        }}
+      />
+
+      {/* Embossed Hotkey Keycap (top-left) */}
+      <span
+        className="rpg-keycap"
+        style={{
+          position: 'absolute',
+          top: '2px',
+          left: '2px',
+          zIndex: 3,
+        }}
+      >
+        {hotkey}
+      </span>
+
+      {/* Mana Gem Badge (bottom-right) */}
+      {unlocked && manaCost > 0 && (
+        <span
+          style={{
+            position: 'absolute',
+            bottom: '1px',
+            right: '2px',
+            zIndex: 3,
+            fontSize: '8px',
+            color: enoughMana ? '#93c5fd' : '#f87171',
+            textShadow: '1px 1px 0 #000, -1px -1px 0 #000',
+          }}
+        >
+          {manaCost}
+        </span>
+      )}
+
+      {/* Sealed Rune Lock Badge for higher-level spells */}
+      {!unlocked && (
+        <div
+          style={{
+            position: 'absolute',
+            inset: 0,
+            zIndex: 2,
+            display: 'flex',
+            flexDirection: 'column',
+            alignItems: 'center',
+            justifyContent: 'center',
+            background: 'rgba(10, 8, 14, 0.55)',
+          }}
+        >
+          <span style={{ fontSize: '9px', color: '#c89b3c' }}>🔒</span>
+          <span style={{ fontSize: '7px', color: '#d4cedb', marginTop: '1px' }}>
+            LV.{spell.unlockLevel}
+          </span>
+        </div>
+      )}
+
+      {/* Smooth Vertical Sweep Cooldown Curtain */}
+      {unlocked && activeCd > 0 && (
+        <>
+          <div
+            style={{
+              position: 'absolute',
+              left: 0,
+              right: 0,
+              bottom: 0,
+              height: `${Math.max(12, cdRatio * 100)}%`,
+              background: 'rgba(9, 7, 13, 0.78)',
+              borderTop: '1px solid rgba(240, 199, 94, 0.55)',
+              zIndex: 2,
+              pointerEvents: 'none',
+            }}
+          />
+          <div
+            style={{
+              position: 'absolute',
+              inset: 0,
+              zIndex: 3,
+              display: 'grid',
+              placeItems: 'center',
+              fontSize: '11px',
+              color: '#ffffff',
+              textShadow: '1px 1px 0 #000, -1px -1px 0 #000',
+              pointerEvents: 'none',
+            }}
+          >
+            {activeCd.toFixed(1)}
+          </div>
+        </>
+      )}
+    </button>
+  );
+}
+
+function SupplyIconSlot({
+  actionId,
+  hotkey,
+  title,
+  tag,
+  tagColor,
+  description,
+  count,
+  cd,
+  maxCd,
+  accent,
+  onTrigger,
+  onHover,
+}: {
+  actionId: string;
+  hotkey: string;
+  title: string;
+  tag: string;
+  tagColor: string;
+  description: string;
+  count: number;
+  cd: number;
+  maxCd: number;
+  accent: string;
+  onTrigger: () => void;
+  onHover: (t: TooltipData | null) => void;
+}) {
+  const iconUrl = getActionIconUrl(actionId);
+  const ready = count > 0 && cd <= 0;
+  const cdRatio = Math.max(0, Math.min(1, cd / Math.max(0.1, maxCd)));
+
+  return (
+    <button
+      type="button"
+      onClick={onTrigger}
+      disabled={count <= 0}
+      onMouseEnter={() =>
+        onHover({
+          title,
+          hotkey,
+          tag,
+          tagColor,
+          count,
+          description,
+        })
+      }
+      onMouseLeave={() => onHover(null)}
+      className="rpg-slot"
+      style={{
+        width: '42px',
+        height: '42px',
+        position: 'relative',
+        padding: 0,
+        cursor: count > 0 ? 'pointer' : 'not-allowed',
+        borderColor: ready ? accent : undefined,
+        overflow: 'hidden',
+      }}
+    >
+      <img
+        src={iconUrl}
+        alt={title}
+        style={{
+          position: 'absolute',
+          inset: '2px',
+          width: 'calc(100% - 4px)',
+          height: 'calc(100% - 4px)',
+          imageRendering: 'pixelated',
+          objectFit: 'contain',
+          filter: count <= 0 ? 'grayscale(1) brightness(0.32)' : 'none',
+          pointerEvents: 'none',
+        }}
+      />
+      <span
+        className="rpg-keycap"
+        style={{ position: 'absolute', top: '2px', left: '2px', zIndex: 3 }}
+      >
+        {hotkey}
+      </span>
+      <span
+        style={{
+          position: 'absolute',
+          bottom: '1px',
+          right: '2px',
+          zIndex: 3,
+          fontSize: '8px',
+          color: count > 0 ? '#fef08a' : '#71717a',
+          textShadow: '1px 1px 0 #000, -1px -1px 0 #000',
+        }}
+      >
+        {count}
+      </span>
+      {count > 0 && cd > 0 && (
+        <>
+          <div
+            style={{
+              position: 'absolute',
+              left: 0,
+              right: 0,
+              bottom: 0,
+              height: `${Math.max(12, cdRatio * 100)}%`,
+              background: 'rgba(9, 7, 13, 0.78)',
+              borderTop: '1px solid rgba(240, 199, 94, 0.55)',
+              zIndex: 2,
+              pointerEvents: 'none',
+            }}
+          />
+          <div
+            style={{
+              position: 'absolute',
+              inset: 0,
+              zIndex: 3,
+              display: 'grid',
+              placeItems: 'center',
+              fontSize: '10px',
+              color: '#fff',
+              textShadow: '1px 1px 0 #000',
+              pointerEvents: 'none',
+            }}
+          >
+            {cd.toFixed(1)}
+          </div>
+        </>
+      )}
+    </button>
+  );
+}
