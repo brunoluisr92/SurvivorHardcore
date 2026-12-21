@@ -38,7 +38,6 @@ export function getVocationActionSlots(vocationId: VocationId): string[] {
       'fierce_cleave',
       'blood_rage',
       'iron_guard',
-      'haste',
       'execution_strike',
     ];
   }
@@ -50,7 +49,6 @@ export function getVocationActionSlots(vocationId: VocationId): string[] {
       'piercing_volley',
       'eagle_eye',
       'radiant_ward',
-      'haste',
       'judgment_rain',
     ];
   }
@@ -78,6 +76,26 @@ export function getVocationActionSlots(vocationId: VocationId): string[] {
   ];
 }
 
+export function getSpellHotkeyLabel(vocationId: VocationId, spellId: string): string | null {
+  const slots = getVocationActionSlots(vocationId);
+  const idx = slots.indexOf(spellId);
+  if (idx !== -1) return `[${idx + 1}]`;
+  if (
+    spellId === 'wound_mend' ||
+    spellId === 'divine_mend' ||
+    spellId === 'natures_mend' ||
+    spellId === 'heal_light' ||
+    spellId === 'heal_greater' ||
+    spellId === 'heal_full'
+  ) {
+    return '[SPACE / RMB]';
+  }
+  if (spellId === 'haste') return '[SHIFT]';
+  if (spellId === 'cure_poison') return '[V]';
+  if (spellId === 'lantern_light') return '[F]';
+  return null;
+}
+
 export function getVocationHealSpell(vocationId: VocationId, unlockedSpells: string[]): string {
   if (vocationId === 'knight') return 'wound_mend';
   if (vocationId === 'paladin') return 'divine_mend';
@@ -96,8 +114,22 @@ export class InputManager {
 
   private vocationId: VocationId = 'knight';
   private unlockedSpells: string[] = [];
+  private inputEnabled = true;
   private canvasEl: HTMLElement | null = null;
   private onPauseToggle?: () => void;
+
+  setInputEnabled(enabled: boolean): void {
+    this.inputEnabled = enabled;
+    if (!enabled) {
+      this.clearInputs();
+    }
+  }
+
+  clearInputs(): void {
+    this.keys.clear();
+    this.queuedActions.length = 0;
+    this.queuedClickScreen = null;
+  }
 
   attach(
     canvasEl: HTMLElement,
@@ -114,6 +146,8 @@ export class InputManager {
         this.onPauseToggle?.();
         return;
       }
+
+      if (!this.inputEnabled) return;
 
       this.keys.add(e.code);
 
@@ -188,7 +222,7 @@ export class InputManager {
     };
 
     const onMouseDown = (e: MouseEvent) => {
-      if (!this.canvasEl) return;
+      if (!this.canvasEl || !this.inputEnabled) return;
       const rect = this.canvasEl.getBoundingClientRect();
       const sx = e.clientX - rect.left;
       const sy = e.clientY - rect.top;

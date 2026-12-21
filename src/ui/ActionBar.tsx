@@ -3,6 +3,7 @@ import { getItemDef } from '../data/items';
 import { getSpellDef } from '../data/spells';
 import { getVocationActionSlots, getVocationHealSpell } from '../input/inputManager';
 import type { HudSnapshot } from './hudSnapshot';
+import { LockIcon } from './PixelIcons';
 import { getActionIconUrl } from './spellIcons';
 
 interface ActionBarProps {
@@ -181,16 +182,14 @@ export function ActionBar({ hud, onTriggerAction }: ActionBarProps) {
             onTrigger={() => onTriggerAction('lantern_light')}
             onHover={setTooltip}
           />
-          {(hud.vocationId === 'sorcerer' || hud.vocationId === 'druid') && (
-            <SpellIconSlot
-              hotkey="SHF"
-              spellId="haste"
-              hud={hud}
-              size={42}
-              onTrigger={() => onTriggerAction('haste')}
-              onHover={setTooltip}
-            />
-          )}
+          <SpellIconSlot
+            hotkey="SHF"
+            spellId="haste"
+            hud={hud}
+            size={42}
+            onTrigger={() => onTriggerAction('haste')}
+            onHover={setTooltip}
+          />
 
           <DockDivider />
 
@@ -335,8 +334,10 @@ function SpellIconSlot({
   return (
     <button
       type="button"
-      onClick={onTrigger}
-      disabled={!unlocked}
+      aria-disabled={!unlocked}
+      onClick={() => {
+        if (unlocked) onTrigger();
+      }}
       onMouseEnter={() =>
         onHover({
           title: spell.name,
@@ -356,7 +357,7 @@ function SpellIconSlot({
         height: `${size}px`,
         position: 'relative',
         padding: 0,
-        cursor: unlocked ? 'pointer' : 'not-allowed',
+        cursor: unlocked ? 'pointer' : 'help',
         borderColor: ready ? spell.colorHex : undefined,
         boxShadow: ready
           ? `inset 0 0 0 1px rgba(255,255,255,0.12), 0 0 8px ${spell.colorHex}44`
@@ -405,9 +406,11 @@ function SpellIconSlot({
             bottom: '1px',
             right: '2px',
             zIndex: 3,
-            fontSize: '8px',
+            fontSize: '9px',
             color: enoughMana ? '#93c5fd' : '#f87171',
-            textShadow: '1px 1px 0 #000, -1px -1px 0 #000',
+            background: 'rgba(10,8,14,0.72)',
+            padding: '0 2px',
+            textShadow: '1px 1px 0 #000',
           }}
         >
           {manaCost}
@@ -425,11 +428,12 @@ function SpellIconSlot({
             flexDirection: 'column',
             alignItems: 'center',
             justifyContent: 'center',
-            background: 'rgba(10, 8, 14, 0.55)',
+            background: 'rgba(10, 8, 14, 0.58)',
+            gap: '2px',
           }}
         >
-          <span style={{ fontSize: '9px', color: '#c89b3c' }}>🔒</span>
-          <span style={{ fontSize: '7px', color: '#d4cedb', marginTop: '1px' }}>
+          <LockIcon size={12} color="#c89b3c" />
+          <span style={{ fontSize: '9px', color: '#e2dce9' }}>
             LV.{spell.unlockLevel}
           </span>
         </div>
@@ -445,8 +449,8 @@ function SpellIconSlot({
               right: 0,
               bottom: 0,
               height: `${Math.max(12, cdRatio * 100)}%`,
-              background: 'rgba(9, 7, 13, 0.78)',
-              borderTop: '1px solid rgba(240, 199, 94, 0.55)',
+              background: 'rgba(9, 7, 13, 0.8)',
+              borderTop: '1px solid rgba(240, 199, 94, 0.6)',
               zIndex: 2,
               pointerEvents: 'none',
             }}
@@ -458,13 +462,20 @@ function SpellIconSlot({
               zIndex: 3,
               display: 'grid',
               placeItems: 'center',
-              fontSize: '11px',
-              color: '#ffffff',
-              textShadow: '1px 1px 0 #000, -1px -1px 0 #000',
               pointerEvents: 'none',
             }}
           >
-            {activeCd.toFixed(1)}
+            <span
+              style={{
+                fontSize: '11px',
+                color: '#ffffff',
+                background: 'rgba(9, 7, 13, 0.72)',
+                padding: '1px 3px',
+                textShadow: '1px 1px 0 #000',
+              }}
+            >
+              {activeCd.toFixed(1)}
+            </span>
           </div>
         </>
       )}
@@ -506,8 +517,10 @@ function SupplyIconSlot({
   return (
     <button
       type="button"
-      onClick={onTrigger}
-      disabled={count <= 0}
+      aria-disabled={count <= 0}
+      onClick={() => {
+        if (count > 0) onTrigger();
+      }}
       onMouseEnter={() =>
         onHover({
           title,
@@ -525,7 +538,7 @@ function SupplyIconSlot({
         height: '42px',
         position: 'relative',
         padding: 0,
-        cursor: count > 0 ? 'pointer' : 'not-allowed',
+        cursor: count > 0 ? 'pointer' : 'help',
         borderColor: ready ? accent : undefined,
         overflow: 'hidden',
       }}
@@ -556,9 +569,11 @@ function SupplyIconSlot({
           bottom: '1px',
           right: '2px',
           zIndex: 3,
-          fontSize: '8px',
-          color: count > 0 ? '#fef08a' : '#71717a',
-          textShadow: '1px 1px 0 #000, -1px -1px 0 #000',
+          fontSize: '9px',
+          color: count > 0 ? '#fef08a' : '#8d859c',
+          background: 'rgba(10,8,14,0.72)',
+          padding: '0 2px',
+          textShadow: '1px 1px 0 #000',
         }}
       >
         {count}

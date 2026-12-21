@@ -24,6 +24,7 @@ export interface DerivedPlayerStats {
   manaCostMult: number;
   potionMult: number;
   elementalOverride?: ElementType;
+  hybridElement?: ElementType;
   wandManaCost: number;
   preventsDrunk: boolean;
   protectsLootOnDeath: boolean;
@@ -45,6 +46,7 @@ export function computePlayerStats(player: PlayerState): DerivedPlayerStats {
   let earthResist = 0;
   let physicalResist = 0;
   let elementalOverride: ElementType | undefined;
+  let hybridElement: ElementType | undefined;
   let wandManaCost = voc.autoAttack.manaCost ?? 0;
   let preventsDrunk = false;
   let protectsLootOnDeath = false;
@@ -63,8 +65,10 @@ export function computePlayerStats(player: PlayerState): DerivedPlayerStats {
     if (s.maxManaBonus) maxManaBonus += s.maxManaBonus;
     if (s.speedBonus) speedBonus += s.speedBonus;
     if (s.fireResist) fireResist += s.fireResist;
+    if (s.earthResist) earthResist += s.earthResist;
     if (s.physicalResist) physicalResist += s.physicalResist;
     if (s.elementalOverride) elementalOverride = s.elementalOverride;
+    if (s.hybridElement) hybridElement = s.hybridElement;
     if (s.wandManaCost !== undefined) wandManaCost = s.wandManaCost;
     if (s.preventsDrunk) preventsDrunk = true;
     if (s.protectsLootOnDeath) protectsLootOnDeath = true;
@@ -89,14 +93,14 @@ export function computePlayerStats(player: PlayerState): DerivedPlayerStats {
   maxManaBonus += mlUp * 25;
   speedBonus += strideUp * 14 + volleyUp * 12;
   fireResist += fireWardUp * 0.15;
-  earthResist += fireWardUp * 0.1 + (player.equipment.armor === 'mossbound_robe' ? 0.15 : 0);
+  earthResist += fireWardUp * 0.1;
 
   // Status speed modifiers
   let speedMult = 1;
   for (const st of player.statuses) {
     if (st.type === 'haste') speedMult += st.magnitude;
     if (st.type === 'paralyze') speedMult -= st.magnitude;
-    if (st.type === 'eagle_eye') speedMult -= 0.4;
+    if (st.type === 'eagle_eye') speedMult -= 0.22;
   }
   speedMult = Math.max(0.32, speedMult);
 
@@ -119,6 +123,7 @@ export function computePlayerStats(player: PlayerState): DerivedPlayerStats {
     manaCostMult: Math.max(0.6, 1 - manaConsUp * 0.12),
     potionMult: 1 + discUp * 0.15,
     elementalOverride,
+    hybridElement,
     wandManaCost,
     preventsDrunk,
     protectsLootOnDeath,

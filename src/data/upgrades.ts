@@ -124,7 +124,7 @@ export const UPGRADES: UpgradeDef[] = [
   {
     id: 'mana_leech',
     name: 'Void Imbuement',
-    description: 'Restore 4 Mana on every monster kill.',
+    description: 'Restore 8 Mana on every monster kill.',
     vocation: 'shared',
     maxStacks: 3,
     tag: 'utility',
@@ -132,7 +132,7 @@ export const UPGRADES: UpgradeDef[] = [
   {
     id: 'life_leech',
     name: 'Vampiric Imbuement',
-    description: 'Restore 3 HP on every monster kill.',
+    description: 'Restore 7 HP on every monster kill and +2 HP/s passive regeneration.',
     vocation: 'shared',
     maxStacks: 3,
     tag: 'defense',

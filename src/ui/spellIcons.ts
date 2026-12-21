@@ -13,6 +13,7 @@ const ITEM_ICON_MAP: Record<string, string> = {
   fire_sword: '/assets/icons/sword_fire.png',
   wand_of_vortex: '/assets/icons/wand_arcane.png',
   wand_of_inferno: '/assets/icons/wand_arcane.png',
+  hunting_spear: '/assets/icons/spirit_lance.png',
   hunting_bow: '/assets/icons/hunting_bow.png',
   elven_crossbow: '/assets/icons/hunting_bow.png',
   hailstorm_rod: '/assets/icons/hailstorm_rod.png',

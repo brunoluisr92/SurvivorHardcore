@@ -139,6 +139,7 @@ export function bankRunLootToDepot(
         itemId !== 'wand_of_vortex' &&
         itemId !== 'spellbook_enlightenment' &&
         itemId !== 'spirit_cloak' &&
+        itemId !== 'hunting_spear' &&
         itemId !== 'hunting_bow' &&
         itemId !== 'ranger_jerkin' &&
         itemId !== 'hailstorm_rod' &&

@@ -144,30 +144,54 @@ export function tryCastSpell(
   aimWorldX: number,
   aimWorldY: number,
 ): ActionResult {
-  const spell = getSpellDef(spellId);
+  const player = sim.player;
+  const stats = computePlayerStats(player);
+
+  // Sorcerer auto-heal fallback: if Full/Greater Heal exceeds current Mana, downgrade cleanly so SPACE/RMB never locks out!
+  let effectiveSpellId = spellId;
+  if (player.vocationId === 'sorcerer' && (spellId === 'heal_full' || spellId === 'heal_greater')) {
+    const chain = spellId === 'heal_full' ? ['heal_full', 'heal_greater', 'heal_light'] : ['heal_greater', 'heal_light'];
+    for (const candidateId of chain) {
+      const cDef = getSpellDef(candidateId);
+      if (!cDef) continue;
+      if (!player.unlockedSpells.includes(candidateId)) continue;
+      const cCost = Math.round(cDef.manaCost * stats.manaCostMult);
+      if (player.mana >= cCost) {
+        effectiveSpellId = candidateId;
+        break;
+      }
+    }
+  }
+
+  const spell = getSpellDef(effectiveSpellId);
   if (!spell) return 'unavailable';
 
-  const player = sim.player;
-
   // Must be unlocked unless it is a rune in backpack
-  if (!spell.runeItemId && !player.unlockedSpells.includes(spellId)) {
+  if (!spell.runeItemId && !player.unlockedSpells.includes(effectiveSpellId)) {
+    return 'unavailable';
+  }
+
+  // Iron Guard halts attack spells while guarding (prevents 60% DR full-DPS exploit)
+  if (spell.group === 'attack' && hasStatus(player.statuses, 'iron_guard')) {
+    sim.emitCastFailed('guarded', 'GUARDING!');
     return 'unavailable';
   }
 
   // Check rune availability
   if (spell.runeItemId && getBackpackCount(sim, spell.runeItemId) <= 0) {
+    sim.emitCastFailed('no_rune', 'NO RUNES!');
     return 'unavailable';
   }
 
   // Check exhaustion (group cooldown) and individual spell cooldown
-  if (player.groupCooldowns[spell.group] > 0 || (player.spellCooldowns[spellId] ?? 0) > 0) {
+  if (player.groupCooldowns[spell.group] > 0 || (player.spellCooldowns[effectiveSpellId] ?? 0) > 0) {
     return 'on_cooldown';
   }
 
-  const stats = computePlayerStats(player);
   const manaCost = Math.round(spell.manaCost * stats.manaCostMult);
 
   if (player.mana < manaCost) {
+    sim.emitCastFailed('no_mana', 'NO MANA!');
     return 'unavailable';
   }
 
@@ -204,7 +228,7 @@ export function tryCastSpell(
 
   // Apply cooldown group + per-spell cooldown
   player.groupCooldowns[spell.group] = spell.groupCooldown * stats.cooldownMult;
-  player.spellCooldowns[spellId] = spell.cooldown * stats.cooldownMult;
+  player.spellCooldowns[effectiveSpellId] = spell.cooldown * stats.cooldownMult;
 
   executeSpellEffect(sim, spell, aimAngle, targetX, targetY);
   return 'executed';
@@ -491,6 +515,8 @@ function executeSpellEffect(
         }
       : undefined;
 
+    const volleyCastId = count > 1 ? sim.allocateVolleyCastId() : undefined;
+
     for (let i = 0; i < count; i++) {
       const frac = count > 1 ? i / (count - 1) - 0.5 : 0;
       const shotAngle = aimAngle + frac * fanHalf * 2;
@@ -510,6 +536,7 @@ function executeSpellEffect(
         kind,
         piercing: spell.piercing,
         hitIds: spell.piercing ? [] : undefined,
+        volleyCastId,
         appliesStatus: projStatus,
       });
     }

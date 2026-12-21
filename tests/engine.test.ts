@@ -102,7 +102,7 @@ describe('GameSimulation Hardcore Loop', () => {
     const baseSpeed = computePlayerStats(sim.player).speed;
     expect(tryCastSpell(sim, 'eagle_eye', sim.player.x + 100, sim.player.y)).toBe('executed');
     expect(hasStatus(sim.player.statuses, 'eagle_eye')).toBe(true);
-    expect(computePlayerStats(sim.player).speed).toBeLessThan(baseSpeed * 0.7);
+    expect(computePlayerStats(sim.player).speed).toBeCloseTo(baseSpeed * 0.78, 1);
 
     // Clear cooldowns and fire piercing Spirit Lance through two lined-up Cyclopes
     sim.player.groupCooldowns.attack = 0;
@@ -136,5 +136,45 @@ describe('GameSimulation Hardcore Loop', () => {
     expect(tryCastSpell(sim, 'frost_wave', dragon.x, dragon.y)).toBe('executed');
     expect(dragon.hp).toBeLessThan(hpBefore);
     expect(hasStatus(dragon.statuses, 'chill')).toBe(true);
+  });
+
+  it('auto-fallbacks Sorcerer Full Heal to Light Heal when Mana is low (no heal lockout)', () => {
+    const sim = new GameSimulation({ vocationId: 'sorcerer', seed: 303 });
+    sim.player.unlockedSpells.push('heal_greater', 'heal_full');
+    sim.player.hp = 40;
+    sim.player.mana = 24; // Too low for Full Heal (68) or Greater Heal (42), enough for Light Heal (20)
+
+    expect(tryCastSpell(sim, 'heal_full', sim.player.x, sim.player.y)).toBe('executed');
+    expect(sim.player.hp).toBeGreaterThan(40);
+    expect(sim.player.mana).toBe(4);
+  });
+
+  it('blocks Knight attack spells during Iron Guard and applies hybrid Physical+Fire split on Fire Sword vs Dragons', () => {
+    const sim = new GameSimulation({ vocationId: 'knight', seed: 304 });
+    sim.player.unlockedSpells.push('iron_guard');
+    sim.player.equipment.weapon = 'fire_sword';
+
+    // Iron Guard blocks attack spells while guarding
+    expect(tryCastSpell(sim, 'iron_guard', sim.player.x, sim.player.y)).toBe('executed');
+    sim.player.groupCooldowns.attack = 0;
+    expect(tryCastSpell(sim, 'whirlwind_cleave', sim.player.x, sim.player.y)).toBe('unavailable');
+
+    // Clear Iron Guard and verify Fire Sword still damages a Fire-immune Dragon via 50% Physical split
+    sim.player.statuses = [];
+    const dragon = sim.spawnMonster('dragon', sim.player.x + 36, sim.player.y);
+    const hpBefore = dragon.hp;
+    sim.player.autoAttackTimer = 0;
+    sim.step({ moveX: 0, moveY: 0, aimWorldX: dragon.x, aimWorldY: dragon.y, actions: [] }, FIXED_DT);
+    expect(dragon.hp).toBeLessThan(hpBefore);
+  });
+
+  it('scales Floor -2 monster HP by +25% when descending deeper', () => {
+    const sim = new GameSimulation({ vocationId: 'knight', seed: 305 });
+    const f1Dragon = sim.spawnMonster('dragon', sim.player.x + 120, sim.player.y);
+    const f1Hp = f1Dragon.maxHp;
+
+    sim.descendDeeper();
+    const f2Dragon = sim.spawnMonster('dragon', sim.player.x + 120, sim.player.y);
+    expect(f2Dragon.maxHp).toBe(Math.round(f1Hp * 1.25));
   });
 });

@@ -1,5 +1,6 @@
 /* SurvivorHardcore — Classic Pixel-Bevel Medieval RPG Design Tokens */
 :root {
+  color-scheme: dark;
   --bg-void: #0c0a0e;
   --stone-dark: #1c1921;
   --stone-mid: #2e2a35;
@@ -141,7 +142,7 @@ body,
   box-shadow: 0 1px 0 #09070c;
   color: #f8fafc;
   font-family: var(--font-pixel);
-  font-size: 7px;
+  font-size: 9px;
   line-height: 1;
   padding: 2px 3px;
   text-shadow: 1px 1px 0 #000;
@@ -195,8 +196,8 @@ body,
 }
 
 .rpg-icon-btn {
-  width: 28px;
-  height: 28px;
+  width: 30px;
+  height: 30px;
   display: grid;
   place-items: center;
   background: linear-gradient(180deg, #2b2535 0%, #17141d 100%);
@@ -206,17 +207,40 @@ body,
   font-size: 11px;
   cursor: pointer;
   box-shadow: 0 2px 6px rgba(0, 0, 0, 0.75);
+  transition: filter 100ms ease, border-color 100ms ease, transform 80ms ease;
+}
+
+.rpg-cta {
+  transition: filter 110ms ease, transform 80ms ease, box-shadow 110ms ease;
+}
+
+.rpg-cta:hover {
+  filter: brightness(1.14);
+  transform: translateY(-1px);
+}
+
+.rpg-cta:active {
+  transform: translateY(1px);
+}
+
+@keyframes lowHpPulse {
+  0%, 100% { opacity: 0.4; }
+  50% { opacity: 0.88; }
+}
+
+.low-hp-vignette {
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  z-index: 8;
+  box-shadow: inset 0 0 110px rgba(220, 38, 38, 0.72), inset 0 0 36px rgba(153, 27, 27, 0.85);
+  animation: lowHpPulse 0.9s ease-in-out infinite;
 }
 
 /* Dark Obsidian-Iron Scrollbars */
-* {
-  scrollbar-width: thin;
-  scrollbar-color: #5a5268 #120f17;
-}
-
 *::-webkit-scrollbar {
-  width: 7px;
-  height: 7px;
+  width: 6px;
+  height: 6px;
 }
 
 *::-webkit-scrollbar-track {

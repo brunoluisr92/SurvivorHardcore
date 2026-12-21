@@ -350,6 +350,7 @@ export const MONSTERS: Record<string, MonsterDef> = {
       { itemId: 'strong_mana_potion', chance: 0.22, minCount: 1, maxCount: 1 },
       { itemId: 'rune_fireball', chance: 0.18, minCount: 1, maxCount: 2 },
       { itemId: 'knight_armor', chance: 0.08, minCount: 1, maxCount: 1 },
+      { itemId: 'elven_crossbow', chance: 0.06, minCount: 1, maxCount: 1 },
       { itemId: 'time_ring', chance: 0.09, minCount: 1, maxCount: 1 },
       { itemId: 'boots_of_haste', chance: 0.04, minCount: 1, maxCount: 1 },
     ],
@@ -369,7 +370,7 @@ export const MONSTERS: Record<string, MonsterDef> = {
     xp: 480,
     goldMin: 60,
     goldMax: 125,
-    resistances: { fire: 1.0, earth: 0.75, energy: 0.2, ice: -0.25 },
+    resistances: { fire: 1.0, earth: 0.4, energy: 0.0, ice: -0.25 },
     attacks: [
       {
         id: 'dragon_claw',
@@ -425,6 +426,8 @@ export const MONSTERS: Record<string, MonsterDef> = {
       { itemId: 'dragon_shield', chance: 0.08, minCount: 1, maxCount: 1 },
       { itemId: 'serpent_sword', chance: 0.07, minCount: 1, maxCount: 1 },
       { itemId: 'wand_of_inferno', chance: 0.07, minCount: 1, maxCount: 1 },
+      { itemId: 'elven_crossbow', chance: 0.07, minCount: 1, maxCount: 1 },
+      { itemId: 'glacial_rod', chance: 0.07, minCount: 1, maxCount: 1 },
     ],
     bloodType: 'red',
     bodyColor: '#2E7D32',
@@ -443,7 +446,7 @@ export const MONSTERS: Record<string, MonsterDef> = {
     xp: 1800,
     goldMin: 260,
     goldMax: 450,
-    resistances: { fire: 1.0, earth: 0.8, energy: 0.25, ice: -0.2 },
+    resistances: { fire: 1.0, earth: 0.45, energy: 0.0, ice: -0.2 },
     attacks: [
       {
         id: 'cinderlord_claw',

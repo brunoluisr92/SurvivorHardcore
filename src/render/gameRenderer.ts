@@ -114,10 +114,12 @@ export class GameRenderer {
   private bursts: BurstVfx[] = [];
   private floatingLabels: FloatingLabel[] = [];
 
-  // Camera state
+  // Camera & cursor state
   cameraX = 0;
   cameraY = 0;
   zoom = 1.45;
+  private cursorScreenX = 0;
+  private cursorScreenY = 0;
   private shakeTime = 0;
   private shakeIntensity = 0;
   hitStopRemaining = 0;
@@ -167,6 +169,7 @@ export class GameRenderer {
     });
     app.canvas.style.display = 'block';
     app.canvas.style.imageRendering = 'pixelated';
+    app.canvas.style.cursor = 'crosshair';
     hostEl.appendChild(app.canvas);
 
     const renderer = new GameRenderer(app);
@@ -176,6 +179,11 @@ export class GameRenderer {
 
   getCanvas(): HTMLCanvasElement {
     return this.app.canvas;
+  }
+
+  setCursorScreen(sx: number, sy: number): void {
+    this.cursorScreenX = sx;
+    this.cursorScreenY = sy;
   }
 
   screenToWorld(sx: number, sy: number): { x: number; y: number } {
@@ -805,6 +813,17 @@ export class GameRenderer {
           );
           break;
 
+        case 'cast_failed':
+          this.spawnFloatingText(
+            ev.label,
+            ev.x,
+            ev.y - 36,
+            ev.reason === 'no_mana' ? '#60A5FA' : ev.reason === 'guarded' ? '#CBD5E1' : '#F87171',
+            10,
+            0.75,
+          );
+          break;
+
         case 'level_up': {
           const px = this.playerSprite?.x ?? this.cameraX;
           const py = this.playerSprite?.y ?? this.cameraY;
@@ -849,10 +868,25 @@ export class GameRenderer {
       this.buildMapLayers(sim);
     }
 
-    // Smooth camera follow + clamped inside map edges
+    // Smooth camera follow + cleanly clamped inside dungeon walls (zero black void outside borders!)
     const lerp = Math.min(1, frameDt * 9);
     this.cameraX += (sim.player.x - this.cameraX) * lerp;
     this.cameraY += (sim.player.y - this.cameraY) * lerp;
+
+    const halfViewW = (this.app.screen.width * 0.5) / this.zoom;
+    const halfViewH = (this.app.screen.height * 0.5) / this.zoom;
+    const mapW = sim.map.widthPx;
+    const mapH = sim.map.heightPx;
+    if (mapW > halfViewW * 2) {
+      this.cameraX = Math.max(halfViewW, Math.min(mapW - halfViewW, this.cameraX));
+    } else {
+      this.cameraX = mapW * 0.5;
+    }
+    if (mapH > halfViewH * 2) {
+      this.cameraY = Math.max(halfViewH, Math.min(mapH - halfViewH, this.cameraY));
+    } else {
+      this.cameraY = mapH * 0.5;
+    }
 
     let shakeX = 0;
     let shakeY = 0;
@@ -940,17 +974,20 @@ export class GameRenderer {
       s.alpha = alpha;
 
       if (entry.stage === 'fresh') {
-        const targetH = c.monsterDefId === 'cinderlord' ? 76 : isLarge ? 56 : 36;
+        // Dim & cool fresh corpses so living body-blocking monsters immediately pop visually!
+        const targetH = c.monsterDefId === 'cinderlord' ? 74 : isLarge ? 52 : 34;
         const sc = targetH / Math.max(1, s.texture.height);
-        s.scale.set(sc * (c.id % 2 === 0 ? 1 : -1), sc * 0.62);
-        s.rotation = c.id % 2 === 0 ? 1.38 : -1.38;
-        s.tint = c.bloodType === 'green' ? 0x7ea676 : 0x8f6b6b;
+        s.scale.set(sc * (c.id % 2 === 0 ? 1 : -1), sc * 0.56);
+        s.rotation = c.id % 2 === 0 ? 1.42 : -1.42;
+        s.alpha = alpha * 0.62;
+        s.tint = c.bloodType === 'green' ? 0x526b50 : 0x5d4a50;
       } else {
-        const targetH = c.monsterDefId === 'cinderlord' ? 54 : isLarge ? 42 : 28;
+        const targetH = c.monsterDefId === 'cinderlord' ? 52 : isLarge ? 40 : 26;
         const sc = targetH / Math.max(1, s.texture.height);
         s.scale.set(sc * (c.id % 2 === 0 ? 1 : -1), sc);
         s.rotation = 0;
-        s.tint = 0xe7dfd2;
+        s.alpha = alpha * 0.78;
+        s.tint = 0xc5bcc0;
       }
     }
 
@@ -1103,11 +1140,29 @@ export class GameRenderer {
       aura.stroke({ color: 0x34d399, width: 1.5, alpha: 0.75 });
     }
 
-    // Subtle directional aim chevron around player
-    const ax = p.x + Math.cos(p.aimAngle) * 24;
-    const ay = p.y + Math.sin(p.aimAngle) * 24;
-    aura.circle(ax, ay, 2.5);
-    aura.fill({ color: 0xf0c75e, alpha: 0.75 });
+    // Crisp directional aim chevron around player + subtle hover-lock reticle
+    const aimDist = 26;
+    const tipX = p.x + Math.cos(p.aimAngle) * (aimDist + 5);
+    const tipY = p.y + Math.sin(p.aimAngle) * (aimDist + 5);
+    const leftX = p.x + Math.cos(p.aimAngle - 0.19) * (aimDist - 2);
+    const leftY = p.y + Math.sin(p.aimAngle - 0.19) * (aimDist - 2);
+    const rightX = p.x + Math.cos(p.aimAngle + 0.19) * (aimDist - 2);
+    const rightY = p.y + Math.sin(p.aimAngle + 0.19) * (aimDist - 2);
+    aura.moveTo(tipX, tipY);
+    aura.lineTo(leftX, leftY);
+    aura.lineTo(rightX, rightY);
+    aura.closePath();
+    aura.fill({ color: 0xfef08a, alpha: 0.92 });
+    aura.stroke({ color: 0x09070c, width: 1.2, alpha: 0.9 });
+
+    // Overhead cracked-shield alert when boxed in by 3+ attackers!
+    if (p.shieldedHitsThisCycle >= 3) {
+      const sp = 0.65 + Math.sin(sim.elapsedTime * 22) * 0.35;
+      aura.circle(p.x, p.y - 6, 25);
+      aura.stroke({ color: 0xef4444, width: 2.5, alpha: sp });
+    }
+
+    const cursorWorld = this.screenToWorld(this.cursorScreenX, this.cursorScreenY);
 
     // Sync active monsters
     const activeIds = new Set<number>();
@@ -1161,11 +1216,15 @@ export class GameRenderer {
       bar.rect(-bw / 2, by, bw * ratio, 3);
       bar.fill({ color: hpCol });
 
-      // Red Tibia target-lock square
+      // Red Tibia target-lock square OR subtle gold hover bracket for LMB target lock discoverability
       if (p.lockedTargetId === m.id) {
         const box = m.radius + 6;
         bar.rect(-box, -box - 6, box * 2, box * 2);
-        bar.stroke({ color: 0xef4444, width: 2, alpha: 0.9 });
+        bar.stroke({ color: 0xef4444, width: 2, alpha: 0.95 });
+      } else if (Math.hypot(m.x - cursorWorld.x, m.y - cursorWorld.y) <= m.radius + 18) {
+        const box = m.radius + 5;
+        bar.rect(-box, -box - 6, box * 2, box * 2);
+        bar.stroke({ color: 0xfef08a, width: 1.5, alpha: 0.7 });
       }
     }
 
@@ -1534,8 +1593,8 @@ export class GameRenderer {
   private renderLighting(sim: GameSimulation): void {
     const sw = this.app.screen.width;
     const sh = this.app.screen.height;
-    const lw = Math.max(160, Math.floor(sw * this.lightScale));
-    const lh = Math.max(90, Math.floor(sh * this.lightScale));
+    const lw = Math.max(160, Math.ceil(sw * this.lightScale) + 2);
+    const lh = Math.max(90, Math.ceil(sh * this.lightScale) + 2);
 
     if (this.lightCanvas.width !== lw || this.lightCanvas.height !== lh) {
       this.lightCanvas.width = lw;
@@ -1587,23 +1646,40 @@ export class GameRenderer {
       ctx.arc(tl.x, tl.y, rad, 0, Math.PI * 2);
       ctx.fill();
 
-      // Draw tiny glowing torch flame directly in VFX layer
+      // Draw grounded 2.5D medieval iron stone brazier + flickering flame (never a bare floating orb!)
       const fg = this.vfxGraphics;
-      fg.circle(torch.x, torch.y - 6, 4.5 * flick);
-      fg.fill({ color: 0xf59e3d, alpha: 0.85 });
-      fg.circle(torch.x, torch.y - 7, 2.2 * flick);
-      fg.fill({ color: 0xfef08a, alpha: 0.95 });
+      // Ground shadow & stone pedestal base
+      fg.ellipse(torch.x, torch.y + 5, 9, 4.5);
+      fg.fill({ color: 0x09070c, alpha: 0.55 });
+      fg.rect(torch.x - 5, torch.y - 2, 10, 6);
+      fg.fill({ color: 0x3b3544 });
+      fg.stroke({ color: 0x151118, width: 1.2 });
+      // Iron fire bowl rim
+      fg.rect(torch.x - 7, torch.y - 6, 14, 5);
+      fg.fill({ color: 0x26212e });
+      fg.stroke({ color: 0x564e63, width: 1 });
+      // Ember glow + animated torch flame tongue
+      fg.ellipse(torch.x, torch.y - 6, 6 * flick, 3.2);
+      fg.fill({ color: 0xc2410c, alpha: 0.85 });
+      fg.circle(torch.x, torch.y - 9, 4.2 * flick);
+      fg.fill({ color: 0xf59e3d, alpha: 0.9 });
+      fg.circle(torch.x + Math.sin(sim.elapsedTime * 14 + torch.flickerPhase) * 1.2, torch.y - 11, 2.2 * flick);
+      fg.fill({ color: 0xfef08a, alpha: 0.98 });
     }
 
-    // Upload updated lightmap texture
+    // Upload updated lightmap texture with slight overscan so zero edge seam ever appears
     this.lightSprite.texture.source.update();
-    this.lightSprite.width = sw;
-    this.lightSprite.height = sh;
+    this.lightSprite.x = -2;
+    this.lightSprite.y = -2;
+    this.lightSprite.width = sw + 4;
+    this.lightSprite.height = sh + 4;
   }
 
   destroy(): void {
     this.destroyed = true;
-    this.app.destroy(true, { children: true, texture: true });
+    // Destroy only our bespoke dynamic lightmap texture; preserve shared Assets-managed sprites cleanly!
+    this.lightSprite.texture.destroy(true);
+    this.app.destroy(true, { children: true, texture: false });
   }
 }
 

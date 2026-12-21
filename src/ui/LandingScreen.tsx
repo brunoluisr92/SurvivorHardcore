@@ -1,4 +1,5 @@
 import type { DepotState } from '../storage/persistence';
+import { SwordIcon } from './PixelIcons';
 
 interface LandingScreenProps {
   depot: DepotState;
@@ -140,12 +141,12 @@ export function LandingScreen({ depot, onEnterTemple, onQuickDescend }: LandingS
             color: '#ebe4f2',
             textShadow: '1px 2px 4px #000',
             margin: '0 0 26px',
-            maxWidth: '610px',
+            maxWidth: '640px',
             lineHeight: 1.25,
           }}
         >
-          Body-blocking swarms. 2-target shield breaks. Dragon fire waves. Manage your Mana,
-          extract rare relics to your Depot, or lose everything in the Catacombs.
+          Body-blocking swarms, 2-target shield breaks, and Dragon fire waves. Manage your Mana,
+          extract rare relics to your Depot, or lose everything.
         </p>
 
         {/* Primary Action Buttons */}
@@ -153,7 +154,7 @@ export function LandingScreen({ depot, onEnterTemple, onQuickDescend }: LandingS
           <button
             type="button"
             onClick={onEnterTemple}
-            className="rpg-gold-frame"
+            className="rpg-gold-frame rpg-cta"
             style={{
               padding: '15px 34px',
               background: 'linear-gradient(180deg, #a82020 0%, #661010 100%)',
@@ -161,16 +162,20 @@ export function LandingScreen({ depot, onEnterTemple, onQuickDescend }: LandingS
               fontSize: '14px',
               letterSpacing: '1.5px',
               cursor: 'pointer',
+              display: 'inline-flex',
+              alignItems: 'center',
+              gap: '9px',
               boxShadow: '0 0 24px rgba(201, 42, 42, 0.45), 0 6px 20px rgba(0,0,0,0.9)',
             }}
           >
-            ⚔ ENTER TEMPLE &amp; DEPOT
+            <SwordIcon size={16} color="#fef08a" />
+            ENTER TEMPLE &amp; DEPOT
           </button>
 
           <button
             type="button"
             onClick={onQuickDescend}
-            className="rpg-frame"
+            className="rpg-frame rpg-cta"
             style={{
               padding: '15px 24px',
               background: 'linear-gradient(180deg, #2c2636 0%, #17131e 100%)',
@@ -204,8 +209,8 @@ export function LandingScreen({ depot, onEnterTemple, onQuickDescend }: LandingS
             accent: '#ef4444',
           },
           {
-            title: 'TRUE MANA & SUPPLY ECONOMY',
-            body: 'Sorcerer wands burn Mana, Dread Eyes drain it dry, and Dragons shrug off Fire.',
+            title: 'FOUR DISTINCT VOCATIONS',
+            body: 'Master Knight cleaves, Paladin spears, Sorcerer storms, or Druid Frost & Briar Walls.',
             accent: '#60a5fa',
           },
           {

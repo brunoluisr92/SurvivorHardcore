@@ -107,6 +107,9 @@ export class GameSimulation {
   private actionBuffer: BufferedAction[] = [];
   private events: SimEvent[] = [];
   private nextEntityId = 1;
+  private nextVolleyCastId = 1;
+  private volleyHits = new Map<number, Set<number>>();
+  private lastCastFailTime = -10;
   private queryScratch: MonsterEntity[] = [];
 
   constructor(options: RunStartOptions) {
@@ -197,6 +200,38 @@ export class GameSimulation {
 
   emit(event: SimEvent): void {
     this.events.push(event);
+  }
+
+  allocateVolleyCastId(): number {
+    const id = this.nextVolleyCastId++;
+    this.volleyHits.set(id, new Set<number>());
+    if (this.volleyHits.size > 24) {
+      const oldest = this.volleyHits.keys().next().value;
+      if (oldest !== undefined) this.volleyHits.delete(oldest);
+    }
+    return id;
+  }
+
+  emitCastFailed(reason: 'no_mana' | 'exhausted' | 'no_rune' | 'guarded', label: string): void {
+    if (this.elapsedTime - this.lastCastFailTime < 0.45) return;
+    this.lastCastFailTime = this.elapsedTime;
+    this.emit({
+      type: 'cast_failed',
+      reason,
+      x: this.player.x,
+      y: this.player.y,
+      label,
+    });
+  }
+
+  clearActionBuffer(): void {
+    this.actionBuffer.length = 0;
+  }
+
+  closeShrine(): void {
+    if (this.phase === 'shrine') {
+      this.phase = 'playing';
+    }
   }
 
   drainEvents(): SimEvent[] {
@@ -300,17 +335,23 @@ export class GameSimulation {
       else p.spellCooldowns[id] = next;
     }
 
-    // Food regeneration (authentic Tibia slow sustain)
+    // Food regeneration (authentic Tibia slow sustain) + Vampiric Imbuement passive HP regen
+    const lifeLeechUp = p.upgradeStacks['life_leech'] ?? 0;
+    if (lifeLeechUp > 0) {
+      p.hp = Math.min(p.maxHp, p.hp + lifeLeechUp * 2.0 * dt);
+    }
     if (p.foodTimer > 0) {
       p.foodTimer = Math.max(0, p.foodTimer - dt);
       const manaConsUp = p.upgradeStacks['mana_conservation'] ?? 0;
       const hpPerSec = p.vocationId === 'knight' ? 2.4 : p.vocationId === 'paladin' ? 1.7 : 1.1;
       const mpPerSec =
-        (p.vocationId === 'sorcerer' || p.vocationId === 'druid'
-          ? 5.2
-          : p.vocationId === 'paladin'
-            ? 3.4
-            : 2.2) +
+        (p.vocationId === 'sorcerer'
+          ? 6.4
+          : p.vocationId === 'druid'
+            ? 5.2
+            : p.vocationId === 'paladin'
+              ? 3.4
+              : 2.2) +
         manaConsUp * 2.5;
       p.hp = Math.min(p.maxHp, p.hp + hpPerSec * dt);
       p.mana = Math.min(p.maxMana, p.mana + mpPerSec * dt);
@@ -366,6 +407,7 @@ export class GameSimulation {
       } else {
         entry.remaining -= dt;
         if (entry.remaining <= 0) {
+          this.emitCastFailed('exhausted', 'EXHAUSTED!');
           this.actionBuffer.splice(i, 1);
         }
       }
@@ -480,11 +522,12 @@ export class GameSimulation {
     const target = this.findAutoAttackTarget(voc.autoAttack.range);
     if (!target) return;
 
-    // Authentic Tibia Sorcerer Wand Mana Cost — running dry silences your wand!
+    // Authentic Tibia Sorcerer/Druid Wand/Rod Mana Cost — running dry silences your wand!
     const wandMana = Math.round(stats.wandManaCost * stats.manaCostMult);
     if (wandMana > 0) {
       if (p.mana < wandMana) {
-        p.autoAttackTimer = 0.25;
+        p.autoAttackTimer = 0.5;
+        this.emitCastFailed('no_mana', 'WAND: NO MANA!');
         return;
       }
       p.mana -= wandMana;
@@ -546,6 +589,7 @@ export class GameSimulation {
               ? '#FFE066'
               : '#E9D5FF',
         kind: isPaladin ? 'arrow' : 'bolt',
+        hybridElement: stats.hybridElement,
         appliesStatus:
           p.vocationId === 'druid' && isIce
             ? { type: 'chill', duration: 1.5, magnitude: 0.22 }
@@ -553,7 +597,20 @@ export class GameSimulation {
       });
     } else {
       p.meleeSkill += 0.035;
-      applyDamageToMonster(this, target, Math.round(dmg), element, angle, 60, false);
+      const dealMelee = (m: MonsterEntity, amount: number, hitAngle: number, kb: number) => {
+        if (stats.hybridElement) {
+          const halfA = Math.round(amount * 0.5);
+          const halfB = Math.max(1, amount - halfA);
+          applyDamageToMonster(this, m, halfA, element, hitAngle, kb, false);
+          if (m.hp > 0) {
+            applyDamageToMonster(this, m, halfB, stats.hybridElement, hitAngle, 0, false);
+          }
+        } else {
+          applyDamageToMonster(this, m, amount, element, hitAngle, kb, false);
+        }
+      };
+
+      dealMelee(target, Math.round(dmg), angle, 60);
 
       // Knight 2-target frontal sword cleave!
       const extraTargets = (voc.autoAttack.cleaveTargets ?? 1) - 1;
@@ -564,7 +621,7 @@ export class GameSimulation {
           if (other.id === target.id || other.hp <= 0) continue;
           const otherAngle = Math.atan2(other.y - p.y, other.x - p.x);
           if (Math.abs(normalizeAngle(otherAngle - angle)) <= 1.05) {
-            applyDamageToMonster(this, other, Math.round(dmg * 0.8), element, otherAngle, 50, false);
+            dealMelee(other, Math.round(dmg * 0.8), otherAngle, 50);
             cleaved += 1;
             if (cleaved >= extraTargets) break;
           }
@@ -688,7 +745,8 @@ export class GameSimulation {
 
       if (atk.kind === 'melee') {
         m.attackCooldowns[atk.id] = atk.cooldown;
-        const raw = Math.round(this.rng.range(atk.minDamage, atk.maxDamage));
+        const dmgScale = 1 + Math.max(0, this.floor.floorNumber - 1) * 0.15;
+        const raw = Math.round(this.rng.range(atk.minDamage, atk.maxDamage) * dmgScale);
         const dealt = applyDamageToPlayer(this, raw, atk.element, true, def.name);
         if (dealt > 0 && atk.appliesStatus) {
           applyStatus(
@@ -747,7 +805,8 @@ export class GameSimulation {
         const angleToP = Math.atan2(dy, dx);
         const delta = Math.abs(normalizeAngle(angleToP - telegraph.angle));
         if (delta <= atk.spread && this.map.hasLineOfSight(m.x, m.y, p.x, p.y)) {
-          const raw = Math.round(this.rng.range(atk.minDamage, atk.maxDamage));
+          const dmgScale = 1 + Math.max(0, this.floor.floorNumber - 1) * 0.15;
+          const raw = Math.round(this.rng.range(atk.minDamage, atk.maxDamage) * dmgScale);
           const dealt = applyDamageToPlayer(this, raw, atk.element, false, `${def.name}'s Fire Wave`);
           if (dealt > 0 && atk.appliesStatus) {
             applyStatus(
@@ -766,7 +825,9 @@ export class GameSimulation {
       const isArrow = atk.element === 'physical';
       const isEnergy = atk.element === 'energy';
       const speed = isArrow ? 360 : 290;
-      const raw = Math.round(this.rng.range(atk.minDamage, atk.maxDamage));
+      const dmgScale = 1 + Math.max(0, this.floor.floorNumber - 1) * 0.15;
+      const raw = Math.round(this.rng.range(atk.minDamage, atk.maxDamage) * dmgScale);
+      const attackNoun = isArrow ? 'Bolt' : isEnergy ? 'Arcane Orb' : 'Fireball';
       this.spawnProjectile({
         owner: 'monster',
         x: m.x,
@@ -780,6 +841,7 @@ export class GameSimulation {
         colorHex: isArrow ? '#D97706' : isEnergy ? '#9B5DE5' : '#F26419',
         glowHex: isArrow ? '#FEF08A' : isEnergy ? '#E9D5FF' : '#FFE066',
         kind: isArrow ? 'arrow' : 'fireball',
+        sourceName: `${def.name}'s ${attackNoun}`,
       });
       return;
     }
@@ -953,15 +1015,36 @@ export class GameSimulation {
             }
           } else {
             const target = hits[0]!;
-            const dealt = applyDamageToMonster(
-              this,
-              target,
-              proj.damage,
-              proj.element,
-              angle,
-              kb,
-              proj.kind === 'sd',
-            );
+            let dmg = proj.damage;
+            if (proj.volleyCastId !== undefined) {
+              const hitSet = this.volleyHits.get(proj.volleyCastId);
+              if (hitSet) {
+                if (hitSet.has(target.id)) {
+                  dmg = Math.max(1, Math.round(dmg * 0.35));
+                } else {
+                  hitSet.add(target.id);
+                }
+              }
+            }
+            let dealt = 0;
+            if (proj.hybridElement) {
+              const halfA = Math.round(dmg * 0.5);
+              const halfB = Math.max(1, dmg - halfA);
+              dealt += applyDamageToMonster(this, target, halfA, proj.element, angle, kb, proj.kind === 'sd');
+              if (target.hp > 0) {
+                dealt += applyDamageToMonster(this, target, halfB, proj.hybridElement, angle, 0, false);
+              }
+            } else {
+              dealt = applyDamageToMonster(
+                this,
+                target,
+                dmg,
+                proj.element,
+                angle,
+                kb,
+                proj.kind === 'sd',
+              );
+            }
             if (dealt > 0 && proj.appliesStatus) {
               applyStatus(
                 target.statuses,
@@ -978,7 +1061,13 @@ export class GameSimulation {
         const dy = p.y - proj.y;
         const hitRad = p.radius + proj.radius;
         if (dx * dx + dy * dy <= hitRad * hitRad) {
-          applyDamageToPlayer(this, proj.damage, proj.element, false, 'Fireball');
+          applyDamageToPlayer(
+            this,
+            proj.damage,
+            proj.element,
+            false,
+            proj.sourceName ?? 'Monster Projectile',
+          );
           this.projectiles.splice(i, 1);
         }
       }
@@ -1027,8 +1116,8 @@ export class GameSimulation {
     // Kill leech upgrades
     const manaLeech = p.upgradeStacks['mana_leech'] ?? 0;
     const lifeLeech = p.upgradeStacks['life_leech'] ?? 0;
-    if (manaLeech > 0) p.mana = Math.min(p.maxMana, p.mana + manaLeech * 4);
-    if (lifeLeech > 0) p.hp = Math.min(p.maxHp, p.hp + lifeLeech * 3);
+    if (manaLeech > 0) p.mana = Math.min(p.maxMana, p.mana + manaLeech * 8);
+    if (lifeLeech > 0) p.hp = Math.min(p.maxHp, p.hp + lifeLeech * 7);
 
     // Spawn decaying corpse
     this.corpses.push({
@@ -1043,9 +1132,10 @@ export class GameSimulation {
     });
     if (this.corpses.length > 90) this.corpses.shift();
 
-    // Roll Gold & Tibia Loot (auto-merge nearby gold piles within 28px to keep floor clean!)
+    // Roll Gold & Tibia Loot (auto-merge nearby gold piles within 28px; scales on Floor -2+!)
     const lootSummary: string[] = [];
-    const gold = this.rng.int(def.goldMin, def.goldMax);
+    const goldScale = 1 + Math.max(0, this.floor.floorNumber - 1) * 0.2;
+    const gold = Math.round(this.rng.int(def.goldMin, def.goldMax) * goldScale);
     if (gold > 0) {
       lootSummary.push(`${gold} gold coins`);
       const gx = m.x + this.rng.range(-10, 10);
@@ -1130,7 +1220,7 @@ export class GameSimulation {
     if (p.xp >= p.xpToNext) {
       p.xp -= p.xpToNext;
       p.level += 1;
-      p.xpToNext = Math.round(100 * Math.pow(1.36, p.level - 1));
+      p.xpToNext = Math.round(135 * Math.pow(1.45, p.level - 1));
 
       // Unlock milestone spells for this vocation
       const newlyUnlocked: string[] = [];
@@ -1150,7 +1240,7 @@ export class GameSimulation {
           this.emit({
             type: 'server_log',
             tone: 'system',
-            text: `You unlocked a new spell: ${spell.name} ("${spell.shout}")!`,
+            text: `Unlocked new spell: ${spell.name}!`,
           });
         }
       }
@@ -1345,6 +1435,8 @@ export class GameSimulation {
     const def = getMonsterDef(defId);
     const pos = { x, y };
     this.map.resolveCircleCollision(pos, def.radius);
+    const hpScale = 1 + Math.max(0, this.floor.floorNumber - 1) * 0.25;
+    const scaledMaxHp = Math.round(def.maxHp * hpScale);
     const entity: MonsterEntity = {
       id: this.nextEntityId++,
       defId,
@@ -1354,8 +1446,8 @@ export class GameSimulation {
       vy: 0,
       radius: def.radius,
       facing: 'down',
-      hp: def.maxHp,
-      maxHp: def.maxHp,
+      hp: scaledMaxHp,
+      maxHp: scaledMaxHp,
       isBoss: Boolean(def.isBoss),
       hitFlashTimer: 0,
       animTimer: this.rng.range(0, 4),

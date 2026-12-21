@@ -225,7 +225,10 @@ export interface ItemDef {
     maxHpBonus?: number;
     maxManaBonus?: number;
     elementalOverride?: ElementType;
+    /** Optional hybrid 50/50 elemental bonus split (never deals 0 to immune mobs!) */
+    hybridElement?: ElementType;
     fireResist?: number;
+    earthResist?: number;
     physicalResist?: number;
     preventsDrunk?: boolean;
     protectsLootOnDeath?: boolean;

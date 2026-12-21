@@ -3,6 +3,7 @@ import { RetroSfxEngine } from './audio/sfx';
 import type { EquipmentSlot, VocationId } from './data/types';
 import { InputManager } from './input/inputManager';
 import { GameRenderer } from './render/gameRenderer';
+import { computePlayerStats } from './sim/combat';
 import { FIXED_DT, GameSimulation } from './sim/engine';
 import type { InventoryStack, RunPhase } from './sim/types';
 import {
@@ -43,9 +44,18 @@ export function App() {
   const logIdRef = useRef(1);
   const settingsRef = useRef<UserSettings>(depot.settings);
 
+  const levelUpUnlockAtRef = useRef<number>(0);
+  const prevPhaseRef = useRef<RunPhase | null>(null);
+
   useEffect(() => {
     pausedRef.current = paused;
-  }, [paused]);
+    const sim = simRef.current;
+    const isPlaying = !paused && sim?.phase === 'playing';
+    inputRef.current.setInputEnabled(isPlaying);
+    if (!isPlaying) {
+      sim?.clearActionBuffer();
+    }
+  }, [paused, hud?.phase]);
 
   useEffect(() => {
     settingsRef.current = depot.settings;
@@ -68,14 +78,30 @@ export function App() {
     });
   }, []);
 
-  // Keyboard shortcuts 1/2/3 inside LevelUpModal
+  // Record 550ms input grace lockout whenever LevelUpModal opens (prevents 1/2/3 combat spell spam from auto-picking!)
+  useEffect(() => {
+    const phase = hud?.phase ?? null;
+    if (phase === 'level_up' && prevPhaseRef.current !== 'level_up') {
+      levelUpUnlockAtRef.current = performance.now() + 550;
+      inputRef.current.setInputEnabled(false);
+      simRef.current?.clearActionBuffer();
+    }
+    prevPhaseRef.current = phase;
+  }, [hud?.phase]);
+
+  // Keyboard shortcuts 1/2/3 inside LevelUpModal (strictly gated by 550ms lockout!)
   useEffect(() => {
     if (!hud || hud.phase !== 'level_up') return;
     const onKey = (e: KeyboardEvent) => {
+      if (e.repeat) return;
+      if (performance.now() < levelUpUnlockAtRef.current) return;
       const idx = e.code === 'Digit1' ? 0 : e.code === 'Digit2' ? 1 : e.code === 'Digit3' ? 2 : -1;
       const choice = idx >= 0 ? hud.pendingUpgradeChoices[idx] : undefined;
       if (choice && simRef.current) {
+        e.preventDefault();
         simRef.current.applyUpgradeChoice(choice.id);
+        simRef.current.clearActionBuffer();
+        inputRef.current.clearInputs();
         setHud(buildHudSnapshot(simRef.current));
       }
     };
@@ -126,7 +152,10 @@ export function App() {
         renderer.getCanvas(),
         activeRun.vocationId,
         () => {
-          if (sim.phase === 'playing') {
+          if (sim.phase === 'shrine') {
+            sim.closeShrine();
+            setHud(buildHudSnapshot(sim));
+          } else if (sim.phase === 'playing') {
             setPaused((p) => !p);
           }
         },
@@ -200,6 +229,7 @@ export function App() {
           }
         }
 
+        renderer.setCursorScreen(inputRef.current.mouseScreenX, inputRef.current.mouseScreenY);
         renderer.render(sim, pausedRef.current ? 0 : rawDt);
 
         hudSyncAccum += rawDt;
@@ -302,6 +332,12 @@ export function App() {
       {hud && hud.phase === 'shrine' && (
         <ShrineModal
           hud={hud}
+          onClose={() => {
+            if (simRef.current) {
+              simRef.current.closeShrine();
+              setHud(buildHudSnapshot(simRef.current));
+            }
+          }}
           onBuy={(itemId) => {
             if (simRef.current?.buyShrineItem(itemId)) {
               setHud(buildHudSnapshot(simRef.current));
@@ -341,21 +377,22 @@ export function App() {
           onResume={() => setPaused(false)}
           onAbandon={() => {
             if (simRef.current && !bankedRef.current) {
-              simRef.current.handlePlayerDeath('Abandonment', false);
+              const hasAoL = computePlayerStats(simRef.current.player).protectsLootOnDeath;
+              simRef.current.handlePlayerDeath('Abandonment', hasAoL);
               bankedRef.current = true;
               setDepot((prev) =>
                 bankRunLootToDepot(
                   prev,
-                  0,
-                  {},
-                  [],
+                  hasAoL ? simRef.current!.player.gold : 0,
+                  hasAoL ? simRef.current!.player.equipment : {},
+                  hasAoL ? simRef.current!.player.backpack : [],
                   simRef.current!.getSummary(),
-                  false,
+                  hasAoL,
                 ),
               );
+              setHud(buildHudSnapshot(simRef.current));
             }
             setPaused(false);
-            setActiveRun(null);
           }}
         />
       )}
@@ -363,6 +400,15 @@ export function App() {
       {hud && (hud.phase === 'dead' || hud.phase === 'extracted') && (
         <RunEndModal
           hud={hud}
+          onQuickRedescend={() => {
+            setPaused(false);
+            setActiveRun({
+              vocationId: hud.vocationId,
+              carriedEquipment: {},
+              carriedBackpack: [],
+              runId: Date.now(),
+            });
+          }}
           onReturnToDepot={() => {
             setPaused(false);
             setScreen('depot');

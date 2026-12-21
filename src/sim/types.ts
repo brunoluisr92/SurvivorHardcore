@@ -120,6 +120,12 @@ export interface ProjectileEntity {
   kind: 'bolt' | 'weapon_throw' | 'sd' | 'fireball' | 'arrow';
   piercing?: boolean;
   hitIds?: number[];
+  /** Shared volley cast ID to attenuate 2nd/3rd arrows hitting the same target */
+  volleyCastId?: number;
+  /** Optional secondary hybrid 50/50 element for elemental weapons */
+  hybridElement?: ElementType;
+  /** Exact attacker label for clear death attribution (e.g. "Dragon's Fireball") */
+  sourceName?: string;
   appliesStatus?: { type: StatusEffectType; duration: number; magnitude: number };
 }
 
@@ -241,4 +247,11 @@ export type SimEvent =
   | { type: 'level_up'; level: number; choices: UpgradeDef[] }
   | { type: 'boss_spawned'; monsterId: string; name: string; announcement: string }
   | { type: 'floor_cleared'; floorNumber: number }
+  | {
+      type: 'cast_failed';
+      reason: 'no_mana' | 'exhausted' | 'no_rune' | 'guarded';
+      x: number;
+      y: number;
+      label: string;
+    }
   | { type: 'player_died'; killerName: string; protectedByAoL: boolean };
