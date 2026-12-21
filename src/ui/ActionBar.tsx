@@ -181,7 +181,7 @@ export function ActionBar({ hud, onTriggerAction }: ActionBarProps) {
             onTrigger={() => onTriggerAction('lantern_light')}
             onHover={setTooltip}
           />
-          {hud.vocationId === 'sorcerer' && (
+          {(hud.vocationId === 'sorcerer' || hud.vocationId === 'druid') && (
             <SpellIconSlot
               hotkey="SHF"
               spellId="haste"

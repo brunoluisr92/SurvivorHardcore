@@ -71,7 +71,12 @@ export function loadDepot(): DepotState {
       bestiaryKills: parsed.bestiaryKills ?? {},
       runHistory: Array.isArray(parsed.runHistory) ? parsed.runHistory.slice(0, 20) : [],
       settings: { ...base.settings, ...(parsed.settings ?? {}) },
-      lastVocation: parsed.lastVocation === 'sorcerer' ? 'sorcerer' : 'knight',
+      lastVocation:
+        parsed.lastVocation === 'sorcerer' ||
+        parsed.lastVocation === 'paladin' ||
+        parsed.lastVocation === 'druid'
+          ? parsed.lastVocation
+          : 'knight',
     };
   } catch {
     return createDefaultDepot();
@@ -133,7 +138,11 @@ export function bankRunLootToDepot(
         itemId !== 'plate_armor' &&
         itemId !== 'wand_of_vortex' &&
         itemId !== 'spellbook_enlightenment' &&
-        itemId !== 'spirit_cloak'
+        itemId !== 'spirit_cloak' &&
+        itemId !== 'hunting_bow' &&
+        itemId !== 'ranger_jerkin' &&
+        itemId !== 'hailstorm_rod' &&
+        itemId !== 'mossbound_robe'
       ) {
         stash = addItemToStash(stash, itemId, 1);
       }

@@ -13,6 +13,10 @@ const ITEM_ICON_MAP: Record<string, string> = {
   fire_sword: '/assets/icons/sword_fire.png',
   wand_of_vortex: '/assets/icons/wand_arcane.png',
   wand_of_inferno: '/assets/icons/wand_arcane.png',
+  hunting_bow: '/assets/icons/hunting_bow.png',
+  elven_crossbow: '/assets/icons/hunting_bow.png',
+  hailstorm_rod: '/assets/icons/hailstorm_rod.png',
+  glacial_rod: '/assets/icons/hailstorm_rod.png',
 
   // Shields / Offhands
   dwarven_shield: '/assets/icons/iron_guard.png',
@@ -24,6 +28,8 @@ const ITEM_ICON_MAP: Record<string, string> = {
   knight_armor: '/assets/icons/armor_plate.png',
   dragon_scale_mail: '/assets/icons/armor_plate.png',
   spirit_cloak: '/assets/icons/cloak_mage.png',
+  ranger_jerkin: '/assets/icons/ranger_jerkin.png',
+  mossbound_robe: '/assets/icons/mossbound_robe.png',
   boots_of_haste: '/assets/icons/boots_haste.png',
 
   // Rings & Amulets

@@ -25,6 +25,10 @@ export type StatusEffectType =
   | 'magic_shield'
   | 'blood_rage'
   | 'iron_guard'
+  | 'eagle_eye'
+  | 'radiant_ward'
+  | 'regen'
+  | 'chill'
   | 'light'
   | 'paralyze'
   | 'poison'
@@ -58,7 +62,7 @@ export interface SpellDef {
   /** Short crisp overhead combat shout (English, 100% original IP) */
   shout: string;
   shortLabel: string;
-  vocation: VocationId | 'shared';
+  vocation: VocationId | 'shared' | VocationId[];
   unlockLevel: number;
   manaCost: number;
   group: CooldownGroup;
@@ -76,8 +80,22 @@ export interface SpellDef {
   range: number;
   /** Half-angle in radians (cone) or half-width in px (beam) */
   spread: number;
-  /** Optional status buff/debuff applied on cast */
+  /** Optional multi-projectile fan count (e.g. Paladin Volley) */
+  projectileCount?: number;
+  /** Optional piercing projectile (passes through monsters) */
+  piercing?: boolean;
+  /** Optional custom knockback override */
+  knockback?: number;
+  /** Optional wall kind for tile_wall spells */
+  wallKind?: 'magic_wall' | 'wild_growth';
+  /** Optional status buff/debuff applied on target (or self if shape === 'self') */
   appliesStatus?: {
+    type: StatusEffectType;
+    duration: number;
+    magnitude: number;
+  };
+  /** Optional self-buff applied even on offensive radial/cone spells */
+  selfStatus?: {
     type: StatusEffectType;
     duration: number;
     magnitude: number;
@@ -225,7 +243,7 @@ export interface UpgradeDef {
   id: string;
   name: string;
   description: string;
-  vocation: VocationId | 'shared';
+  vocation: VocationId | 'shared' | VocationId[];
   maxStacks: number;
   tag: 'offense' | 'defense' | 'utility' | 'mastery';
 }

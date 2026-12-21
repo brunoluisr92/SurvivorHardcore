@@ -47,6 +47,7 @@ export interface HudSnapshot {
   /** Fractional skill progress [0, 1) for live RPG skill bars */
   skillProgress: {
     melee: number;
+    distance: number;
     shielding: number;
     magicLevel: number;
   };
@@ -95,6 +96,7 @@ export function buildHudSnapshot(sim: GameSimulation): HudSnapshot {
     stats: computePlayerStats(p),
     skillProgress: {
       melee: p.meleeSkill - Math.floor(p.meleeSkill),
+      distance: p.distanceSkill - Math.floor(p.distanceSkill),
       shielding: p.shieldingSkill - Math.floor(p.shieldingSkill),
       magicLevel: p.magicLevel - Math.floor(p.magicLevel),
     },

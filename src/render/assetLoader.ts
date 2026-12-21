@@ -10,6 +10,8 @@ export interface AssetManifest {
 export interface SpriteBundle {
   knight: Texture;
   sorcerer: Texture;
+  paladin: Texture;
+  druid: Texture;
   rat: Texture;
   carrion_wyrm: Texture;
   skeleton: Texture;
@@ -475,6 +477,8 @@ export async function loadSpriteBundle(): Promise<SpriteBundle> {
   return {
     knight: (await tryLoadManifestTexture(manifest.sprites['knight'])) ?? createKnightSprite(),
     sorcerer: (await tryLoadManifestTexture(manifest.sprites['sorcerer'])) ?? createSorcererSprite(),
+    paladin: (await tryLoadManifestTexture(manifest.sprites['paladin'])) ?? createKnightSprite(),
+    druid: (await tryLoadManifestTexture(manifest.sprites['druid'])) ?? createSorcererSprite(),
     rat: (await tryLoadManifestTexture(manifest.sprites['rat'])) ?? createRatSprite(),
     carrion_wyrm:
       (await tryLoadManifestTexture(manifest.sprites['carrion_wyrm'])) ?? createRotwormSprite(),

@@ -13,6 +13,7 @@ export interface DerivedPlayerStats {
   attackBonus: number;
   magicLevel: number;
   meleeSkill: number;
+  distanceSkill: number;
   shieldingSkill: number;
   speed: number;
   fireResist: number;
@@ -73,10 +74,12 @@ export function computePlayerStats(player: PlayerState): DerivedPlayerStats {
   // Upgrade stacks
   const u = player.upgradeStacks;
   const meleeUp = u['skill_melee'] ?? 0;
+  const distUp = u['skill_distance'] ?? 0;
   const shieldUp = u['skill_shielding'] ?? 0;
-  const mlUp = u['magic_level_up'] ?? 0;
+  const mlUp = (u['magic_level_up'] ?? 0) + (u['druid_ml'] ?? 0);
   const vitUp = u['vitality_boost'] ?? 0;
   const strideUp = u['swift_stride'] ?? 0;
+  const volleyUp = u['volley_mastery'] ?? 0;
   const discUp = u['exhaust_discipline'] ?? 0;
   const manaConsUp = u['mana_conservation'] ?? 0;
   const fireWardUp = u['fire_ward'] ?? 0;
@@ -84,15 +87,16 @@ export function computePlayerStats(player: PlayerState): DerivedPlayerStats {
   armor += shieldUp * 3;
   maxHpBonus += vitUp * 35;
   maxManaBonus += mlUp * 25;
-  speedBonus += strideUp * 14;
+  speedBonus += strideUp * 14 + volleyUp * 12;
   fireResist += fireWardUp * 0.15;
-  earthResist += fireWardUp * 0.1;
+  earthResist += fireWardUp * 0.1 + (player.equipment.armor === 'mossbound_robe' ? 0.15 : 0);
 
   // Status speed modifiers
   let speedMult = 1;
   for (const st of player.statuses) {
     if (st.type === 'haste') speedMult += st.magnitude;
     if (st.type === 'paralyze') speedMult -= st.magnitude;
+    if (st.type === 'eagle_eye') speedMult -= 0.4;
   }
   speedMult = Math.max(0.32, speedMult);
 
@@ -104,12 +108,13 @@ export function computePlayerStats(player: PlayerState): DerivedPlayerStats {
     attackBonus,
     magicLevel: Math.floor(player.magicLevel) + magicLevelBonus + mlUp * 3,
     meleeSkill: Math.floor(player.meleeSkill) + meleeUp * 3,
+    distanceSkill: Math.floor(player.distanceSkill) + distUp * 4,
     shieldingSkill: Math.floor(player.shieldingSkill) + shieldUp * 4,
     speed: (voc.baseSpeed + speedBonus) * speedMult,
     fireResist: Math.min(0.85, fireResist),
     earthResist: Math.min(0.85, earthResist),
     physicalResist: Math.min(0.75, physicalResist),
-    attackSpeedMult: 1 + meleeUp * 0.08,
+    attackSpeedMult: 1 + meleeUp * 0.08 + distUp * 0.09,
     cooldownMult: Math.max(0.65, 1 - discUp * 0.1),
     manaCostMult: Math.max(0.6, 1 - manaConsUp * 0.12),
     potionMult: 1 + discUp * 0.15,
@@ -174,7 +179,8 @@ export function applyDamageToPlayer(
 
   // 1. Shielding check (melee/physical attacks only)
   if (isMelee && element === 'physical') {
-    const shieldDisabled = hasStatus(player.statuses, 'blood_rage');
+    const shieldDisabled =
+      hasStatus(player.statuses, 'blood_rage') || hasStatus(player.statuses, 'eagle_eye');
     player.shieldedHitsThisCycle += 1;
 
     if (!shieldDisabled && player.shieldedHitsThisCycle <= 2) {
@@ -217,6 +223,8 @@ export function applyDamageToPlayer(
   let reduced = remaining * (1 - resist);
   if (hasStatus(player.statuses, 'iron_guard')) {
     reduced *= 0.4;
+  } else if (hasStatus(player.statuses, 'radiant_ward')) {
+    reduced *= 0.65;
   }
 
   const finalDamage = Math.max(1, Math.round(reduced));

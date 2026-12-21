@@ -118,6 +118,8 @@ export interface ProjectileEntity {
   colorHex: string;
   glowHex: string;
   kind: 'bolt' | 'weapon_throw' | 'sd' | 'fireball' | 'arrow';
+  piercing?: boolean;
+  hitIds?: number[];
   appliesStatus?: { type: StatusEffectType; duration: number; magnitude: number };
 }
 

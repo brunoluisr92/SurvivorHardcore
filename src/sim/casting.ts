@@ -184,7 +184,10 @@ export function tryCastSpell(
       targetX = player.x + (dx / dist) * spell.range;
       targetY = player.y + (dy / dist) * spell.range;
     }
-    const wall = sim.map.placeTempWall(targetX, targetY, 8.0, 'magic_wall');
+    const wallKind = spell.wallKind ?? 'magic_wall';
+    const wildUp = player.upgradeStacks['wild_sustain'] ?? 0;
+    const duration = wallKind === 'wild_growth' ? 9.0 * (1 + wildUp * 0.25) : 8.0;
+    const wall = sim.map.placeTempWall(targetX, targetY, duration, wallKind);
     if (!wall) return 'unavailable';
     targetX = wall.x;
     targetY = wall.y;
@@ -211,11 +214,22 @@ function rollSpellPower(sim: GameSimulation, spell: SpellDef): number {
   const player = sim.player;
   const stats = computePlayerStats(player);
   const base = sim.rng.range(spell.minPower, spell.maxPower);
-  let scaled = base + stats.magicLevel * spell.mlScaling + stats.meleeSkill * spell.skillScaling;
+  const weaponSkill = player.vocationId === 'paladin' ? stats.distanceSkill : stats.meleeSkill;
+  let scaled = base + stats.magicLevel * spell.mlScaling + weaponSkill * spell.skillScaling;
 
   // Blood Rage bonus for physical melee spells
   if (spell.element === 'physical' && hasStatus(player.statuses, 'blood_rage')) {
     scaled *= 1.38;
+  }
+
+  // Paladin Eagle Eye stance bonus (+42% Distance & Holy spell damage, minus heals)
+  if (
+    spell.group === 'attack' &&
+    player.vocationId === 'paladin' &&
+    (spell.element === 'physical' || spell.element === 'holy') &&
+    hasStatus(player.statuses, 'eagle_eye')
+  ) {
+    scaled *= 1.42;
   }
 
   // Upgrade bonuses
@@ -237,6 +251,39 @@ function rollSpellPower(sim: GameSimulation, spell: SpellDef): number {
     waveUp > 0
   ) {
     scaled *= 1 + waveUp * 0.18;
+  }
+
+  const holyUp = player.upgradeStacks['holy_fervor'] ?? 0;
+  if (
+    (spell.id === 'holy_bolt' ||
+      spell.id === 'sanctuary_nova' ||
+      spell.id === 'judgment_rain') &&
+    holyUp > 0
+  ) {
+    scaled *= 1 + holyUp * 0.18;
+  }
+
+  const volleyUp = player.upgradeStacks['volley_mastery'] ?? 0;
+  if (
+    (spell.id === 'spirit_lance' || spell.id === 'piercing_volley') &&
+    volleyUp > 0
+  ) {
+    scaled *= 1 + volleyUp * 0.18;
+  }
+
+  const frostUp = player.upgradeStacks['frost_mastery'] ?? 0;
+  if (
+    (spell.id === 'frost_shard' ||
+      spell.id === 'frost_wave' ||
+      spell.id === 'eternal_winter') &&
+    frostUp > 0
+  ) {
+    scaled *= 1 + frostUp * 0.2;
+  }
+
+  const wildUp = player.upgradeStacks['wild_sustain'] ?? 0;
+  if (spell.id === 'natures_mend' && wildUp > 0) {
+    scaled *= 1 + wildUp * 0.25;
   }
 
   return Math.round(scaled);
@@ -269,6 +316,9 @@ function executeSpellEffect(
     spell.id === 'execution_strike' ||
     spell.id === 'inferno_nova' ||
     spell.id === 'sky_tempest' ||
+    spell.id === 'judgment_rain' ||
+    spell.id === 'eternal_winter' ||
+    spell.id === 'wrath_of_roots' ||
     spell.id === 'rune_death';
 
   sim.emit({
@@ -303,17 +353,27 @@ function executeSpellEffect(
       sim.emit({ type: 'heal', target: 'player', x: player.x, y: player.y, amount: healAmount });
     }
     if (spell.appliesStatus) {
-      applyStatus(
-        player.statuses,
-        spell.appliesStatus.type,
-        spell.appliesStatus.duration,
-        spell.appliesStatus.magnitude,
-      );
+      const wildUp = player.upgradeStacks['wild_sustain'] ?? 0;
+      const mag =
+        spell.appliesStatus.type === 'regen' && wildUp > 0
+          ? Math.round(spell.appliesStatus.magnitude * (1 + wildUp * 0.25))
+          : spell.appliesStatus.magnitude;
+      applyStatus(player.statuses, spell.appliesStatus.type, spell.appliesStatus.duration, mag);
     }
     return;
   }
 
+  if (spell.selfStatus) {
+    applyStatus(
+      player.statuses,
+      spell.selfStatus.type,
+      spell.selfStatus.duration,
+      spell.selfStatus.magnitude,
+    );
+  }
+
   const nearby: MonsterEntity[] = [];
+  const frostUp = player.upgradeStacks['frost_mastery'] ?? 0;
 
   if (spell.shape === 'radial') {
     sim.spatialHash.queryRadius(player.x, player.y, effRange, nearby);
@@ -321,19 +381,22 @@ function executeSpellEffect(
       const angle = Math.atan2(m.y - player.y, m.x - player.x);
       const dmg = rollSpellPower(sim, spell);
       const kb =
-        spell.id === 'fierce_cleave'
+        spell.knockback ??
+        (spell.id === 'fierce_cleave'
           ? 210
-          : spell.id === 'sky_tempest' || spell.id === 'inferno_nova'
+          : spell.id === 'sky_tempest' ||
+              spell.id === 'inferno_nova' ||
+              spell.id === 'eternal_winter' ||
+              spell.id === 'wrath_of_roots'
             ? 150
-            : 120;
+            : 120);
       const dealt = applyDamageToMonster(sim, m, dmg, spell.element, angle, kb, heavy);
       if (dealt > 0 && spell.appliesStatus) {
-        applyStatus(
-          m.statuses,
-          spell.appliesStatus.type,
-          spell.appliesStatus.duration,
-          spell.appliesStatus.magnitude,
-        );
+        const mag =
+          spell.appliesStatus.type === 'chill'
+            ? Math.min(0.65, spell.appliesStatus.magnitude + frostUp * 0.06)
+            : spell.appliesStatus.magnitude;
+        applyStatus(m.statuses, spell.appliesStatus.type, spell.appliesStatus.duration, mag);
       }
     }
     return;
@@ -351,12 +414,11 @@ function executeSpellEffect(
         const dmg = rollSpellPower(sim, spell);
         const dealt = applyDamageToMonster(sim, m, dmg, spell.element, angleToM, 90, false);
         if (dealt > 0 && spell.appliesStatus) {
-          applyStatus(
-            m.statuses,
-            spell.appliesStatus.type,
-            spell.appliesStatus.duration,
-            spell.appliesStatus.magnitude,
-          );
+          const mag =
+            spell.appliesStatus.type === 'chill'
+              ? Math.min(0.65, spell.appliesStatus.magnitude + frostUp * 0.06)
+              : spell.appliesStatus.magnitude;
+          applyStatus(m.statuses, spell.appliesStatus.type, spell.appliesStatus.duration, mag);
         }
       }
     }
@@ -395,27 +457,61 @@ function executeSpellEffect(
     for (const m of nearby) {
       const angle = Math.atan2(m.y - cy, m.x - cx);
       const dmg = rollSpellPower(sim, spell);
-      applyDamageToMonster(sim, m, dmg, spell.element, angle, 110, false);
+      applyDamageToMonster(sim, m, dmg, spell.element, angle, spell.knockback ?? 110, heavy);
     }
     return;
   }
 
   if (spell.shape === 'projectile') {
-    const dmg = rollSpellPower(sim, spell);
-    const speed = spell.id === 'rune_death' ? 540 : spell.id === 'axe_throw' ? 460 : 490;
-    sim.spawnProjectile({
-      owner: 'player',
-      x: player.x,
-      y: player.y,
-      vx: Math.cos(aimAngle) * speed,
-      vy: Math.sin(aimAngle) * speed,
-      radius: spell.spread,
-      damage: dmg,
-      element: spell.element,
-      remainingDist: effRange,
-      colorHex: spell.colorHex,
-      glowHex: spell.glowHex,
-      kind: spell.id === 'rune_death' ? 'sd' : spell.id === 'axe_throw' ? 'weapon_throw' : 'bolt',
-    });
+    const count = spell.projectileCount ?? 1;
+    const fanHalf = count > 1 ? 0.24 : 0;
+    const speed =
+      spell.id === 'rune_death'
+        ? 540
+        : spell.id === 'spirit_lance' || spell.id === 'piercing_volley'
+          ? 530
+          : spell.id === 'axe_throw'
+            ? 460
+            : 490;
+    const kind =
+      spell.id === 'rune_death'
+        ? 'sd'
+        : spell.id === 'axe_throw'
+          ? 'weapon_throw'
+          : spell.id === 'spirit_lance' || spell.id === 'piercing_volley'
+            ? 'arrow'
+            : 'bolt';
+    const projStatus = spell.appliesStatus
+      ? {
+          ...spell.appliesStatus,
+          magnitude:
+            spell.appliesStatus.type === 'chill'
+              ? Math.min(0.65, spell.appliesStatus.magnitude + frostUp * 0.06)
+              : spell.appliesStatus.magnitude,
+        }
+      : undefined;
+
+    for (let i = 0; i < count; i++) {
+      const frac = count > 1 ? i / (count - 1) - 0.5 : 0;
+      const shotAngle = aimAngle + frac * fanHalf * 2;
+      const dmg = rollSpellPower(sim, spell);
+      sim.spawnProjectile({
+        owner: 'player',
+        x: player.x,
+        y: player.y,
+        vx: Math.cos(shotAngle) * speed,
+        vy: Math.sin(shotAngle) * speed,
+        radius: spell.spread,
+        damage: dmg,
+        element: spell.element,
+        remainingDist: effRange,
+        colorHex: spell.colorHex,
+        glowHex: spell.glowHex,
+        kind,
+        piercing: spell.piercing,
+        hitIds: spell.piercing ? [] : undefined,
+        appliesStatus: projStatus,
+      });
+    }
   }
 }

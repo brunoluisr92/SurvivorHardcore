@@ -29,6 +29,11 @@ const SHEET_MAP = {
   'sheet_g.jpg': ['rune_barrier', 'lantern_light', 'quick_swap_ring', 'heal_greater'],
   'sheet_equip_a.jpg': ['sword_steel', 'sword_fire', 'wand_arcane', 'shield_iron'],
   'sheet_equip_b.jpg': ['armor_plate', 'cloak_mage', 'boots_haste', 'amulet_loss'],
+  'sheet_paladin_1.jpg': ['spirit_lance', 'holy_bolt', 'sanctuary_nova', 'piercing_volley'],
+  'sheet_paladin_2.jpg': ['eagle_eye', 'radiant_ward', 'judgment_rain', 'divine_mend'],
+  'sheet_druid_1.jpg': ['frost_shard', 'briar_spike', 'frost_wave', 'briar_wall'],
+  'sheet_druid_2.jpg': ['terra_wave', 'eternal_winter', 'wrath_of_roots', 'natures_mend'],
+  'sheet_pd_equip.jpg': ['hunting_bow', 'hailstorm_rod', 'ranger_jerkin', 'mossbound_robe'],
 };
 
 const LOOT_SHEET_MAP = {

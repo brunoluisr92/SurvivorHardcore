@@ -229,7 +229,14 @@ export class GameRenderer {
       this.ySortedLayer.removeChild(this.playerAuraGraphics);
       this.playerSprite.destroy();
     }
-    const vocTex = sim.player.vocationId === 'sorcerer' ? this.sprites.sorcerer : this.sprites.knight;
+    const vocTex =
+      sim.player.vocationId === 'sorcerer'
+        ? this.sprites.sorcerer
+        : sim.player.vocationId === 'paladin'
+          ? this.sprites.paladin
+          : sim.player.vocationId === 'druid'
+            ? this.sprites.druid
+            : this.sprites.knight;
     this.playerSprite = new Sprite(vocTex);
     this.playerSprite.anchor.set(0.5, 0.72);
     this.ySortedLayer.addChild(this.playerAuraGraphics);
@@ -405,8 +412,9 @@ export class GameRenderer {
           }
 
           // Spawn lush AI pixel-art spell VFX sprites per spell shape & element!
-          if (ev.shape === 'cone' && ev.element === 'fire' && this.sprites.vfxFirePlume) {
+          if (ev.shape === 'cone' && (ev.element === 'fire' || ev.element === 'ice' || ev.element === 'earth') && this.sprites.vfxFirePlume) {
             const sc = 56 / Math.max(1, this.sprites.vfxFirePlume.width);
+            const tint = ev.element === 'ice' ? 0x7dd3fc : ev.element === 'earth' ? 0x4ade80 : undefined;
             for (let i = 0; i < 6; i++) {
               const frac = (i + 0.5) / 6;
               const a = ev.aimAngle + (frac - 0.5) * ev.spread * 1.65;
@@ -417,6 +425,7 @@ export class GameRenderer {
                 vx: Math.cos(a) * (dist * 2.1),
                 vy: Math.sin(a) * (dist * 2.1) - 18,
                 rotation: a + Math.PI / 2,
+                tint,
                 startScaleX: sc * 0.55,
                 endScaleX: sc * 1.15,
                 maxAge: 0.36 + (i % 2) * 0.08,
@@ -484,8 +493,19 @@ export class GameRenderer {
                   additive: true,
                 });
               }
-            } else if (ev.element === 'fire' && this.sprites.vfxFirePlume) {
+            } else if (
+              (ev.element === 'fire' || ev.element === 'ice' || ev.element === 'earth' || ev.element === 'holy') &&
+              this.sprites.vfxFirePlume
+            ) {
               const sc = 76 / Math.max(1, this.sprites.vfxFirePlume.width);
+              const tint =
+                ev.element === 'ice'
+                  ? 0x7dd3fc
+                  : ev.element === 'earth'
+                    ? 0x4ade80
+                    : ev.element === 'holy'
+                      ? 0xfef08a
+                      : undefined;
               for (let k = 0; k < 8; k++) {
                 const a = (k * Math.PI * 2) / 8;
                 this.spawnSpriteVfx(this.sprites.vfxFirePlume, {
@@ -494,6 +514,7 @@ export class GameRenderer {
                   vx: Math.cos(a) * 240,
                   vy: Math.sin(a) * 240 - 20,
                   rotation: a + Math.PI / 2,
+                  tint,
                   startScaleX: sc * 0.6,
                   endScaleX: sc * 1.25,
                   maxAge: 0.44,
@@ -521,6 +542,7 @@ export class GameRenderer {
             }
           } else if (ev.shape === 'aoe_cursor' && this.sprites.vfxFirePlume) {
             const sc = 72 / Math.max(1, this.sprites.vfxFirePlume.width);
+            const tint = ev.element === 'holy' ? 0xfef08a : ev.element === 'ice' ? 0x7dd3fc : undefined;
             for (let k = 0; k < 5; k++) {
               const a = (k * Math.PI * 2) / 5;
               this.spawnSpriteVfx(this.sprites.vfxFirePlume, {
@@ -528,6 +550,7 @@ export class GameRenderer {
                 y: ev.targetY + Math.sin(a) * 14,
                 vx: Math.cos(a) * 85,
                 vy: Math.sin(a) * 85 - 22,
+                tint,
                 startScaleX: sc * 0.55,
                 endScaleX: sc * 1.15,
                 maxAge: 0.38,
@@ -1064,6 +1087,21 @@ export class GameRenderer {
       aura.ellipse(p.x, p.y + 8, 16, 7);
       aura.stroke({ color: 0x38bdf8, width: 1.5, alpha: 0.7 });
     }
+    if (hasStatus(p.statuses, 'eagle_eye')) {
+      // Paladin Eagle Eye golden crosshair stance ring
+      aura.circle(p.x, p.y + 2, 22);
+      aura.stroke({ color: 0xf59e0b, width: 2, alpha: 0.92 });
+    }
+    if (hasStatus(p.statuses, 'radiant_ward')) {
+      aura.circle(p.x, p.y - 6, 22);
+      aura.fill({ color: 0xfde047, alpha: 0.14 });
+      aura.stroke({ color: 0xfef08a, width: 2, alpha: 0.9 });
+    }
+    if (hasStatus(p.statuses, 'regen')) {
+      const rPulse = 15 + Math.sin(sim.elapsedTime * 6) * 2;
+      aura.ellipse(p.x, p.y + 6, rPulse, 6);
+      aura.stroke({ color: 0x34d399, width: 1.5, alpha: 0.75 });
+    }
 
     // Subtle directional aim chevron around player
     const ax = p.x + Math.cos(p.aimAngle) * 24;
@@ -1099,7 +1137,16 @@ export class GameRenderer {
       entry.sprite.y = -mbob;
       entry.sprite.scale.set(m.facing === 'left' ? -mScale : mScale, mScale);
       entry.sprite.rotation = mtilt;
-      entry.sprite.tint = m.hitFlashTimer > 0 ? 0xffcccc : hasStatus(m.statuses, 'burn') ? 0xffaa77 : 0xffffff;
+      entry.sprite.tint =
+        m.hitFlashTimer > 0
+          ? 0xffcccc
+          : hasStatus(m.statuses, 'chill')
+            ? 0x93e6ff
+            : hasStatus(m.statuses, 'burn')
+              ? 0xffaa77
+              : hasStatus(m.statuses, 'poison')
+                ? 0x86efac
+                : 0xffffff;
 
       // Classic Tibia overhead HP bar + red target-lock square!
       const bar = entry.hpBar;
@@ -1153,12 +1200,15 @@ export class GameRenderer {
         s.x = w.x;
         s.y = w.y + 8;
         s.zIndex = w.y + 10;
+        s.tint = w.kind === 'wild_growth' ? 0x4ade80 : 0xffffff;
         s.alpha = w.remaining < 1.5 ? 0.55 + Math.sin(sim.elapsedTime * 18) * 0.3 : 0.96;
       } else {
         const pulse = 0.72 + Math.sin(sim.elapsedTime * 9 + w.id) * 0.2;
+        const fillCol = w.kind === 'wild_growth' ? 0x15803d : 0x0284c7;
+        const strokeCol = w.kind === 'wild_growth' ? 0x86efac : 0x7dd3fc;
         g.rect(w.tx * ts + 2, w.ty * ts - 10, ts - 4, ts + 8);
-        g.fill({ color: 0x0284c7, alpha: 0.55 * pulse });
-        g.stroke({ color: 0x7dd3fc, width: 2, alpha: 0.9 });
+        g.fill({ color: fillCol, alpha: 0.55 * pulse });
+        g.stroke({ color: strokeCol, width: 2, alpha: 0.9 });
       }
     }
 

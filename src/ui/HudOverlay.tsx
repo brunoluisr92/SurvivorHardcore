@@ -31,6 +31,9 @@ const STATUS_LABELS: Record<string, { label: string; color: string }> = {
   haste: { label: 'HASTE', color: '#38bdf8' },
   blood_rage: { label: 'RAGE', color: '#ef4444' },
   iron_guard: { label: 'GUARD', color: '#cbd5e1' },
+  eagle_eye: { label: 'EAGLE EYE', color: '#f59e0b' },
+  radiant_ward: { label: 'WARD', color: '#fde047' },
+  regen: { label: 'REGEN', color: '#34d399' },
   light: { label: 'LIGHT', color: '#facc15' },
   paralyze: { label: 'PARALYZED', color: '#a855f7' },
   poison: { label: 'POISONED', color: '#4ade80' },
@@ -590,12 +593,21 @@ export function HudOverlay({
                 <div style={{ display: 'flex', flexDirection: 'column', gap: '7px' }}>
                   <div className="rpg-well" style={{ padding: '7px', display: 'flex', flexDirection: 'column', gap: '6px' }}>
                     <div style={{ fontSize: '8px', color: 'var(--ui-gold-bright)' }}>COMBAT SKILLS (LIVE)</div>
-                    <SkillBarRow
-                      label="Melee Fighting"
-                      value={hud.stats.meleeSkill}
-                      progress={hud.skillProgress.melee}
-                      color="#ef4444"
-                    />
+                    {hud.vocationId === 'paladin' ? (
+                      <SkillBarRow
+                        label="Distance Fighting"
+                        value={hud.stats.distanceSkill}
+                        progress={hud.skillProgress.distance}
+                        color="#facc15"
+                      />
+                    ) : (
+                      <SkillBarRow
+                        label="Melee Fighting"
+                        value={hud.stats.meleeSkill}
+                        progress={hud.skillProgress.melee}
+                        color="#ef4444"
+                      />
+                    )}
                     <SkillBarRow
                       label="Shielding"
                       value={hud.stats.shieldingSkill}
@@ -606,7 +618,7 @@ export function HudOverlay({
                       label="Magic Level"
                       value={hud.stats.magicLevel}
                       progress={hud.skillProgress.magicLevel}
-                      color="#a855f7"
+                      color={hud.vocationId === 'druid' ? '#38bdf8' : '#a855f7'}
                     />
                   </div>
 

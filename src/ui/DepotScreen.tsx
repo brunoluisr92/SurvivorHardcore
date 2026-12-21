@@ -579,7 +579,7 @@ export function DepotScreen({ depot, onBackToTitle, onUpdateDepot, onStartRun }:
                   })}
                 </div>
                 <div style={{ fontFamily: 'var(--font-log)', fontSize: '14px', color: '#9c92aa' }}>
-                  + Free starter kit: 4 HP pots, {vocationId === 'sorcerer' ? '5' : '3'} MP pots, 2 Fireball Runes, 2 Arcane Walls.
+                  + Free starter kit: 4 HP pots, {vocationId === 'sorcerer' || vocationId === 'druid' ? '5' : vocationId === 'paladin' ? '4' : '3'} MP pots, 2 Fireball Runes, 2 Arcane Walls.
                 </div>
               </section>
 

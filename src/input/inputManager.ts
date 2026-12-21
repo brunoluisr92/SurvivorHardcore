@@ -42,6 +42,30 @@ export function getVocationActionSlots(vocationId: VocationId): string[] {
       'execution_strike',
     ];
   }
+  if (vocationId === 'paladin') {
+    return [
+      'spirit_lance',
+      'holy_bolt',
+      'sanctuary_nova',
+      'piercing_volley',
+      'eagle_eye',
+      'radiant_ward',
+      'haste',
+      'judgment_rain',
+    ];
+  }
+  if (vocationId === 'druid') {
+    return [
+      'frost_shard',
+      'briar_spike',
+      'frost_wave',
+      'briar_wall',
+      'terra_wave',
+      'arcane_shield',
+      'eternal_winter',
+      'wrath_of_roots',
+    ];
+  }
   return [
     'flame_strike',
     'shock_strike',
@@ -56,6 +80,8 @@ export function getVocationActionSlots(vocationId: VocationId): string[] {
 
 export function getVocationHealSpell(vocationId: VocationId, unlockedSpells: string[]): string {
   if (vocationId === 'knight') return 'wound_mend';
+  if (vocationId === 'paladin') return 'divine_mend';
+  if (vocationId === 'druid') return 'natures_mend';
   if (unlockedSpells.includes('heal_full')) return 'heal_full';
   if (unlockedSpells.includes('heal_greater')) return 'heal_greater';
   return 'heal_light';

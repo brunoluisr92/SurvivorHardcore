@@ -1,4 +1,6 @@
 import { describe, expect, it } from 'vitest';
+import { tryCastSpell } from '../src/sim/casting';
+import { computePlayerStats, hasStatus } from '../src/sim/combat';
 import { FIXED_DT, GameSimulation } from '../src/sim/engine';
 
 describe('GameSimulation Hardcore Loop', () => {
@@ -91,5 +93,48 @@ describe('GameSimulation Hardcore Loop', () => {
     const goldDrops = sim.lootDrops.filter((d) => d.isGold);
     expect(goldDrops).toHaveLength(1);
     expect(goldDrops[0]!.count).toBeGreaterThanOrEqual(4);
+  });
+
+  it('supports Paladin Eagle Eye stance slowdown and Spirit Lance piercing projectiles', () => {
+    const sim = new GameSimulation({ vocationId: 'paladin', seed: 301 });
+    sim.player.unlockedSpells.push('eagle_eye', 'piercing_volley');
+
+    const baseSpeed = computePlayerStats(sim.player).speed;
+    expect(tryCastSpell(sim, 'eagle_eye', sim.player.x + 100, sim.player.y)).toBe('executed');
+    expect(hasStatus(sim.player.statuses, 'eagle_eye')).toBe(true);
+    expect(computePlayerStats(sim.player).speed).toBeLessThan(baseSpeed * 0.7);
+
+    // Clear cooldowns and fire piercing Spirit Lance through two lined-up Cyclopes
+    sim.player.groupCooldowns.attack = 0;
+    const c1 = sim.spawnMonster('cyclops', sim.player.x + 70, sim.player.y);
+    const c2 = sim.spawnMonster('cyclops', sim.player.x + 125, sim.player.y);
+    const hp1Before = c1.hp;
+    const hp2Before = c2.hp;
+
+    expect(tryCastSpell(sim, 'spirit_lance', sim.player.x + 200, sim.player.y)).toBe('executed');
+    for (let i = 0; i < 30; i++) {
+      sim.step({ moveX: 0, moveY: 0, aimWorldX: sim.player.x + 200, aimWorldY: sim.player.y, actions: [] }, FIXED_DT);
+    }
+    expect(c1.hp).toBeLessThan(hp1Before);
+    expect(c2.hp).toBeLessThan(hp2Before);
+  });
+
+  it('supports Druid Briar Wall with Mana (no rune) and Frost Wave chilling Fire-immune Dragons', () => {
+    const sim = new GameSimulation({ vocationId: 'druid', seed: 302 });
+    sim.player.unlockedSpells.push('briar_wall', 'frost_wave');
+    sim.player.backpack = []; // Zero runes!
+
+    // Briar Wall places an impassable wild_growth wall using Mana alone
+    expect(tryCastSpell(sim, 'briar_wall', sim.player.x + 96, sim.player.y)).toBe('executed');
+    expect(sim.map.tempWalls.some((w) => w.kind === 'wild_growth')).toBe(true);
+
+    // Frost Wave damages & chills Fire-immune Dragon
+    sim.player.groupCooldowns.attack = 0;
+    const dragon = sim.spawnMonster('dragon', sim.player.x + 90, sim.player.y);
+    const hpBefore = dragon.hp;
+    sim.step({ moveX: 0, moveY: 0, aimWorldX: dragon.x, aimWorldY: dragon.y, actions: [] }, FIXED_DT);
+    expect(tryCastSpell(sim, 'frost_wave', dragon.x, dragon.y)).toBe('executed');
+    expect(dragon.hp).toBeLessThan(hpBefore);
+    expect(hasStatus(dragon.statuses, 'chill')).toBe(true);
   });
 });

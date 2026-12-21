@@ -126,7 +126,15 @@ export class GameSimulation {
 
     const starterBackpack: InventoryStack[] = [
       { itemId: 'health_potion', count: 4 },
-      { itemId: 'mana_potion', count: options.vocationId === 'sorcerer' ? 5 : 3 },
+      {
+        itemId: 'mana_potion',
+        count:
+          options.vocationId === 'sorcerer' || options.vocationId === 'druid'
+            ? 5
+            : options.vocationId === 'paladin'
+              ? 4
+              : 3,
+      },
       { itemId: 'rune_fireball', count: 2 },
       { itemId: 'rune_barrier', count: 2 },
     ];
@@ -296,8 +304,14 @@ export class GameSimulation {
     if (p.foodTimer > 0) {
       p.foodTimer = Math.max(0, p.foodTimer - dt);
       const manaConsUp = p.upgradeStacks['mana_conservation'] ?? 0;
-      const hpPerSec = p.vocationId === 'knight' ? 2.4 : 1.1;
-      const mpPerSec = (p.vocationId === 'sorcerer' ? 5.2 : 2.2) + manaConsUp * 2.5;
+      const hpPerSec = p.vocationId === 'knight' ? 2.4 : p.vocationId === 'paladin' ? 1.7 : 1.1;
+      const mpPerSec =
+        (p.vocationId === 'sorcerer' || p.vocationId === 'druid'
+          ? 5.2
+          : p.vocationId === 'paladin'
+            ? 3.4
+            : 2.2) +
+        manaConsUp * 2.5;
       p.hp = Math.min(p.maxHp, p.hp + hpPerSec * dt);
       p.mana = Math.min(p.maxMana, p.mana + mpPerSec * dt);
     }
@@ -313,6 +327,16 @@ export class GameSimulation {
           st.tickTimer = 1.0;
           const elem = st.type === 'poison' ? 'earth' : 'fire';
           applyDamageToPlayer(this, st.magnitude, elem, false, st.type === 'poison' ? 'Poison' : 'Fire');
+        }
+      } else if (st.type === 'regen') {
+        st.tickTimer -= dt;
+        if (st.tickTimer <= 0) {
+          st.tickTimer = 1.0;
+          const healTick = Math.round(st.magnitude);
+          if (p.hp < p.maxHp) {
+            p.hp = Math.min(p.maxHp, p.hp + healTick);
+            this.emit({ type: 'heal', target: 'player', x: p.x, y: p.y, amount: healTick });
+          }
         }
       }
 
@@ -473,30 +497,59 @@ export class GameSimulation {
 
     const element = stats.elementalOverride ?? voc.autoAttack.element;
     const baseDmg = this.rng.range(voc.autoAttack.minDamage, voc.autoAttack.maxDamage);
-    const skillBonus = voc.autoAttack.isRanged
-      ? stats.magicLevel * 0.85 + stats.attackBonus
-      : stats.meleeSkill * 0.85 + stats.attackBonus;
+    const isPaladin = p.vocationId === 'paladin';
+    const skillBonus = isPaladin
+      ? stats.distanceSkill * 0.92 + stats.attackBonus
+      : voc.autoAttack.isRanged
+        ? stats.magicLevel * 0.85 + stats.attackBonus
+        : stats.meleeSkill * 0.85 + stats.attackBonus;
 
     let dmg = baseDmg + skillBonus;
     if (!voc.autoAttack.isRanged && hasStatus(p.statuses, 'blood_rage')) {
       dmg *= 1.38;
+    } else if (isPaladin && hasStatus(p.statuses, 'eagle_eye')) {
+      dmg *= 1.42;
     }
 
     if (voc.autoAttack.isRanged) {
+      if (isPaladin) {
+        p.distanceSkill += 0.04;
+      }
       const speed = voc.autoAttack.projectileSpeed ?? 420;
+      const isIce = element === 'ice';
+      const isFire = element === 'fire';
+      const isHoly = element === 'holy';
       this.spawnProjectile({
         owner: 'player',
         x: p.x,
         y: p.y,
         vx: Math.cos(angle) * speed,
         vy: Math.sin(angle) * speed,
-        radius: 8,
+        radius: isPaladin ? 7 : 8,
         damage: Math.round(dmg),
         element,
         remainingDist: voc.autoAttack.range + 40,
-        colorHex: element === 'fire' ? '#F26419' : '#9B5DE5',
-        glowHex: element === 'fire' ? '#FFE066' : '#E9D5FF',
-        kind: 'bolt',
+        colorHex: isPaladin
+          ? '#FACC15'
+          : isIce
+            ? '#38BDF8'
+            : isFire
+              ? '#F26419'
+              : isHoly
+                ? '#FEF08A'
+                : '#9B5DE5',
+        glowHex: isPaladin
+          ? '#FEF9C3'
+          : isIce
+            ? '#E0F2FE'
+            : isFire
+              ? '#FFE066'
+              : '#E9D5FF',
+        kind: isPaladin ? 'arrow' : 'bolt',
+        appliesStatus:
+          p.vocationId === 'druid' && isIce
+            ? { type: 'chill', duration: 1.5, magnitude: 0.22 }
+            : undefined,
       });
     } else {
       p.meleeSkill += 0.035;
@@ -538,12 +591,13 @@ export class GameSimulation {
         m.attackCooldowns[atkId] = Math.max(0, (m.attackCooldowns[atkId] ?? 0) - dt);
       }
 
-      // Tick monster statuses (Burn, Haste, etc.)
+      // Tick monster statuses (Burn, Poison, Haste, Chill, etc.)
       let speedMult = 1;
       for (let s = m.statuses.length - 1; s >= 0; s--) {
         const st = m.statuses[s]!;
         st.remaining -= dt;
         if (st.type === 'haste') speedMult += st.magnitude;
+        if (st.type === 'chill') speedMult -= st.magnitude;
         if (st.type === 'burn' || st.type === 'poison') {
           st.tickTimer -= dt;
           if (st.tickTimer <= 0) {
@@ -553,6 +607,7 @@ export class GameSimulation {
         }
         if (st.remaining <= 0) m.statuses.splice(s, 1);
       }
+      speedMult = Math.max(0.35, speedMult);
 
       if (m.hp <= 0) continue;
 
@@ -879,11 +934,44 @@ export class GameSimulation {
       if (proj.owner === 'player') {
         const hits = this.spatialHash.queryRadius(proj.x, proj.y, proj.radius, this.queryScratch);
         if (hits.length > 0) {
-          const target = hits[0]!;
           const angle = Math.atan2(proj.vy, proj.vx);
           const kb = proj.kind === 'sd' ? 140 : 60;
-          applyDamageToMonster(this, target, proj.damage, proj.element, angle, kb, proj.kind === 'sd');
-          this.projectiles.splice(i, 1);
+          if (proj.piercing) {
+            proj.hitIds ??= [];
+            for (const target of hits) {
+              if (proj.hitIds.includes(target.id)) continue;
+              proj.hitIds.push(target.id);
+              const dealt = applyDamageToMonster(this, target, proj.damage, proj.element, angle, kb, false);
+              if (dealt > 0 && proj.appliesStatus) {
+                applyStatus(
+                  target.statuses,
+                  proj.appliesStatus.type,
+                  proj.appliesStatus.duration,
+                  proj.appliesStatus.magnitude,
+                );
+              }
+            }
+          } else {
+            const target = hits[0]!;
+            const dealt = applyDamageToMonster(
+              this,
+              target,
+              proj.damage,
+              proj.element,
+              angle,
+              kb,
+              proj.kind === 'sd',
+            );
+            if (dealt > 0 && proj.appliesStatus) {
+              applyStatus(
+                target.statuses,
+                proj.appliesStatus.type,
+                proj.appliesStatus.duration,
+                proj.appliesStatus.magnitude,
+              );
+            }
+            this.projectiles.splice(i, 1);
+          }
         }
       } else {
         const dx = p.x - proj.x;
@@ -1047,8 +1135,12 @@ export class GameSimulation {
       // Unlock milestone spells for this vocation
       const newlyUnlocked: string[] = [];
       for (const spell of Object.values(SPELLS)) {
+        const matchesVoc =
+          spell.vocation === p.vocationId ||
+          spell.vocation === 'shared' ||
+          (Array.isArray(spell.vocation) && spell.vocation.includes(p.vocationId));
         if (
-          (spell.vocation === p.vocationId || spell.vocation === 'shared') &&
+          matchesVoc &&
           !spell.runeItemId &&
           spell.unlockLevel <= p.level &&
           !p.unlockedSpells.includes(spell.id)
@@ -1092,11 +1184,13 @@ export class GameSimulation {
 
   private rollUpgradeChoices(): UpgradeDef[] {
     const p = this.player;
-    const pool = UPGRADES.filter(
-      (u) =>
-        (u.vocation === p.vocationId || u.vocation === 'shared') &&
-        (p.upgradeStacks[u.id] ?? 0) < u.maxStacks,
-    );
+    const pool = UPGRADES.filter((u) => {
+      const matchesVoc =
+        u.vocation === p.vocationId ||
+        u.vocation === 'shared' ||
+        (Array.isArray(u.vocation) && u.vocation.includes(p.vocationId));
+      return matchesVoc && (p.upgradeStacks[u.id] ?? 0) < u.maxStacks;
+    });
 
     const picks: UpgradeDef[] = [];
     const copy = [...pool];

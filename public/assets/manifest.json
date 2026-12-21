@@ -13,7 +13,9 @@
     "poison_spider": "/assets/sprites/poison_spider.png",
     "rat": "/assets/sprites/rat.png",
     "skeleton": "/assets/sprites/skeleton.png",
-    "sorcerer": "/assets/sprites/sorcerer.png"
+    "sorcerer": "/assets/sprites/sorcerer.png",
+    "druid": "/assets/sprites/druid.png",
+    "paladin": "/assets/sprites/paladin.png"
   },
   "tiles": {}
 }
