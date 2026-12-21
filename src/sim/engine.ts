@@ -955,23 +955,34 @@ export class GameSimulation {
     });
     if (this.corpses.length > 90) this.corpses.shift();
 
-    // Roll Gold & Tibia Loot
+    // Roll Gold & Tibia Loot (auto-merge nearby gold piles within 28px to keep floor clean!)
     const lootSummary: string[] = [];
     const gold = this.rng.int(def.goldMin, def.goldMax);
     if (gold > 0) {
       lootSummary.push(`${gold} gold coins`);
-      this.lootDrops.push({
-        id: this.nextEntityId++,
-        x: m.x + this.rng.range(-10, 10),
-        y: m.y + this.rng.range(-10, 10),
-        itemId: 'gold',
-        count: gold,
-        isGold: true,
-        isRare: false,
-        age: 0,
-        colorHex: '#F0C75E',
-        label: `${gold} gp`,
-      });
+      const gx = m.x + this.rng.range(-10, 10);
+      const gy = m.y + this.rng.range(-10, 10);
+      const nearbyGold = this.lootDrops.find(
+        (d) => d.isGold && Math.hypot(d.x - gx, d.y - gy) <= 28,
+      );
+      if (nearbyGold) {
+        nearbyGold.count += gold;
+        nearbyGold.label = `${nearbyGold.count} gp`;
+        nearbyGold.age = 0;
+      } else {
+        this.lootDrops.push({
+          id: this.nextEntityId++,
+          x: gx,
+          y: gy,
+          itemId: 'gold',
+          count: gold,
+          isGold: true,
+          isRare: false,
+          age: 0,
+          colorHex: '#F0C75E',
+          label: `${gold} gp`,
+        });
+      }
     }
 
     for (const entry of def.lootTable) {

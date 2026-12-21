@@ -147,3 +147,95 @@ body,
   text-shadow: 1px 1px 0 #000;
 }
 
+/* Unified Ornate Iron & Burnished-Gold HUD Panels */
+.rpg-iron-panel {
+  background: linear-gradient(180deg, rgba(34, 29, 43, 0.94) 0%, rgba(19, 16, 24, 0.95) 100%);
+  border: 2px solid #655b75;
+  outline: 1px solid #09070c;
+  box-shadow:
+    inset 0 1px 0 rgba(240, 199, 94, 0.28),
+    inset 0 -1px 0 #0b090e,
+    0 6px 20px rgba(0, 0, 0, 0.85);
+}
+
+.rpg-medallion {
+  background: radial-gradient(circle at 50% 35%, #342c44 0%, #16121d 75%, #0c0a0f 100%);
+  border: 2px solid #c89b3c;
+  outline: 2px solid #09070c;
+  box-shadow:
+    inset 0 0 10px rgba(0, 0, 0, 0.8),
+    0 4px 12px rgba(0, 0, 0, 0.85);
+}
+
+.rpg-bar-track {
+  background: linear-gradient(180deg, #0d0b11 0%, #18141f 100%);
+  border: 1px solid #4d4559;
+  box-shadow: inset 0 2px 4px rgba(0, 0, 0, 0.9);
+  position: relative;
+  overflow: hidden;
+}
+
+.rpg-bar-track::after {
+  content: '';
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 0;
+  height: 40%;
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.16), transparent);
+  pointer-events: none;
+}
+
+.rpg-chronicle {
+  background: linear-gradient(90deg, rgba(14, 11, 18, 0.86) 0%, rgba(14, 11, 18, 0.52) 78%, transparent 100%);
+  border-left: 2px solid #c89b3c;
+  box-shadow: -2px 0 10px rgba(0, 0, 0, 0.6);
+  mask-image: linear-gradient(180deg, transparent 0%, #000 18%, #000 100%);
+  -webkit-mask-image: linear-gradient(180deg, transparent 0%, #000 18%, #000 100%);
+}
+
+.rpg-icon-btn {
+  width: 28px;
+  height: 28px;
+  display: grid;
+  place-items: center;
+  background: linear-gradient(180deg, #2b2535 0%, #17141d 100%);
+  border: 1px solid #6b627a;
+  outline: 1px solid #09070c;
+  color: #e2dce9;
+  font-size: 11px;
+  cursor: pointer;
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.75);
+}
+
+/* Dark Obsidian-Iron Scrollbars */
+* {
+  scrollbar-width: thin;
+  scrollbar-color: #5a5268 #120f17;
+}
+
+*::-webkit-scrollbar {
+  width: 7px;
+  height: 7px;
+}
+
+*::-webkit-scrollbar-track {
+  background: #120f17;
+  border-left: 1px solid #2b2636;
+}
+
+*::-webkit-scrollbar-thumb {
+  background: #4e465c;
+  border: 1px solid #120f17;
+}
+
+*::-webkit-scrollbar-thumb:hover {
+  background: #c89b3c;
+}
+
+.rpg-icon-btn:hover {
+  border-color: #f0c75e;
+  color: #fef08a;
+}
+
+

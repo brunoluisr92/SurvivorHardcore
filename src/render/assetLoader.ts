@@ -35,11 +35,10 @@ export interface SpriteBundle {
   lootBag: Texture | null;
   lootMeat: Texture | null;
   corpseBones: Texture | null;
-  iconHpPotion: Texture | null;
-  iconMpPotion: Texture | null;
-  iconRuneDeath: Texture | null;
-  iconRuneFireball: Texture | null;
-  iconRuneBarrier: Texture | null;
+  dropHpPotion: Texture | null;
+  dropMpPotion: Texture | null;
+  dropRuneFire: Texture | null;
+  dropRuneDeath: Texture | null;
 }
 
 /**
@@ -508,10 +507,9 @@ export async function loadSpriteBundle(): Promise<SpriteBundle> {
     lootBag: await tryLoadManifestTexture('/assets/loot/loot_bag.png'),
     lootMeat: await tryLoadManifestTexture('/assets/loot/loot_meat.png'),
     corpseBones: await tryLoadManifestTexture('/assets/loot/corpse_bones.png'),
-    iconHpPotion: await tryLoadManifestTexture('/assets/icons/use_hp_potion.png'),
-    iconMpPotion: await tryLoadManifestTexture('/assets/icons/use_mp_potion.png'),
-    iconRuneDeath: await tryLoadManifestTexture('/assets/icons/rune_death.png'),
-    iconRuneFireball: await tryLoadManifestTexture('/assets/icons/rune_fireball.png'),
-    iconRuneBarrier: await tryLoadManifestTexture('/assets/icons/rune_barrier.png'),
+    dropHpPotion: await tryLoadManifestTexture('/assets/loot/drop_hp_potion.png'),
+    dropMpPotion: await tryLoadManifestTexture('/assets/loot/drop_mp_potion.png'),
+    dropRuneFire: await tryLoadManifestTexture('/assets/loot/drop_rune_fire.png'),
+    dropRuneDeath: await tryLoadManifestTexture('/assets/loot/drop_rune_death.png'),
   };
 }

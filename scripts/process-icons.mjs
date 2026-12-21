@@ -40,6 +40,16 @@ const LOOT_SHEET_MAP = {
   ],
 };
 
+/** Also extract pure-transparent floor drops from our AI potion/rune sheet_f.jpg! */
+const DARK_FLOOR_DROP_SHEETS = {
+  'sheet_f.jpg': [
+    { id: 'drop_hp_potion', size: 44 },
+    { id: 'drop_mp_potion', size: 44 },
+    { id: 'drop_rune_death', size: 44 },
+    { id: 'drop_rune_fire', size: 44 },
+  ],
+};
+
 const VFX_SIZES = {
   fire_plume: 96,
   lightning_bolt: 128,
@@ -330,6 +340,14 @@ async function main() {
     }
   } catch {
     // No loot sheets directory yet
+  }
+
+  for (const [sheetFile, items] of Object.entries(DARK_FLOOR_DROP_SHEETS)) {
+    try {
+      await processChromaQuadrantSheet(path.join(RAW_ICONS_DIR, sheetFile), items, OUT_LOOT_DIR);
+    } catch {
+      // Optional source sheet
+    }
   }
 
   try {

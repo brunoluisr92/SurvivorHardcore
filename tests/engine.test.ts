@@ -77,4 +77,19 @@ describe('GameSimulation Hardcore Loop', () => {
     expect(sim.phase).toBe('playing');
     expect(sim.player.upgradeStacks[picked.id]).toBe(1);
   });
+
+  it('merges nearby gold coin drops within 28px into a single richer gold pile', () => {
+    const sim = new GameSimulation({ vocationId: 'knight', seed: 204 });
+    const r1 = sim.spawnMonster('rat', sim.player.x + 120, sim.player.y);
+    const r2 = sim.spawnMonster('rat', sim.player.x + 124, sim.player.y + 2);
+    r1.hp = 1;
+    r2.hp = 1;
+
+    sim.handleMonsterKilled(r1);
+    sim.handleMonsterKilled(r2);
+
+    const goldDrops = sim.lootDrops.filter((d) => d.isGold);
+    expect(goldDrops).toHaveLength(1);
+    expect(goldDrops[0]!.count).toBeGreaterThanOrEqual(4);
+  });
 });

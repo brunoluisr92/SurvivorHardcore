@@ -101,6 +101,7 @@ export class GameRenderer {
   private wallSprites: Sprite[] = [];
   private corpseSprites = new Map<number, { sprite: Sprite; stage: 'fresh' | 'bones' }>();
   private lootSprites = new Map<number, Sprite>();
+  private rareLootLabels = new Map<number, Text>();
   private tempWallSprites = new Map<number, Sprite>();
   private tempWallGraphics = new Graphics();
   private lootGraphics = new Graphics();
@@ -1176,14 +1177,14 @@ export class GameRenderer {
       return this.sprites.lootMeat;
     }
     if (itemId === 'health_potion' || itemId === 'strong_health_potion') {
-      return this.sprites.iconHpPotion;
+      return this.sprites.dropHpPotion;
     }
     if (itemId === 'mana_potion' || itemId === 'strong_mana_potion') {
-      return this.sprites.iconMpPotion;
+      return this.sprites.dropMpPotion;
     }
-    if (itemId === 'rune_death') return this.sprites.iconRuneDeath;
-    if (itemId === 'rune_fireball') return this.sprites.iconRuneFireball;
-    if (itemId === 'rune_barrier') return this.sprites.iconRuneBarrier;
+    if (itemId === 'rune_death') return this.sprites.dropRuneDeath;
+    if (itemId === 'rune_fireball') return this.sprites.dropRuneFire;
+    if (itemId === 'rune_barrier') return this.sprites.vfxArcaneWall;
     return this.sprites.lootBag;
   }
 
@@ -1194,19 +1195,46 @@ export class GameRenderer {
 
     for (const drop of sim.lootDrops) {
       activeLootIds.add(drop.id);
-      const bob = Math.sin(sim.elapsedTime * 4.5 + drop.id) * 2.2;
+      const bob = Math.sin(sim.elapsedTime * 4 + drop.id) * (drop.isRare ? 2.5 : 1.2);
       const tex = this.getLootTexture(drop.itemId, drop.isGold);
 
+      // Clean dark ground contact shadow beneath every drop
+      const shadowW = drop.isRare ? 12 : drop.isGold ? 7 : 8;
+      g.ellipse(drop.x, drop.y + 6, shadowW, shadowW * 0.45);
+      g.fill({ color: 0x09070c, alpha: 0.55 });
+
       if (drop.isRare) {
-        // Shimmering vertical golden rare-loot beacon + floor halo!
-        const pulse = 0.75 + Math.sin(sim.elapsedTime * 7 + drop.id) * 0.25;
-        g.ellipse(drop.x, drop.y + 6, 14 * pulse, 7 * pulse);
-        g.fill({ color: hexToNum(drop.colorHex), alpha: 0.3 });
-        g.rect(drop.x - 4, drop.y - 38, 8, 42);
-        g.fill({ color: 0xfef08a, alpha: 0.16 * pulse });
-      } else if (drop.isGold) {
-        g.ellipse(drop.x, drop.y + 5, 8, 4);
-        g.fill({ color: 0x000000, alpha: 0.35 });
+        // Shimmering vertical golden rare-loot beacon + floor halo + gilded nameplate!
+        const pulse = 0.78 + Math.sin(sim.elapsedTime * 6 + drop.id) * 0.22;
+        g.ellipse(drop.x, drop.y + 6, 15 * pulse, 7.5 * pulse);
+        g.fill({ color: hexToNum(drop.colorHex), alpha: 0.28 });
+        g.rect(drop.x - 3.5, drop.y - 42, 7, 46);
+        g.fill({ color: 0xfef08a, alpha: 0.14 * pulse });
+
+        // Floating rare item nameplate pill
+        let label = this.rareLootLabels.get(drop.id);
+        if (!label) {
+          const style = new TextStyle({
+            fontFamily: 'Silkscreen, monospace',
+            fontSize: 8,
+            fill: '#FEF08A',
+            stroke: { color: '#09070c', width: 3 },
+          });
+          label = new Text({ text: `★ ${drop.label}`, style });
+          label.anchor.set(0.5);
+          this.textLayer.addChild(label);
+          this.rareLootLabels.set(drop.id, label);
+        }
+        label.x = drop.x;
+        label.y = drop.y - 20 + bob * 0.6;
+        const pillW = Math.max(48, label.width + 10);
+        g.rect(drop.x - pillW / 2, label.y - 7, pillW, 13);
+        g.fill({ color: 0x120e17, alpha: 0.85 });
+        g.stroke({ color: 0xc89b3c, width: 1, alpha: 0.9 });
+      } else if (drop.isGold && Math.sin(sim.elapsedTime * 5 + drop.id * 2.1) > 0.75) {
+        // Subtle pixel twinkle on gold heaps
+        g.rect(drop.x + 3, drop.y - 6 + bob, 2.5, 2.5);
+        g.fill({ color: 0xfef9c3, alpha: 0.9 });
       }
 
       if (tex) {
@@ -1217,13 +1245,15 @@ export class GameRenderer {
           this.lootSpriteLayer.addChild(s);
           this.lootSprites.set(drop.id, s);
         }
-        const targetPx = drop.isRare ? 26 : drop.isGold ? 18 : 20;
+        // Right-sized floor proportions (gold grows gently with merged coin count!)
+        const goldPx = Math.min(20, 13 + Math.floor(drop.count / 25));
+        const targetPx = drop.isRare ? 22 : drop.isGold ? goldPx : drop.itemId.includes('potion') || drop.itemId.includes('rune') ? 17 : 15;
         const sc = targetPx / Math.max(1, tex.width);
         s.scale.set(sc);
         s.x = drop.x;
         s.y = drop.y + bob;
       } else {
-        g.circle(drop.x, drop.y + bob, 5);
+        g.circle(drop.x, drop.y + bob, 4);
         g.fill({ color: hexToNum(drop.colorHex) });
       }
     }
@@ -1233,6 +1263,14 @@ export class GameRenderer {
         this.lootSpriteLayer.removeChild(s);
         s.destroy();
         this.lootSprites.delete(id);
+      }
+    }
+
+    for (const [id, lbl] of this.rareLootLabels) {
+      if (!activeLootIds.has(id)) {
+        this.textLayer.removeChild(lbl);
+        lbl.destroy();
+        this.rareLootLabels.delete(id);
       }
     }
   }
