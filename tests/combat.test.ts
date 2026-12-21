@@ -1,6 +1,11 @@
 import { describe, expect, it } from 'vitest';
-import { applyDamageToMonster, applyDamageToPlayer, applyStatus } from '../src/sim/combat';
-import { GameSimulation } from '../src/sim/engine';
+import {
+  applyDamageToMonster,
+  applyDamageToPlayer,
+  applyManaDrainToPlayer,
+  applyStatus,
+} from '../src/sim/combat';
+import { FIXED_DT, GameSimulation } from '../src/sim/engine';
 
 describe('Tibia Hardcore Combat Rules', () => {
   it('enforces the 2-target shielding cap and triggers shield_broken on the 3rd melee attacker', () => {
@@ -69,5 +74,63 @@ describe('Tibia Hardcore Combat Rules', () => {
     expect(sim.player.equipment.amulet).toBeUndefined();
     expect(sim.player.equipment.boots).toBe('boots_of_haste');
     expect(events.some((e) => e.type === 'player_died' && e.protectedByAoL)).toBe(true);
+  });
+
+  it('silences Sorcerer wand auto-attack when Mana runs dry and spends 3 MP per shot when available', () => {
+    const sim = new GameSimulation({ vocationId: 'sorcerer', seed: 77 });
+    const target = sim.spawnMonster('cyclops', sim.player.x + 120, sim.player.y);
+    sim.player.foodTimer = 0;
+    sim.player.autoAttackTimer = 0;
+
+    // With 0 mana, wand cannot fire
+    sim.player.mana = 0;
+    sim.step(
+      { moveX: 0, moveY: 0, aimWorldX: target.x, aimWorldY: target.y, actions: [] },
+      FIXED_DT,
+    );
+    expect(sim.projectiles).toHaveLength(0);
+
+    // With 10 mana, wand fires and consumes 3 MP (Wand of Vortex)
+    sim.player.mana = 10;
+    sim.player.autoAttackTimer = 0;
+    sim.step(
+      { moveX: 0, moveY: 0, aimWorldX: target.x, aimWorldY: target.y, actions: [] },
+      FIXED_DT,
+    );
+    expect(sim.projectiles).toHaveLength(1);
+    expect(sim.player.mana).toBe(7);
+  });
+
+  it('lets Knight basic sword attack cleave up to 2 frontal enemies', () => {
+    const sim = new GameSimulation({ vocationId: 'knight', seed: 88 });
+    const r1 = sim.spawnMonster('cyclops', sim.player.x + 36, sim.player.y - 6);
+    const r2 = sim.spawnMonster('cyclops', sim.player.x + 36, sim.player.y + 8);
+    const hp1 = r1.hp;
+    const hp2 = r2.hp;
+    sim.player.autoAttackTimer = 0;
+
+    sim.step(
+      { moveX: 0, moveY: 0, aimWorldX: r1.x, aimWorldY: r1.y, actions: [] },
+      FIXED_DT,
+    );
+
+    expect(r1.hp).toBeLessThan(hp1);
+    expect(r2.hp).toBeLessThan(hp2);
+  });
+
+  it('drains player Mana via Beholder Mana Drain and shatters utamo vita when emptied', () => {
+    const sim = new GameSimulation({ vocationId: 'sorcerer', seed: 91 });
+    applyStatus(sim.player.statuses, 'magic_shield', 12, 1);
+    sim.player.mana = 30;
+    sim.drainEvents();
+
+    const drained = applyManaDrainToPlayer(sim, 45, 'Beholder');
+    const events = sim.drainEvents();
+
+    expect(drained).toBe(30);
+    expect(sim.player.mana).toBe(0);
+    expect(sim.player.statuses.some((s) => s.type === 'magic_shield')).toBe(false);
+    expect(events.some((e) => e.type === 'mana_drained')).toBe(true);
+    expect(events.some((e) => e.type === 'magic_shield_shattered')).toBe(true);
   });
 });

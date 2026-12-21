@@ -15,6 +15,7 @@ import {
 import {
   applyDamageToMonster,
   applyDamageToPlayer,
+  applyManaDrainToPlayer,
   applyStatus,
   computePlayerStats,
   hasStatus,
@@ -172,6 +173,7 @@ export class GameSimulation {
       upgradeStacks: {},
       animTimer: 0,
       isMoving: false,
+      attackRecoilTimer: 0,
     };
 
     // Sync initial derived max HP/Mana (in case Depot gear was brought in!)
@@ -273,6 +275,7 @@ export class GameSimulation {
     }
 
     if (p.hitFlashTimer > 0) p.hitFlashTimer = Math.max(0, p.hitFlashTimer - dt);
+    if (p.attackRecoilTimer > 0) p.attackRecoilTimer = Math.max(0, p.attackRecoilTimer - dt);
 
     // Cooldown groups
     p.groupCooldowns.attack = Math.max(0, p.groupCooldowns.attack - dt);
@@ -447,14 +450,26 @@ export class GameSimulation {
     const target = this.findAutoAttackTarget(voc.autoAttack.range);
     if (!target) return;
 
+    // Authentic Tibia Sorcerer Wand Mana Cost — running dry silences your wand!
+    const wandMana = Math.round(stats.wandManaCost * stats.manaCostMult);
+    if (wandMana > 0) {
+      if (p.mana < wandMana) {
+        p.autoAttackTimer = 0.25;
+        return;
+      }
+      p.mana -= wandMana;
+      p.magicLevel += wandMana * 0.003;
+    }
+
     p.autoAttackTimer = voc.autoAttack.interval;
+    p.attackRecoilTimer = 0.14;
     const angle = Math.atan2(target.y - p.y, target.x - p.x);
 
     const element = stats.elementalOverride ?? voc.autoAttack.element;
     const baseDmg = this.rng.range(voc.autoAttack.minDamage, voc.autoAttack.maxDamage);
     const skillBonus = voc.autoAttack.isRanged
-      ? stats.magicLevel * 0.9 + stats.attackBonus
-      : stats.meleeSkill * 0.75 + stats.attackBonus;
+      ? stats.magicLevel * 0.85 + stats.attackBonus
+      : stats.meleeSkill * 0.85 + stats.attackBonus;
 
     let dmg = baseDmg + skillBonus;
     if (!voc.autoAttack.isRanged && hasStatus(p.statuses, 'blood_rage')) {
@@ -478,8 +493,24 @@ export class GameSimulation {
         kind: 'bolt',
       });
     } else {
-      p.meleeSkill += 0.03;
-      applyDamageToMonster(this, target, Math.round(dmg), element, angle, 55, false);
+      p.meleeSkill += 0.035;
+      applyDamageToMonster(this, target, Math.round(dmg), element, angle, 60, false);
+
+      // Knight 2-target frontal sword cleave!
+      const extraTargets = (voc.autoAttack.cleaveTargets ?? 1) - 1;
+      if (extraTargets > 0) {
+        const nearby = this.spatialHash.queryRadius(p.x, p.y, voc.autoAttack.range + 10, this.queryScratch);
+        let cleaved = 0;
+        for (const other of nearby) {
+          if (other.id === target.id || other.hp <= 0) continue;
+          const otherAngle = Math.atan2(other.y - p.y, other.x - p.x);
+          if (Math.abs(normalizeAngle(otherAngle - angle)) <= 1.05) {
+            applyDamageToMonster(this, other, Math.round(dmg * 0.8), element, otherAngle, 50, false);
+            cleaved += 1;
+            if (cleaved >= extraTargets) break;
+          }
+        }
+      }
     }
   }
 
@@ -540,18 +571,29 @@ export class GameSimulation {
         continue;
       }
 
-      // Movement toward player (with smooth knockback damping)
-      if (dist > m.radius + p.radius - 2) {
-        const dirX = dx / dist;
-        const dirY = dy / dist;
+      // Movement toward player (ranged monsters keep standoff distance!)
+      const pref = def.preferredRange;
+      if (pref && dist < pref - 28) {
+        // Kite backward carefully to stay at shooting range
+        const dirX = -dx / (dist || 1);
+        const dirY = -dy / (dist || 1);
+        const moveSpeed = def.speed * speedMult * 0.85;
+        m.vx = m.vx * 0.82 + dirX * moveSpeed * 0.18;
+        m.vy = m.vy * 0.82 + dirY * moveSpeed * 0.18;
+        m.facing = vectorToDirection4(dx, dy, m.facing);
+        m.animTimer += dt * (moveSpeed / 85);
+      } else if (dist > (pref ? pref + 16 : m.radius + p.radius - 2)) {
+        const dirX = dx / (dist || 1);
+        const dirY = dy / (dist || 1);
         const moveSpeed = def.speed * speedMult;
         m.vx = m.vx * 0.82 + dirX * moveSpeed * 0.18;
         m.vy = m.vy * 0.82 + dirY * moveSpeed * 0.18;
         m.facing = vectorToDirection4(dirX, dirY, m.facing);
         m.animTimer += dt * (moveSpeed / 85);
       } else {
-        m.vx *= 0.7;
-        m.vy *= 0.7;
+        m.vx *= 0.72;
+        m.vy *= 0.72;
+        m.facing = vectorToDirection4(dx, dy, m.facing);
       }
 
       m.x += m.vx * dt;
@@ -660,7 +702,9 @@ export class GameSimulation {
     }
 
     if (atk.kind === 'projectile') {
-      const speed = 290;
+      const isArrow = atk.element === 'physical';
+      const isEnergy = atk.element === 'energy';
+      const speed = isArrow ? 360 : 290;
       const raw = Math.round(this.rng.range(atk.minDamage, atk.maxDamage));
       this.spawnProjectile({
         owner: 'monster',
@@ -668,14 +712,32 @@ export class GameSimulation {
         y: m.y,
         vx: Math.cos(telegraph.angle) * speed,
         vy: Math.sin(telegraph.angle) * speed,
-        radius: 10,
+        radius: isArrow ? 7 : 10,
         damage: raw,
         element: atk.element,
         remainingDist: atk.range + 60,
-        colorHex: '#F26419',
-        glowHex: '#FFE066',
-        kind: 'fireball',
+        colorHex: isArrow ? '#D97706' : isEnergy ? '#9B5DE5' : '#F26419',
+        glowHex: isArrow ? '#FEF08A' : isEnergy ? '#E9D5FF' : '#FFE066',
+        kind: isArrow ? 'arrow' : 'fireball',
       });
+      return;
+    }
+
+    if (atk.kind === 'mana_drain') {
+      const dx = p.x - m.x;
+      const dy = p.y - m.y;
+      if (Math.hypot(dx, dy) <= atk.range + 35 && this.map.hasLineOfSight(m.x, m.y, p.x, p.y)) {
+        const drain = Math.round(this.rng.range(atk.minDamage, atk.maxDamage));
+        applyManaDrainToPlayer(this, drain, def.name);
+        if (atk.appliesStatus) {
+          applyStatus(
+            p.statuses,
+            atk.appliesStatus.type,
+            atk.appliesStatus.duration,
+            atk.appliesStatus.magnitude,
+          );
+        }
+      }
       return;
     }
 

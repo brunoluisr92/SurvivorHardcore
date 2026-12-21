@@ -46,9 +46,9 @@ export const ITEMS: Record<string, ItemDef> = {
     slot: 'weapon',
     shopPrice: 120,
     sellValue: 45,
-    description: 'Channels rapid bolts of raw Energy.',
+    description: 'Channels bolts of raw Energy (3 MP per shot). Silenced if Mana runs dry!',
     colorHex: '#9B5DE5',
-    stats: { magicLevelBonus: 1, elementalOverride: 'energy' },
+    stats: { magicLevelBonus: 1, wandManaCost: 3, elementalOverride: 'energy' },
   },
   wand_of_inferno: {
     id: 'wand_of_inferno',
@@ -58,9 +58,9 @@ export const ITEMS: Record<string, ItemDef> = {
     slot: 'weapon',
     shopPrice: 520,
     sellValue: 220,
-    description: 'Empowers arcane firepower (+3 Magic Level).',
+    description: 'Empowers arcane firepower (+3 Magic Level, 8 MP per shot).',
     colorHex: '#F26419',
-    stats: { attackBonus: 10, magicLevelBonus: 3, elementalOverride: 'fire' },
+    stats: { attackBonus: 10, magicLevelBonus: 3, wandManaCost: 8, elementalOverride: 'fire' },
   },
 
   // --- SHIELDS / OFFHAND ---

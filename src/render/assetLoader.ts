@@ -12,6 +12,9 @@ export interface SpriteBundle {
   sorcerer: Texture;
   rat: Texture;
   rotworm: Texture;
+  skeleton: Texture;
+  minotaur_archer: Texture;
+  beholder: Texture;
   poison_spider: Texture;
   cyclops: Texture;
   giant_spider: Texture;
@@ -253,6 +256,88 @@ function createPoisonSpiderSprite(): Texture {
   });
 }
 
+function createSkeletonSprite(): Texture {
+  return bakePixelTexture(48, 48, (ctx) => {
+    px(ctx, 15, 40, 18, 4, 'rgba(0,0,0,0.42)');
+    // Legs & ribs
+    px(ctx, 18, 30, 4, 10, '#151118');
+    px(ctx, 26, 30, 4, 10, '#151118');
+    px(ctx, 19, 31, 2, 8, '#E2E8F0');
+    px(ctx, 27, 31, 2, 8, '#E2E8F0');
+    px(ctx, 17, 19, 14, 12, '#151118');
+    px(ctx, 18, 20, 12, 2, '#E2E8F0');
+    px(ctx, 18, 24, 12, 2, '#CBD5E1');
+    px(ctx, 23, 20, 2, 10, '#E2E8F0');
+    // Skull
+    px(ctx, 17, 8, 14, 12, '#151118');
+    px(ctx, 18, 9, 12, 10, '#F1F5F9');
+    px(ctx, 20, 13, 3, 3, '#151118');
+    px(ctx, 25, 13, 3, 3, '#151118');
+    px(ctx, 21, 14, 1, 1, '#EF4444');
+    px(ctx, 26, 14, 1, 1, '#EF4444');
+    // Rusty sword
+    px(ctx, 33, 14, 3, 18, '#151118');
+    px(ctx, 34, 15, 1, 16, '#94A3B8');
+  });
+}
+
+function createMinotaurArcherSprite(): Texture {
+  return bakePixelTexture(48, 48, (ctx) => {
+    px(ctx, 13, 41, 22, 4, 'rgba(0,0,0,0.45)');
+    // Hooves & legs
+    px(ctx, 16, 33, 6, 8, '#151118');
+    px(ctx, 26, 33, 6, 8, '#151118');
+    px(ctx, 17, 34, 4, 6, '#5C3A21');
+    px(ctx, 27, 34, 4, 6, '#5C3A21');
+    // Leather tunic & muscular bull torso
+    px(ctx, 13, 18, 22, 16, '#151118');
+    px(ctx, 14, 19, 20, 14, '#7C4D34');
+    px(ctx, 16, 21, 16, 10, '#4A3728');
+    px(ctx, 17, 22, 14, 3, '#D97706'); // Cross-belt
+    // Bull head + curved horns
+    px(ctx, 11, 7, 5, 7, '#F1F5F9');
+    px(ctx, 32, 7, 5, 7, '#F1F5F9');
+    px(ctx, 16, 9, 16, 11, '#151118');
+    px(ctx, 17, 10, 14, 9, '#8B5A3C');
+    px(ctx, 20, 13, 2, 2, '#FACC15');
+    px(ctx, 26, 13, 2, 2, '#FACC15');
+    // Crossbow
+    px(ctx, 33, 18, 10, 3, '#151118');
+    px(ctx, 34, 19, 8, 1, '#F59E0B');
+    px(ctx, 37, 13, 3, 13, '#6B4423');
+  });
+}
+
+function createBeholderSprite(): Texture {
+  return bakePixelTexture(48, 48, (ctx) => {
+    // Floating shadow
+    px(ctx, 15, 42, 18, 3, 'rgba(0,0,0,0.35)');
+    // Eye stalks
+    px(ctx, 9, 8, 4, 11, '#1E522B');
+    px(ctx, 35, 8, 4, 11, '#1E522B');
+    px(ctx, 17, 4, 3, 10, '#1E522B');
+    px(ctx, 28, 4, 3, 10, '#1E522B');
+    px(ctx, 8, 6, 5, 4, '#FACC15');
+    px(ctx, 35, 6, 5, 4, '#FACC15');
+    px(ctx, 16, 3, 5, 4, '#A855F7');
+    px(ctx, 27, 3, 5, 4, '#A855F7');
+    // Floating green orb body
+    px(ctx, 12, 12, 24, 24, '#151118');
+    px(ctx, 13, 13, 22, 22, '#2E6B3E');
+    px(ctx, 15, 14, 18, 10, '#3D8C52');
+    // Giant central staring eye
+    px(ctx, 17, 17, 14, 10, '#151118');
+    px(ctx, 18, 18, 12, 8, '#FEF9C3');
+    px(ctx, 21, 19, 6, 6, '#9333EA');
+    px(ctx, 23, 21, 2, 2, '#151118');
+    // Toothed grin
+    px(ctx, 17, 29, 14, 4, '#151118');
+    px(ctx, 19, 29, 2, 2, '#F8FAFC');
+    px(ctx, 23, 29, 2, 2, '#F8FAFC');
+    px(ctx, 27, 29, 2, 2, '#F8FAFC');
+  });
+}
+
 function createCyclopsSprite(): Texture {
   return bakePixelTexture(48, 48, (ctx) => {
     px(ctx, 11, 41, 26, 5, 'rgba(0,0,0,0.48)');
@@ -378,6 +463,11 @@ export async function loadSpriteBundle(): Promise<SpriteBundle> {
     sorcerer: (await tryLoadManifestTexture(manifest.sprites['sorcerer'])) ?? createSorcererSprite(),
     rat: (await tryLoadManifestTexture(manifest.sprites['rat'])) ?? createRatSprite(),
     rotworm: (await tryLoadManifestTexture(manifest.sprites['rotworm'])) ?? createRotwormSprite(),
+    skeleton: (await tryLoadManifestTexture(manifest.sprites['skeleton'])) ?? createSkeletonSprite(),
+    minotaur_archer:
+      (await tryLoadManifestTexture(manifest.sprites['minotaur_archer'])) ??
+      createMinotaurArcherSprite(),
+    beholder: (await tryLoadManifestTexture(manifest.sprites['beholder'])) ?? createBeholderSprite(),
     poison_spider:
       (await tryLoadManifestTexture(manifest.sprites['poison_spider'])) ?? createPoisonSpiderSprite(),
     cyclops: (await tryLoadManifestTexture(manifest.sprites['cyclops'])) ?? createCyclopsSprite(),

@@ -23,6 +23,7 @@ export interface DerivedPlayerStats {
   manaCostMult: number;
   potionMult: number;
   elementalOverride?: ElementType;
+  wandManaCost: number;
   preventsDrunk: boolean;
   protectsLootOnDeath: boolean;
   hasEquipmentMagicShield: boolean;
@@ -43,6 +44,7 @@ export function computePlayerStats(player: PlayerState): DerivedPlayerStats {
   let earthResist = 0;
   let physicalResist = 0;
   let elementalOverride: ElementType | undefined;
+  let wandManaCost = voc.autoAttack.manaCost ?? 0;
   let preventsDrunk = false;
   let protectsLootOnDeath = false;
   let hasEquipmentMagicShield = false;
@@ -62,6 +64,7 @@ export function computePlayerStats(player: PlayerState): DerivedPlayerStats {
     if (s.fireResist) fireResist += s.fireResist;
     if (s.physicalResist) physicalResist += s.physicalResist;
     if (s.elementalOverride) elementalOverride = s.elementalOverride;
+    if (s.wandManaCost !== undefined) wandManaCost = s.wandManaCost;
     if (s.preventsDrunk) preventsDrunk = true;
     if (s.protectsLootOnDeath) protectsLootOnDeath = true;
     if (s.magicShieldOnEquip) hasEquipmentMagicShield = true;
@@ -111,6 +114,7 @@ export function computePlayerStats(player: PlayerState): DerivedPlayerStats {
     manaCostMult: Math.max(0.6, 1 - manaConsUp * 0.12),
     potionMult: 1 + discUp * 0.15,
     elementalOverride,
+    wandManaCost,
     preventsDrunk,
     protectsLootOnDeath,
     hasEquipmentMagicShield,
@@ -217,20 +221,23 @@ export function applyDamageToPlayer(
     hasStatus(player.statuses, 'magic_shield') || stats.hasEquipmentMagicShield;
 
   if (magicShieldActive && player.mana > 0) {
-    const absorbed = Math.min(player.mana, finalDamage);
-    player.mana -= absorbed;
+    // Hardcore Tibia utamo vita: 1.15x Mana burn rate prevents trivial facetanking
+    const manaNeeded = Math.ceil(finalDamage * 1.15);
+    const manaDrained = Math.min(player.mana, manaNeeded);
+    const damageBlocked = Math.min(finalDamage, Math.floor(manaDrained / 1.15));
+    player.mana -= manaDrained;
     sim.emit({
       type: 'damage_dealt',
       target: 'player',
       targetId: 0,
       x: player.x,
       y: player.y,
-      amount: absorbed,
+      amount: manaDrained,
       element,
       manaAbsorbed: true,
     });
 
-    const overflow = finalDamage - absorbed;
+    const overflow = Math.max(0, finalDamage - damageBlocked);
     if (player.mana <= 0) {
       player.mana = 0;
       removeStatus(player.statuses, 'magic_shield');
@@ -274,6 +281,36 @@ export function applyDamageToPlayer(
   }
 
   return finalDamage;
+}
+
+export function applyManaDrainToPlayer(
+  sim: GameSimulation,
+  rawDrain: number,
+  sourceName: string,
+): number {
+  const player = sim.player;
+  if (sim.phase !== 'playing' || rawDrain <= 0) return 0;
+  const drained = Math.min(Math.floor(player.mana), rawDrain);
+  player.mana = Math.max(0, player.mana - drained);
+  if (drained > 0) {
+    sim.emit({
+      type: 'mana_drained',
+      x: player.x,
+      y: player.y,
+      amount: drained,
+      sourceName,
+    });
+  }
+  if (player.mana <= 0 && hasStatus(player.statuses, 'magic_shield')) {
+    removeStatus(player.statuses, 'magic_shield');
+    sim.emit({ type: 'magic_shield_shattered', x: player.x, y: player.y });
+    sim.emit({
+      type: 'server_log',
+      tone: 'danger',
+      text: `${sourceName} drained your Mana — utamo vita shattered!`,
+    });
+  }
+  return drained;
 }
 
 /**

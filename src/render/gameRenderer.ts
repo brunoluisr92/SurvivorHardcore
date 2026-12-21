@@ -220,6 +220,12 @@ export class GameRenderer {
         return this.sprites.rat;
       case 'rotworm':
         return this.sprites.rotworm;
+      case 'skeleton':
+        return this.sprites.skeleton;
+      case 'minotaur_archer':
+        return this.sprites.minotaur_archer;
+      case 'beholder':
+        return this.sprites.beholder;
       case 'poison_spider':
         return this.sprites.poison_spider;
       case 'cyclops':
@@ -493,6 +499,22 @@ export class GameRenderer {
           this.spawnFloatingText('UTAMO SHATTERED!', ev.x, ev.y - 38, '#60A5FA', 11, 1.1);
           break;
 
+        case 'mana_drained':
+          this.spawnFloatingText(`-${ev.amount} MP DRAIN`, ev.x, ev.y - 26, '#A855F7', 10, 0.9);
+          this.bursts.push({
+            kind: 'magic_shatter',
+            x: ev.x,
+            y: ev.y - 4,
+            angle: 0,
+            range: 28,
+            spread: 0,
+            color: 0x9333ea,
+            glow: 0xe9d5ff,
+            age: 0,
+            maxAge: 0.35,
+          });
+          break;
+
         case 'loot_collected':
           this.spawnFloatingText(
             ev.isRare ? `★ ${ev.label}` : `+${ev.label}`,
@@ -619,6 +641,13 @@ export class GameRenderer {
         g.circle(t.targetX, t.targetY, t.spread);
         g.fill({ color: 0x52b788, alpha: 0.14 + progress * 0.2 });
         g.stroke({ color: 0x84cc16, width: 2, alpha: 0.8 });
+      } else if (t.kind === 'mana_drain') {
+        // Beholder purple Mana Drain warning beam & ring!
+        g.moveTo(m.x, m.y - 6);
+        g.lineTo(sim.player.x, sim.player.y - 6);
+        g.stroke({ color: 0xa855f7, width: 1.5 + progress * 2.5, alpha: 0.45 + progress * 0.45 });
+        g.circle(sim.player.x, sim.player.y, 22 * (1 - progress * 0.4));
+        g.stroke({ color: 0xd8b4fe, width: 2, alpha: 0.8 });
       }
     }
 
@@ -657,12 +686,17 @@ export class GameRenderer {
   private renderEntities(sim: GameSimulation): void {
     const p = sim.player;
 
-    // Player sprite & walk bob
+    // Player sprite: crisp walk-bob, step tilt, attack lunge recoil, and target display height
     const bob = p.isMoving ? Math.abs(Math.sin(p.animTimer * 10)) * 3 : 0;
-    this.playerSprite.x = Math.round(p.x);
-    this.playerSprite.y = Math.round(p.y - bob);
+    const tilt = p.isMoving ? Math.sin(p.animTimer * 10) * 0.055 : 0;
+    const lunge = p.attackRecoilTimer > 0 ? Math.sin((p.attackRecoilTimer / 0.14) * Math.PI) * 5 : 0;
+    const targetPlayerHeight = 52;
+    const pScale = targetPlayerHeight / Math.max(1, this.playerSprite.texture.height);
+    this.playerSprite.x = Math.round(p.x + Math.cos(p.aimAngle) * lunge);
+    this.playerSprite.y = Math.round(p.y + Math.sin(p.aimAngle) * lunge - bob);
     this.playerSprite.zIndex = p.y;
-    this.playerSprite.scale.x = p.facing === 'left' ? -1 : 1;
+    this.playerSprite.scale.set(p.facing === 'left' ? -pScale : pScale, pScale);
+    this.playerSprite.rotation = tilt;
     this.playerSprite.tint = p.hitFlashTimer > 0 ? 0xff9999 : 0xffffff;
 
     // Player active status auras (utamo vita sapphire bubble, utito tempo crimson ring, haste cyan)
@@ -708,12 +742,16 @@ export class GameRenderer {
       }
 
       const mbob = Math.abs(Math.sin(m.animTimer * 8)) * (m.isBoss ? 3.5 : 2.2);
+      const mtilt = Math.sin(m.animTimer * 8) * (m.isBoss ? 0.03 : 0.045);
+      const targetHeight = m.isBoss ? 112 : m.radius >= 23 ? 76 : m.radius >= 18 ? 56 : 44;
+      const mScale = targetHeight / Math.max(1, entry.sprite.texture.height);
       entry.container.x = Math.round(m.x);
       entry.container.y = Math.round(m.y);
       entry.container.zIndex = m.y;
 
       entry.sprite.y = -mbob;
-      entry.sprite.scale.x = m.facing === 'left' ? -1 : 1;
+      entry.sprite.scale.set(m.facing === 'left' ? -mScale : mScale, mScale);
+      entry.sprite.rotation = mtilt;
       entry.sprite.tint = m.hitFlashTimer > 0 ? 0xffcccc : hasStatus(m.statuses, 'burn') ? 0xffaa77 : 0xffffff;
 
       // Classic Tibia overhead HP bar + red target-lock square!

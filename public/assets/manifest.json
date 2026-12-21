@@ -1,6 +1,11 @@
 {
   "version": 1,
   "tileSize": 32,
-  "sprites": {},
+  "sprites": {
+    "demodras": "/assets/sprites/demodras.png",
+    "dragon": "/assets/sprites/dragon.png",
+    "knight": "/assets/sprites/knight.png",
+    "sorcerer": "/assets/sprites/sorcerer.png"
+  },
   "tiles": {}
 }

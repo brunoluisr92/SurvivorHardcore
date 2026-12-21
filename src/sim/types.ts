@@ -69,11 +69,13 @@ export interface PlayerState {
   /** Walk animation phase */
   animTimer: number;
   isMoving: boolean;
+  /** Brief attack lunge recoil visual timer */
+  attackRecoilTimer: number;
 }
 
 export interface TelegraphState {
   attackId: string;
-  kind: 'fire_wave' | 'poison_field' | 'projectile' | 'summon' | 'haste_burst';
+  kind: 'fire_wave' | 'poison_field' | 'projectile' | 'summon' | 'haste_burst' | 'mana_drain';
   remaining: number;
   duration: number;
   angle: number;
@@ -115,7 +117,7 @@ export interface ProjectileEntity {
   remainingDist: number;
   colorHex: string;
   glowHex: string;
-  kind: 'bolt' | 'weapon_throw' | 'sd' | 'fireball';
+  kind: 'bolt' | 'weapon_throw' | 'sd' | 'fireball' | 'arrow';
   appliesStatus?: { type: StatusEffectType; duration: number; magnitude: number };
 }
 
@@ -220,6 +222,7 @@ export type SimEvent =
   | { type: 'shield_broken'; x: number; y: number }
   | { type: 'armor_spark'; x: number; y: number }
   | { type: 'magic_shield_shattered'; x: number; y: number }
+  | { type: 'mana_drained'; x: number; y: number; amount: number; sourceName: string }
   | {
       type: 'monster_wave_fired';
       x: number;

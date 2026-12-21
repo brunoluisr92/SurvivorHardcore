@@ -112,6 +112,11 @@ export class RetroSfxEngine {
           this.playNoise(0.2, 2400, 0.22);
         }
         break;
+      case 'mana_drained':
+        if (this.canPlay('mana_drain', 150)) {
+          this.playTone(640, 210, 0.24, 'sine', 0.24);
+        }
+        break;
       case 'damage_dealt':
         if (ev.immune) {
           if (this.canPlay('immune', 90)) this.playTone(220, 180, 0.06, 'sine', 0.1);

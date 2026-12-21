@@ -113,6 +113,8 @@ export interface VocationDef {
     element: ElementType;
     isRanged: boolean;
     projectileSpeed?: number;
+    manaCost?: number;
+    cleaveTargets?: number;
   };
   startingWeaponId: string;
   startingShieldId?: string;
@@ -123,7 +125,15 @@ export interface VocationDef {
 
 export interface MonsterAttackDef {
   id: string;
-  kind: 'melee' | 'projectile' | 'fire_wave' | 'poison_field' | 'summon' | 'self_heal' | 'haste_burst';
+  kind:
+    | 'melee'
+    | 'projectile'
+    | 'fire_wave'
+    | 'poison_field'
+    | 'summon'
+    | 'self_heal'
+    | 'haste_burst'
+    | 'mana_drain';
   element: ElementType;
   minDamage: number;
   maxDamage: number;
@@ -154,6 +164,7 @@ export interface MonsterDef {
   name: string;
   tier: 1 | 2 | 3 | 4;
   isBoss?: boolean;
+  preferredRange?: number;
   maxHp: number;
   speed: number;
   radius: number;
@@ -187,6 +198,7 @@ export interface ItemDef {
     attackBonus?: number;
     speedBonus?: number;
     magicLevelBonus?: number;
+    wandManaCost?: number;
     maxHpBonus?: number;
     maxManaBonus?: number;
     elementalOverride?: ElementType;
