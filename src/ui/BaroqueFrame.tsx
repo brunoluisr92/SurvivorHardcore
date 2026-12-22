@@ -1,3 +1,5 @@
+import { useEffect, useState } from 'react';
+
 /**
  * Sculpted Baroque medieval RPG decorative overlays:
  * 1) Forged-gold corner filigree clasps (`BaroqueCorners`)
@@ -62,6 +64,16 @@ export function VitalOrb({
 }: VitalOrbProps) {
   const pct = Math.max(0, Math.min(100, (current / Math.max(1, max)) * 100));
   const isHp = kind === 'hp';
+  const [ghostPct, setGhostPct] = useState(pct);
+
+  useEffect(() => {
+    if (pct >= ghostPct) {
+      setGhostPct(pct);
+      return;
+    }
+    const timer = window.setTimeout(() => setGhostPct(pct), 240);
+    return () => window.clearTimeout(timer);
+  }, [pct, ghostPct]);
 
   const liquidBg = isHp
     ? 'linear-gradient(180deg, #ff5c5c 0%, #dc2626 24%, #991b1b 70%, #4c0909 100%)'
@@ -93,6 +105,20 @@ export function VitalOrb({
         }}
       >
         <div className="rpg-orb-cavity">
+          {/* Delayed Gold/White Burst-Damage Ghost Trail */}
+          {isHp && ghostPct > pct + 1 && (
+            <div
+              style={{
+                position: 'absolute',
+                left: 0,
+                right: 0,
+                bottom: 0,
+                height: `${ghostPct}%`,
+                background: 'linear-gradient(180deg, rgba(254, 240, 138, 0.85) 0%, rgba(248, 113, 113, 0.55) 100%)',
+                transition: 'height 420ms ease-out',
+              }}
+            />
+          )}
           {/* Dynamic Liquid Level */}
           <div
             style={{

@@ -483,8 +483,8 @@ function SpellIconSlot({
         {hotkey}
       </span>
 
-      {/* Mana Gem Badge (bottom-right) */}
-      {unlocked && manaCost > 0 && (
+      {/* Mana Gem Badge (bottom-right — hidden while cooldown sweep is active to prevent text collision!) */}
+      {unlocked && manaCost > 0 && activeCd <= 0 && (
         <span
           style={{
             position: 'absolute',
@@ -559,7 +559,7 @@ function SpellIconSlot({
                 textShadow: '1px 1px 0 #000',
               }}
             >
-              {activeCd.toFixed(1)}
+              {activeCd >= 10 ? Math.ceil(activeCd) : activeCd.toFixed(1)}
             </span>
           </div>
         </>

@@ -544,7 +544,7 @@ export const MONSTERS: Record<string, MonsterDef> = {
         maxDamage: 44,
         range: 145,
         spread: 0,
-        cooldown: 4.5,
+        cooldown: 6.0,
         telegraphDuration: 0.42,
       },
       {
@@ -561,6 +561,7 @@ export const MONSTERS: Record<string, MonsterDef> = {
       },
     ],
     lootTable: [
+      { itemId: 'ham', chance: 0.24, minCount: 1, maxCount: 1 },
       { itemId: 'strong_health_potion', chance: 0.24, minCount: 1, maxCount: 1 },
       { itemId: 'rune_vitality', chance: 0.14, minCount: 1, maxCount: 1 },
       { itemId: 'vampire_shield', chance: 0.065, minCount: 1, maxCount: 1 },
@@ -622,6 +623,7 @@ export const MONSTERS: Record<string, MonsterDef> = {
       },
     ],
     lootTable: [
+      { itemId: 'meat', chance: 0.22, minCount: 1, maxCount: 1 },
       { itemId: 'strong_mana_potion', chance: 0.26, minCount: 1, maxCount: 1 },
       { itemId: 'rune_death', chance: 0.18, minCount: 1, maxCount: 2 },
       { itemId: 'boots_of_haste', chance: 0.05, minCount: 1, maxCount: 1 },
@@ -704,7 +706,7 @@ export const MONSTERS: Record<string, MonsterDef> = {
     xp: 2500,
     goldMin: 360,
     goldMax: 600,
-    resistances: { death: 1.0, earth: 0.6, ice: 0.25, holy: -0.25, fire: -0.1 },
+    resistances: { death: 1.0, earth: 0.35, ice: 0.0, holy: -0.25, fire: -0.1 },
     attacks: [
       {
         id: 'lich_touch',
@@ -858,12 +860,12 @@ export const MONSTERS: Record<string, MonsterDef> = {
         id: 'wyvern_drunk_wave',
         kind: 'fire_wave',
         element: 'earth',
-        minDamage: 64,
-        maxDamage: 102,
+        minDamage: 52,
+        maxDamage: 84,
         range: 185,
         spread: 0.44,
-        cooldown: 4.8,
-        telegraphDuration: 0.62,
+        cooldown: 5.2,
+        telegraphDuration: 0.64,
         appliesStatus: { type: 'drunk', duration: 5.0, magnitude: 1 },
       },
     ],
@@ -994,6 +996,7 @@ export const MONSTERS: Record<string, MonsterDef> = {
       },
     ],
     lootTable: [
+      { itemId: 'dragon_ham', chance: 0.28, minCount: 1, maxCount: 1 },
       { itemId: 'strong_health_potion', chance: 0.32, minCount: 1, maxCount: 2 },
       { itemId: 'rune_vitality', chance: 0.22, minCount: 1, maxCount: 2 },
       { itemId: 'abyssal_blade', chance: 0.055, minCount: 1, maxCount: 1 },
@@ -1016,18 +1019,18 @@ export const MONSTERS: Record<string, MonsterDef> = {
     xp: 690,
     goldMin: 86,
     goldMax: 185,
-    resistances: { energy: 0.65, fire: 0.5, ice: 0.5, physical: -0.2, holy: -0.2 },
+    resistances: { energy: 0.25, fire: 0.25, ice: 0.25, physical: -0.1, holy: -0.1 },
     attacks: [
       {
         id: 'warlock_bolt',
         kind: 'projectile',
         element: 'energy',
-        minDamage: 54,
-        maxDamage: 88,
+        minDamage: 44,
+        maxDamage: 72,
         range: 275,
         spread: 13,
-        cooldown: 2.3,
-        telegraphDuration: 0.32,
+        cooldown: 2.9,
+        telegraphDuration: 0.35,
       },
       {
         id: 'warlock_vanish',
@@ -1054,6 +1057,7 @@ export const MONSTERS: Record<string, MonsterDef> = {
       },
     ],
     lootTable: [
+      { itemId: 'dragon_ham', chance: 0.24, minCount: 1, maxCount: 1 },
       { itemId: 'strong_mana_potion', chance: 0.34, minCount: 1, maxCount: 2 },
       { itemId: 'rune_death', chance: 0.28, minCount: 1, maxCount: 2 },
       { itemId: 'runed_plate_armor', chance: 0.055, minCount: 1, maxCount: 1 },
@@ -1076,7 +1080,7 @@ export const MONSTERS: Record<string, MonsterDef> = {
     xp: 5000,
     goldMin: 700,
     goldMax: 1200,
-    resistances: { fire: 0.9, earth: 0.5, death: 0.4, ice: -0.2, holy: -0.2 },
+    resistances: { fire: 0.5, earth: 0.35, death: 0.3, ice: -0.2, holy: -0.2 },
     attacks: [
       {
         id: 'overlord_cleave',

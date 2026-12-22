@@ -93,7 +93,9 @@ export function tryUsePotion(sim: GameSimulation, kind: 'hp' | 'mp'): ActionResu
     if (kind === 'mp' && player.mana >= stats.maxMana) return 'unavailable';
 
     consumeBackpackItem(sim, id, 1);
-    player.groupCooldowns.potion = 1.0 * stats.cooldownMult;
+    // Potion exhaustion scales only with Battle Discipline (not Master Sorcerer's -15% spell CD!)
+    const discUp = player.upgradeStacks['exhaust_discipline'] ?? 0;
+    player.groupCooldowns.potion = 1.0 * Math.max(0.7, 1 - discUp * 0.1);
 
     if (kind === 'hp' && def.consumable.hpRestore) {
       const amount = Math.round(def.consumable.hpRestore * stats.potionMult);
@@ -220,16 +222,23 @@ function resolveSmartSpellAim(
     lockedDist <= spell.range + locked.radius + 44 &&
     sim.map.hasLineOfSight(player.x, player.y, locked.x, locked.y);
 
-  // 1. Single-target projectiles, volleys, and Death Rune: strongly prefer Locked Target -> Magnetic Assist -> Nearest Threat
+  // 1. Single-target projectiles, volleys, and Death Rune:
+  // - On mobile quick-tap (isDefaultAim), strongly track Locked Target / Nearest Threat.
+  // - On desktop cursor aim, honor cursor intent first! Only snap to Locked Target if cursor is pointing near it.
   if (spell.shape === 'projectile' || spell.id === 'rune_death') {
     if (locked && lockedVisible) {
-      return {
-        targetX: locked.x,
-        targetY: locked.y,
-        aimAngle: Math.atan2(locked.y - player.y, locked.x - player.x),
-      };
+      const lockAngle = Math.atan2(locked.y - player.y, locked.x - player.x);
+      const diff = Math.abs(normalizeAngle(lockAngle - baseAngle));
+      const cursorToLocked = Math.hypot(rawAimX - locked.x, rawAimY - locked.y);
+      if (isDefaultAim || diff <= 0.42 || cursorToLocked <= 76) {
+        return {
+          targetX: locked.x,
+          targetY: locked.y,
+          aimAngle: lockAngle,
+        };
+      }
     }
-    const mag = findMagneticMonster(sim, rawAimX, rawAimY, spell.range, 0.34, 54);
+    const mag = findMagneticMonster(sim, rawAimX, rawAimY, spell.range, isDefaultAim ? 0.34 : 0.22, 44);
     if (mag) {
       return {
         targetX: mag.x,
@@ -250,16 +259,16 @@ function resolveSmartSpellAim(
     return { targetX: rawAimX, targetY: rawAimY, aimAngle: baseAngle };
   }
 
-  // 2. Directional cones & beams: track Locked Target if in range & not aiming sharply elsewhere, else magnetic cone assist
+  // 2. Directional cones & beams: honor cursor direction when aiming away from locked target (±24° lock assist)
   if (spell.shape === 'cone' || spell.shape === 'beam') {
     if (locked && lockedVisible) {
       const lockAngle = Math.atan2(locked.y - player.y, locked.x - player.x);
       const diff = Math.abs(normalizeAngle(lockAngle - baseAngle));
-      if (isDefaultAim || diff <= 1.25) {
+      if (isDefaultAim || diff <= 0.42) {
         return { targetX: locked.x, targetY: locked.y, aimAngle: lockAngle };
       }
     }
-    const mag = findMagneticMonster(sim, rawAimX, rawAimY, spell.range, 0.38, 52);
+    const mag = findMagneticMonster(sim, rawAimX, rawAimY, spell.range, isDefaultAim ? 0.36 : 0.2, 42);
     if (mag) {
       return {
         targetX: mag.x,
@@ -350,10 +359,9 @@ export function tryCastSpell(
     return 'unavailable';
   }
 
-  // Iron Guard halts attack spells while guarding (prevents 60% DR full-DPS exploit)
-  if (spell.group === 'attack' && hasStatus(player.statuses, 'iron_guard')) {
-    sim.emitCastFailed('guarded', 'GUARDING!');
-    return 'unavailable';
+  // Vitality Rune shares a brief 0.6s potion exhaustion to prevent instant 550+ HP double-heal cheese
+  if (effectiveSpellId === 'rune_vitality' && player.groupCooldowns.potion > 0) {
+    return 'on_cooldown';
   }
 
   // Check rune availability
@@ -392,7 +400,10 @@ export function tryCastSpell(
     const wildUp = player.upgradeStacks['wild_sustain'] ?? 0;
     const duration = wallKind === 'wild_growth' ? 9.0 * (1 + wildUp * 0.25) : 8.0;
     const wall = sim.map.placeTempWall(targetX, targetY, duration, wallKind);
-    if (!wall) return 'unavailable';
+    if (!wall) {
+      sim.emitCastFailed('blocked', 'BLOCKED!');
+      return 'unavailable';
+    }
     targetX = wall.x;
     targetY = wall.y;
   }
@@ -410,21 +421,27 @@ export function tryCastSpell(
   // Apply cooldown group + per-spell cooldown
   player.groupCooldowns[spell.group] = spell.groupCooldown * stats.cooldownMult;
   player.spellCooldowns[effectiveSpellId] = spell.cooldown * stats.cooldownMult;
+  if (effectiveSpellId === 'rune_vitality') {
+    player.groupCooldowns.potion = Math.max(player.groupCooldowns.potion, 0.6);
+  }
 
   executeSpellEffect(sim, spell, aimAngle, targetX, targetY);
   return 'executed';
 }
 
-function rollSpellPower(sim: GameSimulation, spell: SpellDef): number {
+function rollSpellPower(sim: GameSimulation, spell: SpellDef): { amount: number; crit: boolean } {
   const player = sim.player;
   const stats = computePlayerStats(player);
   const base = sim.rng.range(spell.minPower, spell.maxPower);
   const weaponSkill = player.vocationId === 'paladin' ? stats.distanceSkill : stats.meleeSkill;
   let scaled = base + stats.magicLevel * spell.mlScaling + weaponSkill * spell.skillScaling;
 
-  // Blood Rage bonus for physical melee spells
+  // Blood Rage bonus for physical melee spells; Iron Guard cuts attack spell power by 50% while tanking
   if (spell.element === 'physical' && hasStatus(player.statuses, 'blood_rage')) {
     scaled *= 1.38;
+  }
+  if (spell.group === 'attack' && hasStatus(player.statuses, 'iron_guard')) {
+    scaled *= 0.5;
   }
 
   // Paladin Eagle Eye stance bonus (+42% Distance & Holy spell damage, minus heals)
@@ -501,11 +518,13 @@ function rollSpellPower(sim: GameSimulation, spell: SpellDef): number {
   }
 
   // Royal Paladin Promotion passive: +12% Critical Strike chance (1.6x damage)!
+  let crit = false;
   if (spell.group === 'attack' && stats.critChance > 0 && sim.rng.chance(stats.critChance)) {
     scaled *= 1.6;
+    crit = true;
   }
 
-  return Math.round(scaled);
+  return { amount: Math.round(scaled), crit };
 }
 
 function executeSpellEffect(
@@ -540,6 +559,11 @@ function executeSpellEffect(
     spell.id === 'wrath_of_roots' ||
     spell.id === 'rune_death';
 
+  if (spell.group === 'attack') {
+    player.attackRecoilTimer = 0.12;
+    player.attackAngle = aimAngle;
+  }
+
   sim.emit({
     type: 'spell_cast',
     spellId: spell.id,
@@ -567,7 +591,7 @@ function executeSpellEffect(
 
   if (spell.shape === 'self') {
     if (spell.maxPower > 0) {
-      const healAmount = rollSpellPower(sim, spell);
+      const { amount: healAmount } = rollSpellPower(sim, spell);
       player.hp = Math.min(stats.maxHp, player.hp + healAmount);
       sim.emit({ type: 'heal', target: 'player', x: player.x, y: player.y, amount: healAmount });
     }
@@ -598,7 +622,7 @@ function executeSpellEffect(
     sim.spatialHash.queryRadius(player.x, player.y, effRange, nearby);
     for (const m of nearby) {
       const angle = Math.atan2(m.y - player.y, m.x - player.x);
-      const dmg = rollSpellPower(sim, spell);
+      const { amount: dmg, crit } = rollSpellPower(sim, spell);
       const kb =
         spell.knockback ??
         (spell.id === 'fierce_cleave'
@@ -609,7 +633,7 @@ function executeSpellEffect(
               spell.id === 'wrath_of_roots'
             ? 150
             : 120);
-      const dealt = applyDamageToMonster(sim, m, dmg, spell.element, angle, kb, heavy);
+      const dealt = applyDamageToMonster(sim, m, dmg, spell.element, angle, kb, crit);
       if (dealt > 0 && spell.appliesStatus) {
         const mag =
           spell.appliesStatus.type === 'chill'
@@ -630,8 +654,8 @@ function executeSpellEffect(
       const delta = Math.abs(normalizeAngle(angleToM - aimAngle));
       if (delta <= effSpread) {
         if (!sim.map.hasLineOfSight(player.x, player.y, m.x, m.y)) continue;
-        const dmg = rollSpellPower(sim, spell);
-        const dealt = applyDamageToMonster(sim, m, dmg, spell.element, angleToM, 90, false);
+        const { amount: dmg, crit } = rollSpellPower(sim, spell);
+        const dealt = applyDamageToMonster(sim, m, dmg, spell.element, angleToM, 90, crit);
         if (dealt > 0 && spell.appliesStatus) {
           const mag =
             spell.appliesStatus.type === 'chill'
@@ -658,8 +682,8 @@ function executeSpellEffect(
       const hitRad = effSpread + m.radius;
       if (distSq <= hitRad * hitRad) {
         if (!sim.map.hasLineOfSight(player.x, player.y, m.x, m.y)) continue;
-        const dmg = rollSpellPower(sim, spell);
-        applyDamageToMonster(sim, m, dmg, spell.element, aimAngle, 85, false);
+        const { amount: dmg, crit } = rollSpellPower(sim, spell);
+        applyDamageToMonster(sim, m, dmg, spell.element, aimAngle, 85, crit);
       }
     }
     return;
@@ -675,8 +699,8 @@ function executeSpellEffect(
     sim.spatialHash.queryRadius(cx, cy, effSpread, nearby);
     for (const m of nearby) {
       const angle = Math.atan2(m.y - cy, m.x - cx);
-      const dmg = rollSpellPower(sim, spell);
-      const dealt = applyDamageToMonster(sim, m, dmg, spell.element, angle, spell.knockback ?? 110, heavy);
+      const { amount: dmg, crit } = rollSpellPower(sim, spell);
+      const dealt = applyDamageToMonster(sim, m, dmg, spell.element, angle, spell.knockback ?? 110, crit);
       if (dealt > 0 && spell.appliesStatus) {
         applyStatus(
           m.statuses,
@@ -723,7 +747,7 @@ function executeSpellEffect(
     for (let i = 0; i < count; i++) {
       const frac = count > 1 ? i / (count - 1) - 0.5 : 0;
       const shotAngle = aimAngle + frac * fanHalf * 2;
-      const dmg = rollSpellPower(sim, spell);
+      const { amount: dmg, crit } = rollSpellPower(sim, spell);
       sim.spawnProjectile({
         owner: 'player',
         x: player.x,
@@ -740,6 +764,7 @@ function executeSpellEffect(
         piercing: spell.piercing,
         hitIds: spell.piercing ? [] : undefined,
         volleyCastId,
+        crit,
         appliesStatus: projStatus,
       });
     }

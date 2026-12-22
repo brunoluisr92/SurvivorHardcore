@@ -237,7 +237,10 @@ export interface ItemDef {
     fireResist?: number;
     earthResist?: number;
     deathResist?: number;
+    energyResist?: number;
     physicalResist?: number;
+    /** Heavy plate/greatshield incurs -3 ML & +15% mana cost if worn by Sorcerer/Druid */
+    heavyArmor?: boolean;
     manaRegenBonus?: number;
     preventsDrunk?: boolean;
     grantsStealth?: boolean;

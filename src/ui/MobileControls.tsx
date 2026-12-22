@@ -66,7 +66,7 @@ export function MobileControls({
   onTriggerAction,
   onAimPreview,
 }: MobileControlsProps) {
-  const [skillPage, setSkillPage] = useState<0 | 1>(0);
+  const [skillPage, setSkillPage] = useState<0 | 1 | 2>(0);
   const [dismissRotateHint, setDismissRotateHint] = useState(false);
   const [dragVisual, setDragVisual] = useState<{
     actionId: string;
@@ -82,14 +82,36 @@ export function MobileControls({
   const healId = getVocationHealSpell(hud.vocationId, hud.unlockedSpells);
 
   const primaryAction = allSlots[0] ?? 'whirlwind_cleave';
+  // Page 0: Core Combat (2, 3, 4) + Haste
+  // Page 1: High-Tier Combat (5, 6, 7) + Slot 8 (Arcane Shield / Wrath of Roots!) or Cure Poison
+  // Page 2: Tactical Runes (Frost Nova, Fireball, Death) + Arcane Wall / Vitality Rune
+  const hasSlot8 = Boolean(allSlots[7]);
   const arcSlots: string[] =
     skillPage === 0
       ? [allSlots[1] ?? allSlots[0]!, allSlots[2] ?? 'rune_fireball', allSlots[3] ?? 'rune_barrier']
-      : [
-          allSlots[4] ?? 'rune_death',
-          allSlots[5] ?? 'rune_fireball',
-          allSlots[6] ?? 'rune_barrier',
-        ];
+      : skillPage === 1
+        ? [
+            allSlots[4] ?? 'rune_death',
+            allSlots[5] ?? 'rune_fireball',
+            allSlots[6] ?? 'rune_barrier',
+          ]
+        : ['rune_frost_nova', 'rune_fireball', 'rune_death'];
+  const utilityOrbAction =
+    skillPage === 0
+      ? 'haste'
+      : skillPage === 1
+        ? hasSlot8
+          ? allSlots[7]!
+          : 'cure_poison'
+        : 'rune_barrier';
+  const utilityOrbLabel =
+    skillPage === 0
+      ? 'HASTE'
+      : skillPage === 1
+        ? hasSlot8
+          ? getSpellDef(allSlots[7]!)?.shortLabel ?? '8'
+          : 'CURE'
+        : 'WALL';
 
   const hpPots =
     (hud.backpack.find((s) => s.itemId === 'strong_health_potion')?.count ?? 0) +
@@ -100,6 +122,9 @@ export function MobileControls({
   const wallRunes = hud.backpack.find((s) => s.itemId === 'rune_barrier')?.count ?? 0;
   const fireballRunes = hud.backpack.find((s) => s.itemId === 'rune_fireball')?.count ?? 0;
   const deathRunes = hud.backpack.find((s) => s.itemId === 'rune_death')?.count ?? 0;
+  const frostRunes = hud.backpack.find((s) => s.itemId === 'rune_frost_nova')?.count ?? 0;
+  const vitalRunes = hud.backpack.find((s) => s.itemId === 'rune_vitality')?.count ?? 0;
+  const potionCd = hud.groupCooldowns.potion;
 
   const isLockedSpell = (actionId: string): boolean => {
     const sp = getSpellDef(actionId);
@@ -121,6 +146,8 @@ export function MobileControls({
     if (actionId === 'rune_barrier') return wallRunes;
     if (actionId === 'rune_fireball') return fireballRunes;
     if (actionId === 'rune_death') return deathRunes;
+    if (actionId === 'rune_frost_nova') return frostRunes;
+    if (actionId === 'rune_vitality') return vitalRunes;
     return null;
   };
 
@@ -497,25 +524,46 @@ export function MobileControls({
           </div>
         )}
 
-        <div style={{ position: 'relative', width: '100%', height: '100%', pointerEvents: 'auto' }}>
+        <div style={{ position: 'relative', width: '100%', height: '100%', pointerEvents: 'none' }}>
           {/* Primary Attack Core Orb (Bottom-Right Anchor, 64px) */}
-          {renderSkillOrb(primaryAction, 64, { right: '4px', bottom: '6px' }, 'ATK', '#f0c75e')}
+          {renderSkillOrb(primaryAction, 64, { right: '4px', bottom: '6px', pointerEvents: 'auto' }, 'ATK', '#f0c75e')}
 
           {/* Curved Inner Combat Arc (3 x 52px Orbs around Core) */}
-          {renderSkillOrb(arcSlots[0]!, 52, { right: '80px', bottom: '6px' }, skillPage === 0 ? '2' : '5')}
-          {renderSkillOrb(arcSlots[1]!, 52, { right: '68px', bottom: '68px' }, skillPage === 0 ? '3' : '6')}
-          {renderSkillOrb(arcSlots[2]!, 52, { right: '8px', bottom: '82px' }, skillPage === 0 ? '4' : '7')}
-
-          {/* Prominent Emerald HEAL Orb (inner-left thumb reach, 50px) */}
-          {renderSkillOrb(healId, 50, { right: '142px', bottom: '12px' }, 'HEAL', '#4ade80')}
-
-          {/* Quick Wall / Haste Utility Orb (44px) */}
           {renderSkillOrb(
-            skillPage === 0 ? 'haste' : 'rune_barrier',
+            arcSlots[0]!,
+            52,
+            { right: '80px', bottom: '6px', pointerEvents: 'auto' },
+            skillPage === 0 ? '2' : skillPage === 1 ? '5' : 'ICE',
+          )}
+          {renderSkillOrb(
+            arcSlots[1]!,
+            52,
+            { right: '68px', bottom: '68px', pointerEvents: 'auto' },
+            skillPage === 0 ? '3' : skillPage === 1 ? '6' : 'FIRE',
+          )}
+          {renderSkillOrb(
+            arcSlots[2]!,
+            52,
+            { right: '8px', bottom: '82px', pointerEvents: 'auto' },
+            skillPage === 0 ? '4' : skillPage === 1 ? '7' : 'SD',
+          )}
+
+          {/* Prominent Emerald HEAL Orb (inner-left thumb reach, 50px — or Vitality Rune on Page III!) */}
+          {renderSkillOrb(
+            skillPage === 2 && vitalRunes > 0 ? 'rune_vitality' : healId,
+            50,
+            { right: '142px', bottom: '12px', pointerEvents: 'auto' },
+            skillPage === 2 && vitalRunes > 0 ? 'UH' : 'HEAL',
+            '#4ade80',
+          )}
+
+          {/* Quick Haste / Slot 8 (Arcane Shield!) / Wall Utility Orb (44px) */}
+          {renderSkillOrb(
+            utilityOrbAction,
             44,
-            { right: '130px', bottom: '72px' },
-            skillPage === 0 ? 'HASTE' : 'WALL',
-            skillPage === 0 ? '#38bdf8' : '#93c5fd',
+            { right: '130px', bottom: '72px', pointerEvents: 'auto' },
+            utilityOrbLabel,
+            skillPage === 0 ? '#38bdf8' : skillPage === 1 ? '#60a5fa' : '#93c5fd',
           )}
 
           {/* Cycle Target (TAB equivalent) Button — 44px */}
@@ -541,41 +589,100 @@ export function MobileControls({
               placeItems: 'center',
               cursor: 'pointer',
               boxShadow: '0 3px 10px rgba(0,0,0,0.8)',
+              pointerEvents: 'auto',
               touchAction: 'none',
             }}
           >
             LOCK
           </button>
 
-          {/* Skill Page Switcher (I / II) — 40px */}
+          {/* 3-Page Skill & Rune Switcher (I / II / RUNE) — 42px */}
           <button
             type="button"
             aria-label="Switch Skill Page"
             onPointerDown={(e) => {
               e.stopPropagation();
-              setSkillPage((p) => (p === 0 ? 1 : 0));
+              setSkillPage((p) => ((p + 1) % 3) as 0 | 1 | 2);
             }}
             style={{
               position: 'absolute',
               right: '14px',
               bottom: '144px',
-              width: '40px',
-              height: '40px',
+              width: '42px',
+              height: '42px',
               borderRadius: '50%',
-              background: skillPage === 1 ? '#3b2e16' : 'rgba(22, 18, 30, 0.92)',
+              background: skillPage > 0 ? '#3b2e16' : 'rgba(22, 18, 30, 0.92)',
               border: '2px solid #c89b3c',
               color: '#fef08a',
-              fontSize: '10px',
+              fontSize: '9px',
               display: 'grid',
               placeItems: 'center',
               cursor: 'pointer',
+              pointerEvents: 'auto',
               touchAction: 'none',
             }}
           >
-            {skillPage === 0 ? 'I/II' : 'II/II'}
+            {skillPage === 0 ? 'I/III' : skillPage === 1 ? 'II/III' : 'RUNE'}
           </button>
 
-          {/* Compact HP & MP Potion Pills (top-left of arc, 42px each) */}
+          {/* Compact Utility Strip: Cure Poison + Ring Swap (top-right of arc, 36px each) */}
+          <button
+            type="button"
+            aria-label="Cure Poison"
+            onPointerDown={(e) => {
+              e.stopPropagation();
+              onTriggerAction('cure_poison');
+            }}
+            style={{
+              position: 'absolute',
+              right: '68px',
+              bottom: '182px',
+              width: '36px',
+              height: '36px',
+              borderRadius: '50%',
+              background: 'rgba(18, 28, 22, 0.92)',
+              border: '1.5px solid #4ade80',
+              color: '#bbf7d0',
+              fontSize: '7px',
+              display: 'grid',
+              placeItems: 'center',
+              cursor: 'pointer',
+              pointerEvents: 'auto',
+              touchAction: 'none',
+            }}
+          >
+            CURE
+          </button>
+
+          <button
+            type="button"
+            aria-label="Quick Swap Ring"
+            onPointerDown={(e) => {
+              e.stopPropagation();
+              onTriggerAction('quick_swap_ring');
+            }}
+            style={{
+              position: 'absolute',
+              right: '18px',
+              bottom: '192px',
+              width: '36px',
+              height: '36px',
+              borderRadius: '50%',
+              background: 'rgba(24, 20, 34, 0.92)',
+              border: '1.5px solid #c084fc',
+              color: '#e9d5ff',
+              fontSize: '7px',
+              display: 'grid',
+              placeItems: 'center',
+              cursor: 'pointer',
+              pointerEvents: 'auto',
+              touchAction: 'none',
+            }}
+          >
+            RING
+          </button>
+
+          {/* Compact HP & MP Potion Pills with live Cooldown Sweep! */}
           <button
             type="button"
             aria-label="Health Potion"
@@ -585,7 +692,7 @@ export function MobileControls({
             }}
             style={{
               position: 'absolute',
-              right: '184px',
+              right: '176px',
               bottom: '74px',
               width: '42px',
               height: '42px',
@@ -597,11 +704,18 @@ export function MobileControls({
               placeItems: 'center',
               padding: 0,
               cursor: 'pointer',
+              overflow: 'hidden',
+              pointerEvents: 'auto',
               touchAction: 'none',
             }}
           >
-            <img src={getItemIconUrl('health_potion')} alt="HP" style={{ width: '24px', height: '24px', imageRendering: 'pixelated' }} />
-            <span style={{ position: 'absolute', bottom: '-3px', right: '0', fontSize: '9px', background: '#0c0a0e', padding: '0 3px', borderRadius: '6px', color: '#fecaca' }}>
+            <img src={getItemIconUrl('health_potion')} alt="HP" style={{ width: '24px', height: '24px', imageRendering: 'pixelated', objectFit: 'contain' }} />
+            {potionCd > 0 && (
+              <span style={{ position: 'absolute', inset: 0, background: 'rgba(9,7,13,0.72)', display: 'grid', placeItems: 'center', fontSize: '9px', color: '#fff' }}>
+                {potionCd.toFixed(1)}
+              </span>
+            )}
+            <span style={{ position: 'absolute', bottom: '-1px', right: '2px', fontSize: '9px', background: '#0c0a0e', padding: '0 3px', borderRadius: '6px', color: '#fecaca' }}>
               {hpPots}
             </span>
           </button>
@@ -615,7 +729,7 @@ export function MobileControls({
             }}
             style={{
               position: 'absolute',
-              right: '136px',
+              right: '132px',
               bottom: '126px',
               width: '42px',
               height: '42px',
@@ -627,11 +741,18 @@ export function MobileControls({
               placeItems: 'center',
               padding: 0,
               cursor: 'pointer',
+              overflow: 'hidden',
+              pointerEvents: 'auto',
               touchAction: 'none',
             }}
           >
-            <img src={getItemIconUrl('mana_potion')} alt="MP" style={{ width: '24px', height: '24px', imageRendering: 'pixelated' }} />
-            <span style={{ position: 'absolute', bottom: '-3px', right: '0', fontSize: '9px', background: '#0c0a0e', padding: '0 3px', borderRadius: '6px', color: '#bfdbfe' }}>
+            <img src={getItemIconUrl('mana_potion')} alt="MP" style={{ width: '24px', height: '24px', imageRendering: 'pixelated', objectFit: 'contain' }} />
+            {potionCd > 0 && (
+              <span style={{ position: 'absolute', inset: 0, background: 'rgba(9,7,13,0.72)', display: 'grid', placeItems: 'center', fontSize: '9px', color: '#fff' }}>
+                {potionCd.toFixed(1)}
+              </span>
+            )}
+            <span style={{ position: 'absolute', bottom: '-1px', right: '2px', fontSize: '9px', background: '#0c0a0e', padding: '0 3px', borderRadius: '6px', color: '#bfdbfe' }}>
               {mpPots}
             </span>
           </button>

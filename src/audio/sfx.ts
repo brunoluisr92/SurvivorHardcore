@@ -1,11 +1,13 @@
 import type { SimEvent } from '../sim/types';
 
 /**
- * Throttled Day-1 Procedural Retro-RPG Web Audio SFX Engine.
- * Zero external audio assets required to start; cleanly swappable with recorded OGGs later.
+ * Throttled Layered Procedural Dark-Medieval Web Audio SFX Engine.
+ * Uses a cached noise buffer, subtle pitch jitter (±9%), elemental hit profiles,
+ * weapon/bow/wand launch cues, telegraph charge warnings, and rare relic drop chimes.
  */
 export class RetroSfxEngine {
   private ctx: AudioContext | null = null;
+  private noiseBuffer: AudioBuffer | null = null;
   private lastPlayed = new Map<string, number>();
   muted = false;
   volume = 0.5;
@@ -14,7 +16,9 @@ export class RetroSfxEngine {
     if (this.muted) return null;
     if (typeof window === 'undefined') return null;
     if (!this.ctx) {
-      const AudioCtx = window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
+      const AudioCtx =
+        window.AudioContext ||
+        (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
       if (!AudioCtx) return null;
       this.ctx = new AudioCtx();
     }
@@ -22,6 +26,23 @@ export class RetroSfxEngine {
       void this.ctx.resume();
     }
     return this.ctx;
+  }
+
+  private getNoiseBuffer(ctx: AudioContext): AudioBuffer {
+    if (!this.noiseBuffer || this.noiseBuffer.sampleRate !== ctx.sampleRate) {
+      const len = Math.floor(ctx.sampleRate * 1.0);
+      const buf = ctx.createBuffer(1, len, ctx.sampleRate);
+      const data = buf.getChannelData(0);
+      for (let i = 0; i < len; i++) {
+        data[i] = Math.random() * 2 - 1;
+      }
+      this.noiseBuffer = buf;
+    }
+    return this.noiseBuffer;
+  }
+
+  private jitter(base: number, amount = 0.09): number {
+    return base * (1 + (Math.random() * 2 - 1) * amount);
   }
 
   private canPlay(key: string, minGapMs = 45): boolean {
@@ -38,141 +59,301 @@ export class RetroSfxEngine {
     duration: number,
     type: OscillatorType,
     gainScale = 0.25,
+    delay = 0,
   ): void {
     const ctx = this.ensureContext();
     if (!ctx) return;
-    const t = ctx.currentTime;
+    const t = ctx.currentTime + delay;
     const osc = ctx.createOscillator();
     const gain = ctx.createGain();
     osc.type = type;
-    osc.frequency.setValueAtTime(freqStart, t);
+    osc.frequency.setValueAtTime(Math.max(25, freqStart), t);
     osc.frequency.exponentialRampToValueAtTime(Math.max(25, freqEnd), t + duration);
 
-    gain.gain.setValueAtTime(this.volume * gainScale, t);
+    const peak = Math.max(0.002, this.volume * gainScale);
+    gain.gain.setValueAtTime(0.001, t);
+    gain.gain.linearRampToValueAtTime(peak, t + Math.min(0.012, duration * 0.15));
     gain.gain.exponentialRampToValueAtTime(0.001, t + duration);
 
     osc.connect(gain);
     gain.connect(ctx.destination);
     osc.start(t);
-    osc.stop(t + duration);
+    osc.stop(t + duration + 0.01);
   }
 
-  private playNoise(duration: number, filterFreq: number, gainScale = 0.22): void {
+  private playNoise(
+    duration: number,
+    filterFreq: number,
+    gainScale = 0.22,
+    filterType: BiquadFilterType = 'bandpass',
+    q = 1.4,
+    delay = 0,
+  ): void {
     const ctx = this.ensureContext();
     if (!ctx) return;
-    const sampleCount = Math.floor(ctx.sampleRate * duration);
-    const buffer = ctx.createBuffer(1, sampleCount, ctx.sampleRate);
-    const data = buffer.getChannelData(0);
-    for (let i = 0; i < sampleCount; i++) {
-      data[i] = Math.random() * 2 - 1;
-    }
-
     const src = ctx.createBufferSource();
-    src.buffer = buffer;
+    src.buffer = this.getNoiseBuffer(ctx);
 
     const filter = ctx.createBiquadFilter();
-    filter.type = 'bandpass';
-    filter.frequency.value = filterFreq;
+    filter.type = filterType;
+    filter.frequency.value = Math.max(60, filterFreq);
+    filter.Q.value = q;
 
     const gain = ctx.createGain();
-    const t = ctx.currentTime;
-    gain.gain.setValueAtTime(this.volume * gainScale, t);
+    const t = ctx.currentTime + delay;
+    const peak = Math.max(0.002, this.volume * gainScale);
+    gain.gain.setValueAtTime(0.001, t);
+    gain.gain.linearRampToValueAtTime(peak, t + Math.min(0.01, duration * 0.18));
     gain.gain.exponentialRampToValueAtTime(0.001, t + duration);
 
     src.connect(filter);
     filter.connect(gain);
     gain.connect(ctx.destination);
-    src.start(t);
+    src.start(t, Math.random() * 0.35, duration + 0.02);
   }
 
   handleEvent(ev: SimEvent): void {
     if (this.muted) return;
 
     switch (ev.type) {
+      case 'auto_attack':
+        if (ev.kind === 'melee') {
+          if (this.canPlay('melee_swing', 80)) {
+            this.playNoise(0.1, this.jitter(1450), 0.14, 'bandpass', 1.8);
+            this.playTone(this.jitter(290), this.jitter(115), 0.08, 'triangle', 0.13);
+          }
+        } else if (ev.kind === 'arrow') {
+          if (this.canPlay('arrow_shoot', 75)) {
+            this.playTone(this.jitter(620), this.jitter(240), 0.075, 'triangle', 0.14);
+            this.playNoise(0.05, this.jitter(2600), 0.09, 'highpass', 1.0);
+          }
+        } else if (this.canPlay('wand_shoot', 80)) {
+          if (ev.element === 'ice') {
+            this.playTone(this.jitter(1180), this.jitter(720), 0.09, 'sine', 0.12);
+          } else if (ev.element === 'fire') {
+            this.playNoise(0.09, this.jitter(820), 0.12);
+            this.playTone(this.jitter(360), this.jitter(180), 0.08, 'sawtooth', 0.08);
+          } else {
+            this.playTone(this.jitter(760), this.jitter(410), 0.085, 'triangle', 0.12);
+          }
+        }
+        break;
+
       case 'shield_blocked':
-        if (this.canPlay('poff', 60)) {
-          this.playNoise(0.08, 900, 0.16);
-          this.playTone(320, 180, 0.07, 'triangle', 0.16);
+        if (this.canPlay('poff', 55)) {
+          // Crisp Tibia blue shield-block "poff" + muted iron/wood thud
+          this.playNoise(0.09, this.jitter(1050), 0.19, 'bandpass', 1.3);
+          this.playTone(this.jitter(340), this.jitter(155), 0.08, 'triangle', 0.19);
         }
         break;
+
       case 'armor_spark':
-        if (this.canPlay('spark', 60)) {
-          this.playTone(1350, 720, 0.08, 'square', 0.12);
+        if (this.canPlay('spark', 55)) {
+          // Metallic clang + bright high spark ping
+          this.playTone(this.jitter(1680), this.jitter(920), 0.08, 'square', 0.11);
+          this.playTone(this.jitter(2400), this.jitter(1400), 0.06, 'sine', 0.1);
         }
         break;
+
       case 'shield_broken':
-        if (this.canPlay('shatter', 220)) {
-          this.playNoise(0.24, 1600, 0.34);
-          this.playTone(420, 90, 0.26, 'sawtooth', 0.28);
+        if (this.canPlay('shatter', 200)) {
+          this.playNoise(0.26, 1550, 0.36, 'bandpass', 1.0);
+          this.playTone(460, 82, 0.28, 'sawtooth', 0.3);
+          this.playTone(920, 310, 0.16, 'square', 0.14, 0.03);
         }
         break;
+
       case 'magic_shield_shattered':
         if (this.canPlay('ms_break', 200)) {
-          this.playTone(880, 140, 0.32, 'sawtooth', 0.26);
-          this.playNoise(0.2, 2400, 0.22);
+          this.playTone(960, 140, 0.34, 'sawtooth', 0.28);
+          this.playNoise(0.24, 2800, 0.26, 'highpass', 0.9);
+          this.playTone(1440, 620, 0.14, 'sine', 0.16, 0.04);
         }
         break;
+
       case 'mana_drained':
-        if (this.canPlay('mana_drain', 150)) {
-          this.playTone(640, 210, 0.24, 'sine', 0.24);
+        if (this.canPlay('mana_drain', 140)) {
+          this.playTone(this.jitter(660), this.jitter(195), 0.24, 'sine', 0.24);
+          this.playTone(this.jitter(440), this.jitter(130), 0.22, 'triangle', 0.14, 0.03);
         }
         break;
+
       case 'damage_dealt':
         if (ev.immune) {
-          if (this.canPlay('immune', 90)) this.playTone(220, 180, 0.06, 'sine', 0.1);
-        } else if (ev.target === 'player') {
-          if (this.canPlay('player_hit', 75)) {
-            this.playTone(ev.manaAbsorbed ? 520 : 150, 70, 0.12, 'sawtooth', 0.24);
+          if (this.canPlay('immune', 85)) {
+            this.playTone(this.jitter(220), 170, 0.06, 'sine', 0.11);
           }
-        } else if (this.canPlay('mob_hit', 42)) {
-          this.playTone(ev.crit ? 260 : 190, 80, ev.crit ? 0.13 : 0.08, 'triangle', ev.crit ? 0.28 : 0.17);
+        } else if (ev.target === 'player') {
+          if (this.canPlay('player_hit', 70)) {
+            if (ev.manaAbsorbed) {
+              this.playTone(this.jitter(540), this.jitter(290), 0.1, 'sine', 0.2);
+              this.playNoise(0.06, 2200, 0.08, 'highpass');
+            } else {
+              this.playTone(this.jitter(155), 62, 0.13, 'sawtooth', 0.26);
+              this.playNoise(0.08, 480, 0.18, 'lowpass');
+            }
+          }
+        } else if (this.canPlay('mob_hit', 38)) {
+          if (ev.crit) {
+            this.playNoise(0.11, this.jitter(1900), 0.24, 'bandpass', 1.2);
+            this.playTone(this.jitter(360), this.jitter(120), 0.14, 'sawtooth', 0.26);
+            this.playTone(this.jitter(980), this.jitter(1460), 0.1, 'triangle', 0.18, 0.02);
+          } else if (ev.element === 'fire') {
+            this.playNoise(0.08, this.jitter(950), 0.14);
+            this.playTone(this.jitter(220), 95, 0.08, 'sawtooth', 0.11);
+          } else if (ev.element === 'ice') {
+            this.playTone(this.jitter(1320), this.jitter(640), 0.08, 'triangle', 0.14);
+            this.playNoise(0.05, 3400, 0.1, 'highpass');
+          } else if (ev.element === 'energy') {
+            this.playTone(this.jitter(820), this.jitter(260), 0.075, 'sawtooth', 0.13);
+          } else if (ev.element === 'holy') {
+            this.playTone(this.jitter(880), this.jitter(1180), 0.09, 'sine', 0.15);
+          } else if (ev.element === 'death') {
+            this.playTone(this.jitter(190), 68, 0.11, 'sawtooth', 0.17);
+          } else if (ev.element === 'earth') {
+            this.playNoise(0.08, this.jitter(520), 0.15, 'lowpass');
+            this.playTone(this.jitter(185), 85, 0.08, 'triangle', 0.13);
+          } else {
+            // Physical flesh/bone crunch
+            this.playNoise(0.065, this.jitter(1150), 0.13);
+            this.playTone(this.jitter(210), 82, 0.08, 'triangle', 0.16);
+          }
         }
         break;
+
+      case 'monster_killed':
+        if (ev.isBoss) {
+          this.playNoise(0.42, 420, 0.34, 'lowpass');
+          this.playTone(180, 48, 0.48, 'sawtooth', 0.32);
+          this.playTone(520, 780, 0.25, 'triangle', 0.22, 0.14);
+        } else if (this.canPlay('mob_kill', 60)) {
+          this.playNoise(0.09, this.jitter(640), 0.14, 'lowpass');
+          this.playTone(this.jitter(165), 62, 0.1, 'triangle', 0.14);
+        }
+        break;
+
       case 'spell_cast':
-        if (!this.canPlay(`spell_${ev.spellId}`, 80)) break;
-        if (ev.spellId.startsWith('heal') || ev.spellId === 'wound_mend' || ev.spellId === 'cure_poison') {
-          this.playTone(520, 980, 0.22, 'sine', 0.22);
+        if (!this.canPlay(`spell_${ev.spellId}`, 75)) break;
+        if (
+          ev.spellId.startsWith('heal') ||
+          ev.spellId === 'wound_mend' ||
+          ev.spellId === 'natures_mend' ||
+          ev.spellId === 'cure_poison' ||
+          ev.spellId === 'rune_vitality'
+        ) {
+          this.playTone(this.jitter(520), this.jitter(980), 0.22, 'sine', 0.2);
+          this.playTone(this.jitter(780), this.jitter(1320), 0.16, 'triangle', 0.12, 0.05);
+        } else if (ev.spellId === 'rune_death') {
+          this.playTone(260, 68, 0.24, 'sawtooth', 0.26);
+          this.playNoise(0.18, 460, 0.22, 'lowpass');
         } else if (ev.element === 'fire') {
-          this.playNoise(0.28, 650, 0.28);
-          this.playTone(220, 85, 0.25, 'sawtooth', 0.18);
+          this.playNoise(0.28, this.jitter(650), 0.28);
+          this.playTone(this.jitter(220), 85, 0.24, 'sawtooth', 0.18);
+        } else if (ev.element === 'ice') {
+          this.playTone(this.jitter(1280), this.jitter(520), 0.22, 'triangle', 0.2);
+          this.playNoise(0.16, 3200, 0.18, 'highpass');
+        } else if (ev.element === 'holy') {
+          this.playTone(this.jitter(660), this.jitter(1320), 0.24, 'sine', 0.2);
+          this.playTone(this.jitter(990), this.jitter(1660), 0.18, 'triangle', 0.14, 0.04);
+        } else if (ev.element === 'earth') {
+          this.playNoise(0.24, this.jitter(440), 0.25, 'lowpass');
+          this.playTone(this.jitter(160), 68, 0.22, 'triangle', 0.2);
         } else if (ev.element === 'energy' && ev.shape !== 'self') {
-          this.playTone(760, 190, 0.22, 'sawtooth', 0.24);
-          this.playNoise(0.14, 2800, 0.2);
+          this.playTone(this.jitter(780), this.jitter(190), 0.22, 'sawtooth', 0.24);
+          this.playNoise(0.15, 2900, 0.2, 'bandpass');
         } else if (ev.element === 'physical' && ev.shape !== 'self') {
-          this.playNoise(0.18, 1200, 0.26);
-          this.playTone(300, 110, 0.18, 'square', 0.22);
-        } else if (ev.spellId === 'arcane_shield' || ev.spellId === 'iron_guard') {
-          this.playTone(340, 720, 0.28, 'triangle', 0.22);
+          this.playNoise(0.19, this.jitter(1280), 0.26);
+          this.playTone(this.jitter(310), 108, 0.18, 'square', 0.2);
+        } else if (ev.spellId === 'arcane_shield' || ev.spellId === 'iron_guard' || ev.spellId === 'radiant_ward') {
+          this.playTone(340, 740, 0.26, 'triangle', 0.22);
         } else {
-          this.playTone(440, 680, 0.16, 'triangle', 0.18);
+          this.playTone(this.jitter(440), this.jitter(680), 0.16, 'triangle', 0.17);
         }
         break;
+
+      case 'telegraph_started':
+        if (ev.kind === 'fire_wave' || ev.isBoss) {
+          if (this.canPlay('tele_wave', 220)) {
+            // Audible inhale/charge cue so player reacts diagonally!
+            this.playTone(140, 320, 0.28, 'sine', ev.isBoss ? 0.22 : 0.14);
+            this.playNoise(0.22, ev.element === 'death' ? 520 : 980, 0.12);
+          }
+        } else if (ev.kind === 'life_drain' || ev.kind === 'mana_drain') {
+          if (this.canPlay('tele_drain', 240)) {
+            this.playTone(380, 560, 0.2, 'sine', 0.12);
+          }
+        }
+        break;
+
+      case 'monster_vanished':
+        if (this.canPlay('vanish', 180)) {
+          this.playNoise(0.22, 1400, 0.2, 'bandpass', 1.1);
+          this.playTone(460, 140, 0.2, 'sine', 0.14);
+        }
+        break;
+
       case 'monster_wave_fired':
-        if (this.canPlay('dragon_wave', 180)) {
-          this.playNoise(0.35, 520, 0.34);
-          this.playTone(170, 55, 0.34, 'sawtooth', 0.24);
+        if (this.canPlay('dragon_wave', 170)) {
+          if (ev.element === 'death') {
+            this.playTone(280, 72, 0.36, 'sawtooth', 0.26);
+            this.playNoise(0.32, 420, 0.26, 'lowpass');
+          } else if (ev.element === 'earth') {
+            this.playNoise(0.34, 680, 0.28, 'bandpass');
+            this.playTone(210, 88, 0.3, 'triangle', 0.22);
+          } else {
+            this.playNoise(0.36, 540, 0.34);
+            this.playTone(175, 55, 0.34, 'sawtooth', 0.24);
+          }
         }
         break;
+
       case 'potion_used':
-        if (this.canPlay('potion', 120)) {
-          this.playTone(360, 620, 0.14, 'sine', 0.2);
+        if (this.canPlay('potion', 110)) {
+          this.playTone(this.jitter(360), this.jitter(640), 0.14, 'sine', 0.2);
+          this.playTone(this.jitter(520), this.jitter(790), 0.1, 'triangle', 0.1, 0.05);
         }
         break;
+
+      case 'loot_dropped':
+        if (ev.isRare && this.canPlay('rare_drop', 180)) {
+          // Iconic Diablo II / Tibia metallic rare relic drop chime!
+          this.playTone(1046, 1046, 0.18, 'triangle', 0.22);
+          this.playTone(1568, 1568, 0.28, 'sine', 0.24, 0.07);
+          this.playTone(2093, 2093, 0.32, 'sine', 0.16, 0.14);
+        }
+        break;
+
       case 'loot_collected':
-        if (this.canPlay('loot', 65)) {
-          this.playTone(ev.isRare ? 740 : 1120, ev.isRare ? 1480 : 1380, ev.isRare ? 0.24 : 0.08, 'triangle', ev.isRare ? 0.25 : 0.13);
+        if (this.canPlay('loot', 55)) {
+          if (ev.isRare) {
+            this.playTone(784, 1568, 0.24, 'triangle', 0.24);
+            this.playTone(1175, 1760, 0.22, 'sine', 0.16, 0.06);
+          } else {
+            this.playTone(this.jitter(1120), this.jitter(1420), 0.08, 'triangle', 0.13);
+          }
         }
         break;
+
+      case 'cast_failed':
+        if (this.canPlay('cast_fail', 240)) {
+          this.playTone(145, 95, 0.11, 'square', 0.14);
+        }
+        break;
+
       case 'level_up':
         this.playTone(440, 660, 0.18, 'triangle', 0.25);
-        setTimeout(() => this.playTone(660, 880, 0.28, 'triangle', 0.28), 140);
+        this.playTone(660, 880, 0.28, 'triangle', 0.28, 0.14);
+        this.playTone(880, 1175, 0.34, 'sine', 0.2, 0.26);
         break;
+
       case 'boss_spawned':
         this.playTone(130, 98, 0.7, 'sawtooth', 0.34);
-        setTimeout(() => this.playTone(110, 75, 0.85, 'sawtooth', 0.32), 320);
+        this.playTone(110, 75, 0.85, 'sawtooth', 0.32, 0.32);
         break;
+
       case 'player_died':
         this.playTone(220, 62, 0.65, 'sawtooth', 0.3);
+        this.playTone(165, 48, 0.8, 'triangle', 0.24, 0.22);
         break;
     }
   }

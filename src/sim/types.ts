@@ -72,6 +72,8 @@ export interface PlayerState {
   isMoving: boolean;
   /** Brief attack lunge recoil visual timer */
   attackRecoilTimer: number;
+  /** Direction of the latest melee/spell attack for accurate forward lunge recoil */
+  attackAngle: number;
   /** True when promoted (Elite Knight / Master Sorcerer / Royal Paladin / Elder Druid) */
   isPromoted: boolean;
   /** Active Temple Blessings carried into this expedition */
@@ -100,6 +102,7 @@ export interface TelegraphState {
   targetY: number;
   range: number;
   spread: number;
+  element: ElementType;
 }
 
 export interface MonsterEntity {
@@ -139,8 +142,10 @@ export interface ProjectileEntity {
   hitIds?: number[];
   /** Shared volley cast ID to attenuate 2nd/3rd arrows hitting the same target */
   volleyCastId?: number;
-  /** Optional secondary hybrid 50/50 element for elemental weapons */
+  /** Optional secondary hybrid 70/30 element for elemental weapons */
   hybridElement?: ElementType;
+  /** True when rolled as a critical strike (e.g. Royal Paladin passive) */
+  crit?: boolean;
   /** Exact attacker label for clear death attribution (e.g. "Dragon's Fireball") */
   sourceName?: string;
   appliesStatus?: { type: StatusEffectType; duration: number; magnitude: number };
@@ -265,6 +270,35 @@ export type SimEvent =
       spread: number;
       element: ElementType;
     }
+  | {
+      type: 'auto_attack';
+      kind: 'melee' | 'arrow' | 'bolt';
+      x: number;
+      y: number;
+      angle: number;
+      range: number;
+      element: ElementType;
+      cleave?: boolean;
+      crit?: boolean;
+    }
+  | {
+      type: 'telegraph_started';
+      kind: TelegraphState['kind'];
+      x: number;
+      y: number;
+      element: ElementType;
+      isBoss: boolean;
+    }
+  | { type: 'monster_vanished'; x: number; y: number; toX: number; toY: number }
+  | {
+      type: 'monster_killed';
+      monsterDefId: string;
+      x: number;
+      y: number;
+      isBoss: boolean;
+      bloodType: 'red' | 'green' | 'fire';
+    }
+  | { type: 'loot_dropped'; itemId: string; isRare: boolean; x: number; y: number }
   | { type: 'potion_used'; kind: 'hp' | 'mp'; x: number; y: number; amount: number }
   | { type: 'loot_collected'; itemId: string; label: string; count: number; isRare: boolean; x: number; y: number }
   | { type: 'server_log'; tone: 'loot' | 'raid' | 'system' | 'danger'; text: string }
@@ -273,7 +307,7 @@ export type SimEvent =
   | { type: 'floor_cleared'; floorNumber: number }
   | {
       type: 'cast_failed';
-      reason: 'no_mana' | 'exhausted' | 'no_rune' | 'guarded';
+      reason: 'no_mana' | 'exhausted' | 'no_rune' | 'guarded' | 'blocked';
       x: number;
       y: number;
       label: string;

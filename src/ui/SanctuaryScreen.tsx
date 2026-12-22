@@ -52,7 +52,11 @@ type DrawerId = SanctuaryStationId | null;
 
 const TEMPLE_SHOP_IDS = [
   'health_potion',
+  'strong_health_potion',
   'mana_potion',
+  'strong_mana_potion',
+  'ham',
+  'dragon_ham',
   'rune_fireball',
   'rune_frost_nova',
   'rune_vitality',
@@ -108,6 +112,8 @@ export function SanctuaryScreen({
   const [stagedEquipment, setStagedEquipment] = useState<Partial<Record<EquipmentSlot, string>>>({});
   const [stagedBackpack, setStagedBackpack] = useState<InventoryStack[]>([]);
   const [activeDrawer, setActiveDrawer] = useState<DrawerId>(null);
+  const [bestiaryTab, setBestiaryTab] = useState<'monsters' | 'codex'>('monsters');
+  const [mobileChatOpen, setMobileChatOpen] = useState(false);
   const [nearestStation, setNearestStation] = useState<SanctuaryStationZone | null>(null);
   const [chatInput, setChatInput] = useState('');
   const [chatMessages, setChatMessages] = useState<SanctuaryChatMessage[]>([]);
@@ -470,7 +476,7 @@ export function SanctuaryScreen({
   };
 
   // Depot economy actions (identical transactional guarantees to DepotScreen)
-  const buyTempleItem = (itemId: string) => {
+  const buyTempleItem = (itemId: string, alsoStage = false) => {
     const def = getItemDef(itemId);
     if (!def || depot.gold < def.shopPrice) return;
     const next: DepotState = {
@@ -480,6 +486,19 @@ export function SanctuaryScreen({
     };
     saveDepot(next);
     onUpdateDepot(next);
+    if (alsoStage) {
+      if (def.category === 'equipment' && def.slot) {
+        setStagedEquipment((prev) => ({ ...prev, [def.slot!]: itemId }));
+      } else {
+        setStagedBackpack((prev) => {
+          const copy = prev.map((s) => ({ ...s }));
+          const found = copy.find((s) => s.itemId === itemId);
+          if (found) found.count += 1;
+          else copy.push({ itemId, count: 1 });
+          return copy;
+        });
+      }
+    }
   };
 
   const sellFromVault = (itemId: string) => {
@@ -583,24 +602,24 @@ export function SanctuaryScreen({
           style={{
             pointerEvents: 'auto',
             width: '100%',
-            maxWidth: '1240px',
-            padding: '8px 14px',
+            maxWidth: '1380px',
+            padding: '7px 12px',
             display: 'flex',
             alignItems: 'center',
             justifyContent: 'space-between',
-            gap: '12px',
-            flexWrap: 'wrap',
+            gap: '8px',
+            flexWrap: touchControlsActive ? 'wrap' : 'nowrap',
           }}
         >
           <BaroqueCorners size={9} />
 
           {/* Left: Back + Temple Emblem */}
-          <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: '10px', flexShrink: 0 }}>
             <button
               type="button"
               onClick={onBackToTitle}
               className="rpg-icon-btn"
-              style={{ width: 'auto', padding: '0 10px', fontSize: '9px' }}
+              style={{ width: 'auto', padding: '0 8px', fontSize: '9px' }}
             >
               ← TITLE
             </button>
@@ -608,26 +627,27 @@ export function SanctuaryScreen({
               <div
                 style={{
                   fontFamily: 'var(--font-title)',
-                  fontSize: '18px',
-                  letterSpacing: '2px',
+                  fontSize: '15px',
+                  letterSpacing: '1.6px',
                   color: 'var(--ui-gold-bright)',
                   textShadow: '2px 2px 0 #09070c',
                   lineHeight: 1.05,
+                  whiteSpace: 'nowrap',
                 }}
               >
-                ASHGATE TEMPLE SANCTUARY
+                ASHGATE TEMPLE
               </div>
-              <div style={{ fontSize: '8px', color: '#b5acc2', marginTop: '2px' }}>
-                GATHERING HALL • SAFE ZONE • WALK WITH WASD OR USE QUICK STATIONS
+              <div style={{ fontSize: '7.5px', color: '#b5acc2', marginTop: '2px', whiteSpace: 'nowrap' }}>
+                SAFE ZONE • WASD OR QUICK STATIONS
               </div>
             </div>
           </div>
 
           {/* Center: 1-Click Veteran Quick-Access Station Buttons */}
-          <div style={{ display: 'flex', alignItems: 'center', gap: '6px', flexWrap: 'wrap' }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: '5px', flexWrap: touchControlsActive ? 'wrap' : 'nowrap' }}>
             {(
               [
-                { id: 'vault' as const, label: 'IRON VAULT', accent: '#f0c75e', badge: riskedItemCount > 0 ? `+${riskedItemCount}` : null },
+                { id: 'vault' as const, label: 'VAULT', accent: '#f0c75e', badge: riskedItemCount > 0 ? `+${riskedItemCount}` : null },
                 { id: 'merchant' as const, label: 'MERCHANT', accent: '#4ade80', badge: null },
                 { id: 'vocation' as const, label: 'VOCATIONS', accent: '#60a5fa', badge: depot.promotedVocations.includes(vocationId) ? `★${voc.name.slice(0, 3).toUpperCase()}` : voc.name.slice(0, 3).toUpperCase() },
                 { id: 'blessings' as const, label: 'BLESSINGS', accent: '#f97316', badge: `${depot.activeBlessings.length}/3` },
@@ -645,13 +665,14 @@ export function SanctuaryScreen({
                   }}
                   className={active ? 'rpg-gold-frame' : 'rpg-well'}
                   style={{
-                    padding: '6px 12px',
+                    padding: '6px 9px',
                     fontSize: '9px',
                     color: active ? '#fef08a' : btn.accent,
                     cursor: 'pointer',
                     display: 'inline-flex',
                     alignItems: 'center',
-                    gap: '6px',
+                    gap: '5px',
+                    whiteSpace: 'nowrap',
                   }}
                 >
                   <span>{btn.label}</span>
@@ -674,7 +695,7 @@ export function SanctuaryScreen({
           </div>
 
           {/* Right: Music Toggle + Vault Gold + Direct Catacombs Descent CTA */}
-          <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: '6px', flexShrink: 0 }}>
             {onToggleMusic && (
               <button
                 type="button"
@@ -688,19 +709,20 @@ export function SanctuaryScreen({
             <div
               className="rpg-well"
               style={{
-                padding: '5px 10px',
+                padding: '5px 9px',
                 display: 'flex',
                 alignItems: 'center',
-                gap: '7px',
+                gap: '6px',
                 borderColor: '#c89b3c',
+                whiteSpace: 'nowrap',
               }}
             >
               <img
                 src="/assets/loot/loot_gold.png"
                 alt="Gold"
-                style={{ width: '18px', height: '18px', imageRendering: 'pixelated' }}
+                style={{ width: '16px', height: '16px', imageRendering: 'pixelated', objectFit: 'contain' }}
               />
-              <span style={{ fontSize: '12px', color: 'var(--ui-gold-bright)' }}>{depot.gold} gp</span>
+              <span style={{ fontSize: '11px', color: 'var(--ui-gold-bright)' }}>{depot.gold} gp</span>
             </div>
 
             <button
@@ -708,25 +730,45 @@ export function SanctuaryScreen({
               onClick={() => (depot.unlockedMaxFloor > 1 ? setActiveDrawer('stairs') : handleLaunch(1))}
               className="rpg-gold-frame rpg-cta"
               style={{
-                padding: '8px 16px',
+                padding: '7px 12px',
                 background: 'linear-gradient(180deg, #8b1e24 0%, #5a1015 100%)',
                 color: '#fef08a',
-                fontSize: '10px',
-                letterSpacing: '1px',
+                fontSize: '9px',
+                letterSpacing: '0.8px',
                 cursor: 'pointer',
                 display: 'inline-flex',
                 alignItems: 'center',
-                gap: '7px',
+                gap: '6px',
+                whiteSpace: 'nowrap',
               }}
             >
-              <SwordIcon size={12} color="#fef08a" />
+              <SwordIcon size={11} color="#fef08a" />
               {depot.unlockedMaxFloor > 1 ? `DESCEND (-${selectedFloor}) →` : 'DESCEND →'}
             </button>
           </div>
         </div>
       </header>
 
-      {/* BOTTOM-LEFT: INTERACTIVE SANCTUARY GATHERING CHAT BOX */}
+      {/* BOTTOM-LEFT: INTERACTIVE SANCTUARY GATHERING CHAT BOX (collapsible on touch/mobile so it never collides with joystick!) */}
+      {touchControlsActive && !mobileChatOpen ? (
+        <button
+          type="button"
+          onClick={() => setMobileChatOpen(true)}
+          className="rpg-iron-panel"
+          style={{
+            position: 'fixed',
+            left: '14px',
+            bottom: '14px',
+            zIndex: 12,
+            padding: '7px 12px',
+            fontSize: '9px',
+            color: '#fef08a',
+            cursor: 'pointer',
+          }}
+        >
+          CHAT ({peerCount})
+        </button>
+      ) : (
       <aside
         className="rpg-iron-panel"
         style={{
@@ -735,7 +777,7 @@ export function SanctuaryScreen({
           bottom: '14px',
           width: '364px',
           maxWidth: 'calc(100vw - 28px)',
-          zIndex: 12,
+          zIndex: touchControlsActive ? 22 : 12,
           padding: '8px',
           display: 'flex',
           flexDirection: 'column',
@@ -743,6 +785,24 @@ export function SanctuaryScreen({
         }}
       >
         <BaroqueCorners size={8} />
+        {touchControlsActive && (
+          <button
+            type="button"
+            onClick={() => setMobileChatOpen(false)}
+            style={{
+              position: 'absolute',
+              top: '4px',
+              right: '6px',
+              background: 'none',
+              border: 'none',
+              color: '#f87171',
+              fontSize: '10px',
+              cursor: 'pointer',
+            }}
+          >
+            ✕
+          </button>
+        )}
         <div
           style={{
             display: 'flex',
@@ -840,6 +900,7 @@ export function SanctuaryScreen({
           </button>
         </form>
       </aside>
+      )}
 
       {/* BOTTOM-CENTER: LIVE HERO SUMMARY & PROXIMITY INTERACTION PILL */}
       <div
@@ -1272,37 +1333,74 @@ export function SanctuaryScreen({
                     if (!def) return null;
                     const canAfford = depot.gold >= def.shopPrice;
                     return (
-                      <button
+                      <div
                         key={id}
-                        type="button"
-                        aria-disabled={!canAfford}
-                        onClick={() => canAfford && buyTempleItem(id)}
                         onMouseEnter={() =>
                           setInspected({
                             kind: 'item',
                             def,
                             hint: canAfford
-                              ? `Click to buy for ${def.shopPrice} gp into your Iron Vault.`
+                              ? `Buy for ${def.shopPrice} gp into Vault or Buy & Pack straight into your run!`
                               : `Need ${def.shopPrice} gp (you have ${depot.gold} gp).`,
                           })
                         }
                         onMouseLeave={() => setInspected(null)}
                         className="rpg-slot"
                         style={{
-                          padding: '10px 8px',
+                          padding: '8px 6px',
                           display: 'flex',
                           flexDirection: 'column',
                           alignItems: 'center',
-                          gap: '5px',
-                          cursor: canAfford ? 'pointer' : 'help',
+                          gap: '4px',
                           opacity: canAfford ? 1 : 0.48,
                           borderColor: canAfford ? RARITY_BORDER[def.rarity] : undefined,
                         }}
                       >
-                        <img src={getItemIconUrl(id)} alt={def.name} style={{ width: '36px', height: '36px', imageRendering: 'pixelated' }} />
-                        <span style={{ fontSize: '9px', color: def.colorHex, textAlign: 'center' }}>{def.name}</span>
-                        <span style={{ fontSize: '10px', color: canAfford ? '#f0c75e' : '#9c92aa' }}>{def.shopPrice} gp</span>
-                      </button>
+                        <img
+                          src={getItemIconUrl(id)}
+                          alt={def.name}
+                          style={{ width: '34px', height: '34px', imageRendering: 'pixelated', objectFit: 'contain' }}
+                        />
+                        <span style={{ fontSize: '9px', color: def.colorHex, textAlign: 'center', lineHeight: 1.15 }}>
+                          {def.name}
+                        </span>
+                        <span style={{ fontSize: '9px', color: canAfford ? '#f0c75e' : '#9c92aa' }}>
+                          {def.shopPrice} gp
+                        </span>
+                        <div style={{ display: 'flex', gap: '4px', width: '100%', marginTop: '2px' }}>
+                          <button
+                            type="button"
+                            disabled={!canAfford}
+                            onClick={() => canAfford && buyTempleItem(id, false)}
+                            className="rpg-well"
+                            style={{
+                              flex: 1,
+                              padding: '3px 2px',
+                              fontSize: '8px',
+                              color: '#e2dce9',
+                              cursor: canAfford ? 'pointer' : 'not-allowed',
+                            }}
+                          >
+                            VAULT
+                          </button>
+                          <button
+                            type="button"
+                            disabled={!canAfford}
+                            onClick={() => canAfford && buyTempleItem(id, true)}
+                            className="rpg-well"
+                            style={{
+                              flex: 1,
+                              padding: '3px 2px',
+                              fontSize: '8px',
+                              color: '#4ade80',
+                              borderColor: canAfford ? '#4ade80' : undefined,
+                              cursor: canAfford ? 'pointer' : 'not-allowed',
+                            }}
+                          >
+                            +PACK
+                          </button>
+                        </div>
+                      </div>
                     );
                   })}
                 </div>
@@ -1534,10 +1632,28 @@ export function SanctuaryScreen({
 
             {/* BESTIARY & RELIC CODEX DRAWER */}
             {activeDrawer === 'bestiary' && (
-              <BestiaryDrawer depot={depot} onUpdateProfile={updateProfile} />
+              <BestiaryDrawer
+                depot={depot}
+                onUpdateProfile={updateProfile}
+                onTabChange={(t) => setBestiaryTab(t)}
+                onInspectItem={(rid) => {
+                  if (!rid) {
+                    setInspected(null);
+                    return;
+                  }
+                  const def = getItemDef(rid);
+                  if (def) {
+                    setInspected({ kind: 'item', def, hint: 'Permanent Relic Codex Discovery' });
+                  }
+                }}
+              />
             )}
 
-            {/* Shared Gilded Item / Spell Inspector Bar */}
+            {/* Shared Gilded Item / Spell Inspector Bar (shown only on drawers that support hover inspection!) */}
+            {(activeDrawer === 'vault' ||
+              activeDrawer === 'merchant' ||
+              activeDrawer === 'vocation' ||
+              (activeDrawer === 'bestiary' && bestiaryTab === 'codex')) && (
             <div
               className="rpg-well"
               style={{
@@ -1562,7 +1678,7 @@ export function SanctuaryScreen({
                       flexShrink: 0,
                     }}
                   >
-                    <img src={getItemIconUrl(inspected.def.id)} alt={inspected.def.name} style={{ width: '30px', height: '30px', imageRendering: 'pixelated' }} />
+                    <img src={getItemIconUrl(inspected.def.id)} alt={inspected.def.name} style={{ width: '30px', height: '30px', imageRendering: 'pixelated', objectFit: 'contain' }} />
                   </div>
                   <div>
                     <div style={{ fontSize: '10px', color: inspected.def.colorHex, display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
@@ -1581,7 +1697,7 @@ export function SanctuaryScreen({
               ) : inspected?.kind === 'spell' ? (
                 <>
                   <div className="rpg-slot" style={{ width: '38px', height: '38px', display: 'grid', placeItems: 'center', borderColor: inspected.spell.colorHex, flexShrink: 0 }}>
-                    <img src={getActionIconUrl(inspected.spell.id)} alt={inspected.spell.name} style={{ width: '30px', height: '30px', imageRendering: 'pixelated' }} />
+                    <img src={getActionIconUrl(inspected.spell.id)} alt={inspected.spell.name} style={{ width: '30px', height: '30px', imageRendering: 'pixelated', objectFit: 'contain' }} />
                   </div>
                   <div>
                     <div style={{ fontSize: '10px', color: inspected.spell.glowHex, display: 'flex', alignItems: 'center', gap: '8px' }}>
@@ -1600,6 +1716,7 @@ export function SanctuaryScreen({
                 </div>
               )}
             </div>
+            )}
           </div>
         </div>
       )}

@@ -171,11 +171,20 @@ export function App() {
     simRef.current = sim;
     inputRef.current.setUnlockedSpells(sim.player.unlockedSpells);
 
+    const startFloorDef = getFloorDef(activeRun.floorNumber);
+    const floorTip =
+      activeRun.floorNumber >= 4
+        ? 'Reveal Shadow Warlocks with AoE and dodge the Abyssal Overlord!'
+        : activeRun.floorNumber === 3
+          ? 'Use Frost Nova Runes against Fire-immunes and dodge Pyre Wyrm Ignis!'
+          : activeRun.floorNumber === 2
+            ? 'Swap Dwarven Ring [R] vs Drunk Banshees and watch Arch-Lich Malakor!'
+            : 'Stand diagonally against Dragons and watch the 2-target Shield Break!';
     setServerLog([
       {
         id: logIdRef.current++,
         tone: 'system',
-        text: `Welcome, ${activeRun.vocationId.toUpperCase()}. Survive the Catacombs — stand diagonally against Dragons!`,
+        text: `Welcome, ${activeRun.vocationId.toUpperCase()}. Floor -${startFloorDef.floorNumber}: ${startFloorDef.name} — ${floorTip}`,
       },
     ]);
     setHud(buildHudSnapshot(sim));

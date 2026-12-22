@@ -1,5 +1,6 @@
 import type { DepotState } from '../storage/persistence';
-import { SwordIcon } from './PixelIcons';
+import { BaroqueCorners } from './BaroqueFrame';
+import { ShieldIcon, StarIcon, SwordIcon } from './PixelIcons';
 
 interface LandingScreenProps {
   depot: DepotState;
@@ -17,17 +18,20 @@ export function LandingScreen({ depot, onEnterTemple, onQuickDescend }: LandingS
 
   return (
     <div
+      className="rpg-landing-shell"
       style={{
         position: 'relative',
         width: '100vw',
-        height: '100vh',
-        overflow: 'hidden',
+        minHeight: '100vh',
+        overflowX: 'hidden',
+        overflowY: 'auto',
         backgroundColor: '#09070c',
         display: 'flex',
         flexDirection: 'column',
         alignItems: 'center',
         justifyContent: 'space-between',
-        padding: '34px 24px 28px',
+        padding: '28px 24px 24px',
+        gap: '14px',
       }}
     >
       {/* Full-bleed AI Catacombs Key Art Backdrop */}
@@ -109,13 +113,14 @@ export function LandingScreen({ depot, onEnterTemple, onQuickDescend }: LandingS
         </div>
 
         <h1
+          className="rpg-landing-title"
           style={{
             fontFamily: 'var(--font-title)',
-            fontSize: 'clamp(42px, 6vw, 68px)',
+            fontSize: 'clamp(32px, 5.8vw, 68px)',
             fontWeight: 900,
             letterSpacing: '4px',
             margin: 0,
-            lineHeight: 1.05,
+            lineHeight: 1.04,
             background: 'linear-gradient(180deg, #fff3c4 0%, #f0c75e 48%, #a6731f 100%)',
             WebkitBackgroundClip: 'text',
             WebkitTextFillColor: 'transparent',
@@ -126,23 +131,29 @@ export function LandingScreen({ depot, onEnterTemple, onQuickDescend }: LandingS
         </h1>
 
         <div
+          className="rpg-landing-divider"
           style={{
             width: '320px',
+            maxWidth: '75vw',
             height: '3px',
-            margin: '14px 0 16px',
+            margin: '12px 0 14px',
             background: 'linear-gradient(90deg, transparent, #c89b3c 25%, #fef08a 50%, #c89b3c 75%, transparent)',
           }}
         />
 
         <p
+          className="rpg-landing-subtitle"
           style={{
             fontFamily: 'var(--font-log)',
-            fontSize: '21px',
-            color: '#ebe4f2',
-            textShadow: '1px 2px 4px #000',
-            margin: '0 0 26px',
-            maxWidth: '640px',
-            lineHeight: 1.25,
+            fontSize: '20px',
+            color: '#f3eef9',
+            textShadow: '0 2px 6px #000, 1px 1px 0 #09070c',
+            margin: '0 0 22px',
+            padding: '8px 18px',
+            maxWidth: '660px',
+            lineHeight: 1.24,
+            background: 'radial-gradient(ellipse at center, rgba(10, 7, 16, 0.78) 0%, rgba(10, 7, 16, 0.45) 75%, transparent 100%)',
+            borderRadius: '6px',
           }}
         >
           Body-blocking swarms, 2-target shield breaks, and Dragon fire waves. Manage your Mana,
@@ -192,13 +203,14 @@ export function LandingScreen({ depot, onEnterTemple, onQuickDescend }: LandingS
 
       {/* BOTTOM: 3 Hardcore Pillars Strip */}
       <div
+        className="rpg-landing-pillars"
         style={{
           position: 'relative',
           zIndex: 2,
           display: 'grid',
           gridTemplateColumns: 'repeat(3, 1fr)',
           gap: '12px',
-          maxWidth: '940px',
+          maxWidth: '960px',
           width: '100%',
         }}
       >
@@ -207,28 +219,34 @@ export function LandingScreen({ depot, onEnterTemple, onQuickDescend }: LandingS
             title: '2-TARGET SHIELD BREAK',
             body: 'Get boxed in by 3+ monsters and your shield shatters. Carve escape lanes with Arcane Walls.',
             accent: '#ef4444',
+            icon: <ShieldIcon size={12} color="#ef4444" />,
           },
           {
             title: 'FOUR DISTINCT VOCATIONS',
             body: 'Master Knight cleaves, Paladin spears, Sorcerer storms, or Druid Frost & Briar Walls.',
             accent: '#60a5fa',
+            icon: <SwordIcon size={12} color="#60a5fa" />,
           },
           {
             title: 'HARDCORE EXTRACTION STAKES',
-            body: 'Slay Cinderlord and extract relics to your Depot—or die without an Amulet of Loss and lose it all.',
+            body: 'Slay Raid Bosses across 4 Floors and extract relics to your Depot—or die without an Amulet of Loss.',
             accent: '#f0c75e',
+            icon: <StarIcon size={12} color="#f0c75e" />,
           },
         ].map((card) => (
           <div
             key={card.title}
-            className="rpg-frame"
+            className="rpg-iron-panel"
             style={{
+              position: 'relative',
               padding: '10px 14px',
-              backgroundColor: 'rgba(18, 15, 23, 0.88)',
+              backgroundColor: 'rgba(16, 13, 22, 0.9)',
             }}
           >
-            <div style={{ fontSize: '10px', color: card.accent, marginBottom: '4px' }}>
-              {card.title}
+            <BaroqueCorners size={7} color={card.accent} />
+            <div style={{ fontSize: '10px', color: card.accent, marginBottom: '4px', display: 'flex', alignItems: 'center', gap: '6px' }}>
+              {card.icon}
+              <span>{card.title}</span>
             </div>
             <div style={{ fontFamily: 'var(--font-log)', fontSize: '15px', color: '#c4bcd0', lineHeight: 1.15 }}>
               {card.body}

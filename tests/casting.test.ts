@@ -84,38 +84,54 @@ describe('Cooldown Groups, Input Buffering & Expanded Spells', () => {
     expect(sim.map.isTileBlocked(tx, ty)).toBe(false);
   });
 
-  it('lets Knight Iron Guard reduce incoming damage by 60% while halting auto-attacks', () => {
+  it('lets Knight Iron Guard reduce incoming damage by 60% while cutting attack power to 50%', () => {
     const sim = new GameSimulation({ vocationId: 'knight', seed: 105 });
     sim.player.unlockedSpells.push('iron_guard');
+
+    // Measure unguarded baseline melee hit vs guarded melee hit
+    const unguardedTarget = sim.spawnMonster('cyclops', sim.player.x + 36, sim.player.y);
+    const startUnguarded = unguardedTarget.hp;
+    sim.player.autoAttackTimer = 0;
+    sim.step(
+      { moveX: 0, moveY: 0, aimWorldX: unguardedTarget.x, aimWorldY: unguardedTarget.y, actions: [] },
+      FIXED_DT,
+    );
+    const normalDmg = startUnguarded - unguardedTarget.hp;
+
     const res = tryCastSpell(sim, 'iron_guard', sim.player.x, sim.player.y);
     expect(res).toBe('executed');
     expect(sim.player.statuses.some((s) => s.type === 'iron_guard')).toBe(true);
 
-    // Enemy adjacent should NOT be auto-attacked while Iron Guard is active
-    const target = sim.spawnMonster('cyclops', sim.player.x + 36, sim.player.y);
-    const startMonsterHp = target.hp;
+    const hpBeforeGuarded = unguardedTarget.hp;
     sim.player.autoAttackTimer = 0;
     sim.step(
-      { moveX: 0, moveY: 0, aimWorldX: target.x, aimWorldY: target.y, actions: [] },
+      { moveX: 0, moveY: 0, aimWorldX: unguardedTarget.x, aimWorldY: unguardedTarget.y, actions: [] },
       FIXED_DT,
     );
-    expect(target.hp).toBe(startMonsterHp);
+    const guardedDmg = hpBeforeGuarded - unguardedTarget.hp;
+    expect(guardedDmg).toBeGreaterThan(0);
+    expect(guardedDmg).toBeLessThan(normalDmg * 0.7);
   });
 });
 
 describe('Smart Target-Lock, Aim Assist & TAB Cycling', () => {
-  it('guides locked single-target projectiles directly at the locked monster even when cursor points away', () => {
+  it('guides locked single-target projectiles on quick-tap/near-aim while honoring deliberate cursor aim away', () => {
     const sim = new GameSimulation({ vocationId: 'paladin', seed: 201 });
     const target = sim.spawnMonster('skeleton', sim.player.x + 120, sim.player.y);
     sim.player.lockedTargetId = target.id;
 
-    // Cursor intentionally points in the opposite direction (left), yet locked Spirit Lance aims right at target!
-    const res = tryCastSpell(sim, 'spirit_lance', sim.player.x - 150, sim.player.y);
-    expect(res).toBe('executed');
-    expect(sim.projectiles.length).toBeGreaterThan(0);
-    const proj = sim.projectiles[0]!;
-    expect(proj.vx).toBeGreaterThan(0);
-    expect(Math.abs(proj.vy)).toBeLessThan(20);
+    // 1. Mobile quick-tap (cursor at player position) snaps straight to locked target (+x)
+    const resTap = tryCastSpell(sim, 'spirit_lance', sim.player.x, sim.player.y);
+    expect(resTap).toBe('executed');
+    expect(sim.projectiles[0]!.vx).toBeGreaterThan(0);
+    expect(Math.abs(sim.projectiles[0]!.vy)).toBeLessThan(20);
+
+    // 2. Deliberately aiming mouse cursor in the opposite direction (-x) honors cursor instead of hijacking!
+    sim.player.groupCooldowns.attack = 0;
+    delete sim.player.spellCooldowns['spirit_lance'];
+    const resCursor = tryCastSpell(sim, 'spirit_lance', sim.player.x - 150, sim.player.y);
+    expect(resCursor).toBe('executed');
+    expect(sim.projectiles[1]!.vx).toBeLessThan(0);
   });
 
   it('strictly honors manualAimOverride (mobile drag-to-aim) instead of snapping to locked target', () => {

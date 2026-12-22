@@ -538,6 +538,7 @@ export function HudOverlay({
                 <div>• <strong>V</strong>: Cure Poison • <strong>F</strong>: Torchlight</div>
                 <div>• <strong>Q / E</strong>: HP / MP Potions</div>
                 <div>• <strong>Z / X / C</strong>: Death / Fireball / Wall Rune</div>
+                <div>• <strong>G / B</strong>: Frost Nova / Vitality Rune</div>
                 <div>• <strong>R</strong>: Quick-Swap Ring • <strong>ESC</strong>: Pause</div>
               </div>
             )}
@@ -851,6 +852,8 @@ export function HudOverlay({
                 fontSize: '16px',
                 lineHeight: 1.18,
                 pointerEvents: 'auto',
+                maskImage: serverLog.length > 5 ? undefined : 'none',
+                WebkitMaskImage: serverLog.length > 5 ? undefined : 'none',
               }}
             >
               {serverLog.slice(-12).map((line) => (

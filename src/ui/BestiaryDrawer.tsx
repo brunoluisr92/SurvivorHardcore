@@ -15,6 +15,8 @@ import { getItemIconUrl } from './spellIcons';
 interface BestiaryDrawerProps {
   depot: DepotState;
   onUpdateProfile: (patch: { heroName?: string; activeTitle?: string }) => void;
+  onInspectItem?: (itemId: string | null) => void;
+  onTabChange?: (tab: 'monsters' | 'codex') => void;
 }
 
 const RARITY_BORDER: Record<string, string> = {
@@ -32,9 +34,15 @@ const TIER_LABEL: Record<0 | 1 | 2 | 3, { text: string; color: string }> = {
   3: { text: 'III • MASTER (+10% DMG • +15% LOOT)', color: '#f0c75e' },
 };
 
-export function BestiaryDrawer({ depot, onUpdateProfile }: BestiaryDrawerProps) {
+export function BestiaryDrawer({ depot, onUpdateProfile, onInspectItem, onTabChange }: BestiaryDrawerProps) {
   const [tab, setTab] = useState<'monsters' | 'codex'>('monsters');
   const [nameDraft, setNameDraft] = useState(depot.heroName);
+
+  const switchTab = (next: 'monsters' | 'codex') => {
+    setTab(next);
+    onInspectItem?.(null);
+    onTabChange?.(next);
+  };
 
   const totalMastered = ALL_BESTIARY_IDS.filter(
     (id) => getBestiaryTier(id, depot.bestiaryKills[id] ?? 0) >= 3,
@@ -58,7 +66,7 @@ export function BestiaryDrawer({ depot, onUpdateProfile }: BestiaryDrawerProps) 
         <div style={{ display: 'flex', gap: '6px' }}>
           <button
             type="button"
-            onClick={() => setTab('monsters')}
+            onClick={() => switchTab('monsters')}
             className={tab === 'monsters' ? 'rpg-gold-frame' : 'rpg-well'}
             style={{
               padding: '6px 14px',
@@ -71,7 +79,7 @@ export function BestiaryDrawer({ depot, onUpdateProfile }: BestiaryDrawerProps) 
           </button>
           <button
             type="button"
-            onClick={() => setTab('codex')}
+            onClick={() => switchTab('codex')}
             className={tab === 'codex' ? 'rpg-gold-frame' : 'rpg-well'}
             style={{
               padding: '6px 14px',
@@ -90,7 +98,7 @@ export function BestiaryDrawer({ depot, onUpdateProfile }: BestiaryDrawerProps) 
       </div>
 
       {tab === 'monsters' ? (
-        <div style={{ display: 'flex', flexDirection: 'column', gap: '12px', maxHeight: '420px', overflowY: 'auto', paddingRight: '4px' }}>
+        <div style={{ display: 'flex', flexDirection: 'column', gap: '12px', maxHeight: 'calc(100vh - 230px)', overflowY: 'auto', paddingRight: '4px' }}>
           {BESTIARY_FLOORS.map((group) => (
             <div key={group.floor} className="rpg-iron-panel" style={{ padding: '10px' }}>
               <div style={{ fontFamily: 'var(--font-title)', fontSize: '12px', color: 'var(--ui-gold-bright)', marginBottom: '8px', letterSpacing: '1px' }}>
@@ -198,7 +206,7 @@ export function BestiaryDrawer({ depot, onUpdateProfile }: BestiaryDrawerProps) 
           ))}
         </div>
       ) : (
-        <div style={{ display: 'flex', flexDirection: 'column', gap: '10px', maxHeight: '420px', overflowY: 'auto', paddingRight: '4px' }}>
+        <div style={{ display: 'flex', flexDirection: 'column', gap: '10px', maxHeight: 'calc(100vh - 295px)', overflowY: 'auto', paddingRight: '4px' }}>
           {/* Hero Name & Sanctuary Hall Title Picker */}
           <div className="rpg-iron-panel" style={{ padding: '10px', display: 'flex', flexDirection: 'column', gap: '8px' }}>
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '10px', flexWrap: 'wrap' }}>
@@ -286,6 +294,8 @@ export function BestiaryDrawer({ depot, onUpdateProfile }: BestiaryDrawerProps) 
                   <div
                     key={rid}
                     className="rpg-slot"
+                    onMouseEnter={() => found && onInspectItem?.(rid)}
+                    onMouseLeave={() => onInspectItem?.(null)}
                     title={found ? `${def.name}: ${def.description}` : `Undiscovered Relic (${def.rarity.toUpperCase()})`}
                     style={{
                       padding: '7px 4px',
@@ -293,6 +303,7 @@ export function BestiaryDrawer({ depot, onUpdateProfile }: BestiaryDrawerProps) 
                       flexDirection: 'column',
                       alignItems: 'center',
                       gap: '4px',
+                      cursor: found ? 'help' : 'default',
                       borderColor: found ? RARITY_BORDER[def.rarity] : undefined,
                       opacity: found ? 1 : 0.42,
                     }}
@@ -304,10 +315,11 @@ export function BestiaryDrawer({ depot, onUpdateProfile }: BestiaryDrawerProps) 
                         width: '32px',
                         height: '32px',
                         imageRendering: 'pixelated',
+                        objectFit: 'contain',
                         filter: found ? 'none' : 'brightness(0.18)',
                       }}
                     />
-                    <span style={{ fontSize: '7.5px', color: found ? def.colorHex : '#7c728d', textAlign: 'center', lineHeight: 1.15 }}>
+                    <span style={{ fontSize: '9px', color: found ? def.colorHex : '#7c728d', textAlign: 'center', lineHeight: 1.15 }}>
                       {found ? def.name : '???'}
                     </span>
                   </div>

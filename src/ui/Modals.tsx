@@ -5,6 +5,7 @@ import { getSpellDef } from '../data/spells';
 import type { UpgradeDef } from '../data/types';
 import { getSpellHotkeyLabel } from '../input/inputManager';
 import type { UserSettings } from '../storage/persistence';
+import { BaroqueCorners } from './BaroqueFrame';
 import type { HudSnapshot } from './hudSnapshot';
 import { ShieldIcon, SkullIcon, StarIcon, SwordIcon } from './PixelIcons';
 import { getActionIconUrl, getItemIconUrl } from './spellIcons';
@@ -21,6 +22,8 @@ const SHRINE_ITEMS = [
   'rune_vitality',
   'rune_barrier',
   'stealth_ring',
+  'serpent_sword',
+  'wand_of_inferno',
   'elven_crossbow',
   'glacial_rod',
   'dragon_shield',
@@ -64,6 +67,7 @@ export function LevelUpModal({
       <div
         className="rpg-gold-frame"
         style={{
+          position: 'relative',
           padding: '22px',
           width: '740px',
           maxWidth: '95vw',
@@ -72,6 +76,7 @@ export function LevelUpModal({
           boxShadow: '0 0 40px rgba(240, 199, 94, 0.25), 0 12px 32px rgba(0,0,0,0.9)',
         }}
       >
+        <BaroqueCorners size={10} />
         <div style={{ textAlign: 'center', marginBottom: '14px' }}>
           <div style={{ fontSize: '10px', letterSpacing: '3px', color: '#4ade80', display: 'inline-flex', alignItems: 'center', gap: '6px' }}>
             <StarIcon size={11} color="#4ade80" />
@@ -238,7 +243,8 @@ export function ShrineModal({
 
   return (
     <div style={backdropStyle}>
-      <div className="rpg-gold-frame" style={{ padding: '20px', width: '780px', maxWidth: '95vw', maxHeight: '92vh', overflowY: 'auto' }}>
+      <div className="rpg-gold-frame" style={{ position: 'relative', padding: '20px', width: '780px', maxWidth: '95vw', maxHeight: '92vh', overflowY: 'auto' }}>
+        <BaroqueCorners size={10} />
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '12px', gap: '12px', flexWrap: 'wrap' }}>
           <div>
             <div style={{ fontSize: '10px', color: '#4ade80' }}>SANCTUARY SHRINE — FLOOR -{hud.floorNumber} CLEARED</div>
@@ -395,7 +401,8 @@ export function PauseModal({
 
   return (
     <div style={backdropStyle}>
-      <div className="rpg-gold-frame" style={{ padding: '20px', width: '540px', maxWidth: '94vw', maxHeight: '92vh', overflowY: 'auto' }}>
+      <div className="rpg-gold-frame" style={{ position: 'relative', padding: '20px', width: '540px', maxWidth: '94vw', maxHeight: '92vh', overflowY: 'auto' }}>
+        <BaroqueCorners size={10} />
         <h2 style={{ fontFamily: 'var(--font-title)', color: 'var(--ui-gold-bright)', margin: '0 0 12px', textAlign: 'center', fontSize: '22px' }}>
           PAUSED — CHARACTER SHEET
         </h2>
@@ -579,7 +586,8 @@ export function RunEndModal({
 
   return (
     <div style={backdropStyle}>
-      <div className="rpg-gold-frame" style={{ padding: '26px', width: '560px', maxWidth: '94vw', maxHeight: '92vh', overflowY: 'auto', textAlign: 'center' }}>
+      <div className="rpg-gold-frame" style={{ position: 'relative', padding: '26px', width: '560px', maxWidth: '94vw', maxHeight: '92vh', overflowY: 'auto', textAlign: 'center' }}>
+        <BaroqueCorners size={10} />
         <h2
           style={{
             fontFamily: 'var(--font-title)',

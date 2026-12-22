@@ -326,13 +326,26 @@ export class SanctuaryRenderer {
       }
     }
 
-    // 2. East Alcove: Merchant Aldric's Supply Stall Counter + Potions/Runes on display
+    // 2. East Alcove: Merchant Aldric's Detailed Wood-Plank & Iron-Bracket Supply Counter
     const counter = new Graphics();
-    counter.rect(584, 214, 16, 86);
-    counter.fill({ color: 0x5c3a21 });
-    counter.stroke({ color: 0x151118, width: 2 });
-    counter.rect(586, 216, 12, 82);
-    counter.fill({ color: 0x7c4d34 });
+    counter.ellipse(592, 302, 13, 5);
+    counter.fill({ color: 0x07050a, alpha: 0.5 });
+    counter.rect(582, 212, 20, 90);
+    counter.fill({ color: 0x4a2c17 });
+    counter.stroke({ color: 0x120d16, width: 2 });
+    counter.rect(585, 215, 14, 84);
+    counter.fill({ color: 0x724529 });
+    for (let py = 224; py < 296; py += 14) {
+      counter.moveTo(585, py);
+      counter.lineTo(599, py);
+      counter.stroke({ color: 0x3b2212, width: 1 });
+    }
+    // Forged brass corner studs
+    counter.rect(583, 213, 4, 4);
+    counter.rect(597, 213, 4, 4);
+    counter.rect(583, 297, 4, 4);
+    counter.rect(597, 297, 4, 4);
+    counter.fill({ color: 0xc89b3c });
     counter.zIndex = 248;
     this.ySortedLayer.addChild(counter);
 
@@ -612,13 +625,21 @@ export class SanctuaryRenderer {
       vis.sprite.scale.set(peer.facing === 'left' ? -psc : psc, psc);
 
       if (peer.speechText && peer.speechRemaining > 0) {
+        // Flip north-edge NPCs (like Priestess Lyssa) downward so bubbles NEVER clip under the header!
+        // Offset cleanly above 2-line <Title> nameplates (-68px) with exact speechBg alignment!
+        const flipBelow = peer.y < 145;
+        const hasTitle = Boolean(peer.title);
+        const bubbleY = flipBelow ? 22 : hasTitle ? -68 : -58;
+        vis.speechText.anchor.set(0.5, flipBelow ? 0 : 1);
+        vis.speechText.y = bubbleY;
         vis.speechText.text = peer.speechText;
         vis.speechText.visible = true;
         vis.speechBg.clear();
         const b = vis.speechText.getLocalBounds();
-        vis.speechBg.roundRect(-b.width / 2 - 5, -55 - b.height - 4, b.width + 10, b.height + 7, 2);
-        vis.speechBg.fill({ color: 0x0c0a0e, alpha: 0.72 });
-        vis.speechBg.stroke({ color: peer.isNpc ? 0x4ade80 : 0x655b75, width: 1, alpha: 0.85 });
+        const bgTop = flipBelow ? bubbleY - 3 : bubbleY - b.height - 4;
+        vis.speechBg.roundRect(-b.width / 2 - 5, bgTop, b.width + 10, b.height + 7, 2);
+        vis.speechBg.fill({ color: 0x0c0a0e, alpha: 0.8 });
+        vis.speechBg.stroke({ color: peer.isNpc ? 0x4ade80 : 0xc89b3c, width: 1, alpha: 0.9 });
       } else {
         vis.speechText.visible = false;
         vis.speechBg.clear();

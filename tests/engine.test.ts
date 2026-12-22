@@ -39,6 +39,7 @@ describe('GameSimulation Hardcore Loop', () => {
       targetY: sim.player.y,
       range: 175,
       spread: 0.36,
+      element: 'fire',
     };
 
     const startHp = sim.player.hp;
@@ -149,17 +150,17 @@ describe('GameSimulation Hardcore Loop', () => {
     expect(sim.player.mana).toBe(4);
   });
 
-  it('blocks Knight attack spells during Iron Guard and applies hybrid Physical+Fire split on Fire Sword vs Dragons', () => {
+  it('attenuates Knight attack spells during Iron Guard and applies 70/30 hybrid Physical+Fire split on Fire Sword vs Dragons', () => {
     const sim = new GameSimulation({ vocationId: 'knight', seed: 304 });
     sim.player.unlockedSpells.push('iron_guard');
     sim.player.equipment.weapon = 'fire_sword';
 
-    // Iron Guard blocks attack spells while guarding
+    // Iron Guard allows fighting at 50% power while guarding
     expect(tryCastSpell(sim, 'iron_guard', sim.player.x, sim.player.y)).toBe('executed');
     sim.player.groupCooldowns.attack = 0;
-    expect(tryCastSpell(sim, 'whirlwind_cleave', sim.player.x, sim.player.y)).toBe('unavailable');
+    expect(tryCastSpell(sim, 'whirlwind_cleave', sim.player.x, sim.player.y)).toBe('executed');
 
-    // Clear Iron Guard and verify Fire Sword still damages a Fire-immune Dragon via 50% Physical split
+    // Clear Iron Guard and verify Fire Sword still damages a Fire-immune Dragon via 70% Physical split
     sim.player.statuses = [];
     const dragon = sim.spawnMonster('dragon', sim.player.x + 36, sim.player.y);
     const hpBefore = dragon.hp;
@@ -168,13 +169,18 @@ describe('GameSimulation Hardcore Loop', () => {
     expect(dragon.hp).toBeLessThan(hpBefore);
   });
 
-  it('scales Floor -2 monster HP by +25% when descending deeper', () => {
+  it('uses authored monster HP across Floors -1 to -4 (no double scaling) and grants Waypoint baseline upgrades', () => {
     const sim = new GameSimulation({ vocationId: 'knight', seed: 305 });
     const f1Dragon = sim.spawnMonster('dragon', sim.player.x + 120, sim.player.y);
     const f1Hp = f1Dragon.maxHp;
 
     sim.descendDeeper();
     const f2Dragon = sim.spawnMonster('dragon', sim.player.x + 120, sim.player.y);
-    expect(f2Dragon.maxHp).toBe(Math.round(f1Hp * 1.25));
+    expect(f2Dragon.maxHp).toBe(f1Hp);
+
+    // Waypoint Floor -4 starts with 7 baseline upgrade stacks instead of 0!
+    const wp4 = new GameSimulation({ vocationId: 'sorcerer', floorNumber: 4, isPromoted: true, seed: 306 });
+    const totalStacks = Object.values(wp4.player.upgradeStacks).reduce((a, b) => a + b, 0);
+    expect(totalStacks).toBe(7);
   });
 });

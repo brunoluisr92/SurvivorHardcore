@@ -68,7 +68,7 @@ export const UPGRADES: UpgradeDef[] = [
   {
     id: 'volley_mastery',
     name: 'Quiver Precision',
-    description: '+18% Spirit Lance & Piercing Volley damage and +10% Speed.',
+    description: '+18% Spirit Lance & Piercing Volley damage and +12 Movement Speed.',
     vocation: 'paladin',
     maxStacks: 3,
     tag: 'offense',

@@ -20,6 +20,7 @@ export interface DerivedPlayerStats {
   fireResist: number;
   earthResist: number;
   deathResist: number;
+  energyResist: number;
   physicalResist: number;
   manaRegenBonus: number;
   attackSpeedMult: number;
@@ -52,7 +53,9 @@ export function computePlayerStats(player: PlayerState): DerivedPlayerStats {
   let fireResist = 0;
   let earthResist = 0;
   let deathResist = 0;
+  let energyResist = 0;
   let physicalResist = 0;
+  let heavyArmorCount = 0;
   let manaRegenBonus = 0;
   let elementalOverride: ElementType | undefined;
   let hybridElement: ElementType | undefined;
@@ -77,7 +80,9 @@ export function computePlayerStats(player: PlayerState): DerivedPlayerStats {
     if (s.fireResist) fireResist += s.fireResist;
     if (s.earthResist) earthResist += s.earthResist;
     if (s.deathResist) deathResist += s.deathResist;
+    if (s.energyResist) energyResist += s.energyResist;
     if (s.physicalResist) physicalResist += s.physicalResist;
+    if (s.heavyArmor) heavyArmorCount += 1;
     if (s.manaRegenBonus) manaRegenBonus += s.manaRegenBonus;
     if (s.elementalOverride) elementalOverride = s.elementalOverride;
     if (s.hybridElement) hybridElement = s.hybridElement;
@@ -128,13 +133,17 @@ export function computePlayerStats(player: PlayerState): DerivedPlayerStats {
   const baseCdMult = Math.max(0.65, 1 - discUp * 0.1);
   const cooldownMult = isMasterSorc ? Math.max(0.55, baseCdMult * 0.85) : baseCdMult;
 
+  const isMage = player.vocationId === 'sorcerer' || player.vocationId === 'druid';
+  const heavyPenaltyMl = isMage ? heavyArmorCount * 3 : 0;
+  const heavyPenaltyMana = isMage && heavyArmorCount > 0 ? 1 + heavyArmorCount * 0.15 : 1;
+
   return {
     maxHp: Math.round(baseMaxHp * phoenixMult),
     maxMana: voc.baseMana + lvlBonus * voc.manaPerLevel + maxManaBonus,
     armor,
     shieldDef,
     attackBonus,
-    magicLevel: Math.floor(player.magicLevel) + magicLevelBonus + mlUp * 3,
+    magicLevel: Math.max(1, Math.floor(player.magicLevel) + magicLevelBonus + mlUp * 3 - heavyPenaltyMl),
     meleeSkill: Math.floor(player.meleeSkill) + meleeUp * 3,
     distanceSkill: Math.floor(player.distanceSkill) + distUp * 4,
     shieldingSkill: Math.floor(player.shieldingSkill) + shieldUp * 4,
@@ -142,11 +151,12 @@ export function computePlayerStats(player: PlayerState): DerivedPlayerStats {
     fireResist: Math.min(0.85, fireResist),
     earthResist: Math.min(0.85, earthResist),
     deathResist: Math.min(0.85, deathResist),
+    energyResist: Math.min(0.85, energyResist),
     physicalResist: Math.min(0.75, physicalResist),
     manaRegenBonus,
     attackSpeedMult: 1 + meleeUp * 0.08 + distUp * 0.09,
     cooldownMult,
-    manaCostMult: Math.max(0.6, 1 - manaConsUp * 0.12),
+    manaCostMult: Math.max(0.6, (1 - manaConsUp * 0.12) * heavyPenaltyMana),
     potionMult: 1 + discUp * 0.15,
     maxShieldTargets: isEliteKnight ? 3 : 2,
     critChance: isRoyalPaladin ? 0.12 : 0,
@@ -212,8 +222,8 @@ export function applyDamageToPlayer(
   const stats = computePlayerStats(player);
   let remaining = rawDamage;
 
-  // 1. Shielding check (melee/physical attacks only — Elite Knight blocks up to 3 targets!)
-  if (isMelee && element === 'physical') {
+  // 1. Shielding check (all melee attacks: 100% power vs Physical, 50% vs Elemental melee!)
+  if (isMelee) {
     const shieldDisabled =
       hasStatus(player.statuses, 'blood_rage') || hasStatus(player.statuses, 'eagle_eye');
     player.shieldedHitsThisCycle += 1;
@@ -222,7 +232,8 @@ export function applyDamageToPlayer(
       // Train shielding skill subtly when blocking (+25% with Blessing of Wisdom)
       const trainMult = player.activeBlessings.includes('wisdom') ? 1.25 : 1.0;
       player.shieldingSkill += 0.04 * trainMult;
-      const shieldPower = stats.shieldDef * (1 + stats.shieldingSkill * 0.032);
+      const elemFactor = element === 'physical' ? 1.0 : 0.5;
+      const shieldPower = stats.shieldDef * (1 + stats.shieldingSkill * 0.032) * elemFactor;
       const blockRoll = sim.rng.range(0.35, 1.0) * shieldPower;
 
       if (blockRoll >= remaining) {
@@ -255,6 +266,7 @@ export function applyDamageToPlayer(
   if (element === 'fire') resist = stats.fireResist;
   else if (element === 'earth') resist = stats.earthResist;
   else if (element === 'death') resist = stats.deathResist;
+  else if (element === 'energy') resist = stats.energyResist;
   else if (element === 'physical') resist = stats.physicalResist;
 
   let reduced = remaining * (1 - resist);

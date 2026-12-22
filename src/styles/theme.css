@@ -351,3 +351,26 @@ body,
 }
 
 
+
+/* Compact Landscape Mobile Landing Rules (e.g. 844x390 phone landscape) */
+@media (max-height: 520px) {
+  .rpg-landing-shell {
+    padding: 10px 16px 12px !important;
+    gap: 8px !important;
+  }
+  .rpg-landing-title {
+    font-size: clamp(24px, 4.8vw, 38px) !important;
+    letter-spacing: 2px !important;
+  }
+  .rpg-landing-divider {
+    margin: 6px 0 6px !important;
+  }
+  .rpg-landing-subtitle {
+    font-size: 14px !important;
+    margin: 0 0 10px !important;
+    padding: 4px 12px !important;
+  }
+  .rpg-landing-pillars {
+    display: none !important;
+  }
+}

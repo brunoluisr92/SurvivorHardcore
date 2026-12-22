@@ -1,6 +1,6 @@
 import { Application, Container, Graphics, Sprite, Text, TextStyle, Texture } from 'pixi.js';
 import type { ElementType } from '../data/types';
-import { hasStatus } from '../sim/combat';
+import { computePlayerStats, hasStatus } from '../sim/combat';
 import type { GameSimulation } from '../sim/engine';
 import { TILE_DIRT, TILE_GRATE, TILE_MOSS, TILE_WALL } from '../sim/mapGrid';
 import type { SimEvent } from '../sim/types';
@@ -12,6 +12,20 @@ interface FloatingLabel {
   vy: number;
   age: number;
   maxAge: number;
+  popScale: number;
+}
+
+interface ParticleVfx {
+  x: number;
+  y: number;
+  vx: number;
+  vy: number;
+  gravity: number;
+  size: number;
+  color: number;
+  age: number;
+  maxAge: number;
+  shape: 'dot' | 'spark' | 'puff';
 }
 
 interface CastCircleVfx {
@@ -37,7 +51,17 @@ interface SpriteVfxInstance {
 }
 
 interface BurstVfx {
-  kind: 'cone' | 'beam' | 'radial' | 'poff' | 'spark' | 'shield_break' | 'magic_shatter' | 'aoe';
+  kind:
+    | 'cone'
+    | 'beam'
+    | 'radial'
+    | 'poff'
+    | 'spark'
+    | 'shield_break'
+    | 'magic_shatter'
+    | 'aoe'
+    | 'slash'
+    | 'muzzle';
   x: number;
   y: number;
   angle: number;
@@ -116,14 +140,18 @@ export class GameRenderer {
   private tempWallSprites = new Map<number, Sprite>();
   private tempWallGraphics = new Graphics();
   private lootGraphics = new Graphics();
+  private rarePillGraphics = new Graphics();
   private projectileGraphics = new Graphics();
   private deathSkullSprites = new Map<number, Sprite>();
+  private brazierEntries: Array<{ gfx: Graphics; x: number; y: number; phase: number }> = [];
 
   // Active VFX pools
   private castCircles: CastCircleVfx[] = [];
   private spriteVfx: SpriteVfxInstance[] = [];
   private bursts: BurstVfx[] = [];
+  private particles: ParticleVfx[] = [];
   private floatingLabels: FloatingLabel[] = [];
+  private statusEmitTimer = 0;
 
   // Camera & cursor state
   cameraX = 0;
@@ -133,7 +161,10 @@ export class GameRenderer {
   private cursorScreenY = 0;
   private aimPreview: AimPreviewState | null = null;
   private shakeTime = 0;
+  private shakeDuration = 0.14;
   private shakeIntensity = 0;
+  private shakeKickX = 0;
+  private shakeKickY = 0;
   hitStopRemaining = 0;
   enableShake = true;
   enableHitStop = true;
@@ -163,6 +194,7 @@ export class GameRenderer {
     this.worldRoot.addChild(this.vfxGraphics);
     this.worldRoot.addChild(this.vfxSpriteLayer);
     this.worldRoot.addChild(this.projectileGraphics);
+    this.textLayer.addChild(this.rarePillGraphics);
     this.worldRoot.addChild(this.textLayer);
 
     this.app.stage.addChild(this.worldRoot);
@@ -277,6 +309,38 @@ export class GameRenderer {
           this.wallSprites.push(wallSprite);
         }
       }
+    }
+
+    // Soft 2.5D south-edge drop shadows cast by walls onto walkable flagstones
+    const wallShadow = new Graphics();
+    for (let ty = 0; ty < map.heightTiles - 1; ty++) {
+      for (let tx = 0; tx < map.widthTiles; tx++) {
+        if (
+          map.tiles[ty * map.widthTiles + tx] === TILE_WALL &&
+          map.tiles[(ty + 1) * map.widthTiles + tx] !== TILE_WALL
+        ) {
+          wallShadow.rect(tx * ts, (ty + 1) * ts, ts, 9);
+          wallShadow.fill({ color: 0x07050a, alpha: 0.42 });
+          wallShadow.rect(tx * ts, (ty + 1) * ts + 9, ts, 5);
+          wallShadow.fill({ color: 0x07050a, alpha: 0.18 });
+        }
+      }
+    }
+    this.floorLayer.addChild(wallShadow);
+
+    // Y-sorted 2.5D iron dungeon braziers (so heroes & monsters walk properly in front of / behind them!)
+    for (const old of this.brazierEntries) {
+      this.ySortedLayer.removeChild(old.gfx);
+      old.gfx.destroy();
+    }
+    this.brazierEntries = [];
+    for (const torch of map.torches) {
+      const gfx = new Graphics();
+      gfx.x = torch.x;
+      gfx.y = torch.y;
+      gfx.zIndex = torch.y + 4;
+      this.ySortedLayer.addChild(gfx);
+      this.brazierEntries.push({ gfx, x: torch.x, y: torch.y, phase: torch.flickerPhase });
     }
 
     // Create player sprite
@@ -416,6 +480,7 @@ export class GameRenderer {
     fillHex: string,
     fontSize = 11,
     duration = 0.85,
+    popScale = 1.18,
   ): void {
     if (this.floatingLabels.length > 60) {
       const oldest = this.floatingLabels.shift()!;
@@ -449,7 +514,48 @@ export class GameRenderer {
       vy: -32,
       age: 0,
       maxAge: duration,
+      popScale,
     });
+  }
+
+  private triggerShake(intensity: number, duration: number, kickX = 0, kickY = 0): void {
+    if (!this.enableShake) return;
+    this.shakeIntensity = Math.max(this.shakeIntensity * 0.5, intensity);
+    this.shakeTime = Math.max(this.shakeTime, duration);
+    this.shakeDuration = Math.max(this.shakeTime, duration);
+    this.shakeKickX = kickX;
+    this.shakeKickY = kickY;
+  }
+
+  private spawnParticles(
+    x: number,
+    y: number,
+    count: number,
+    primaryCol: number,
+    accentCol: number,
+    speed: number,
+    shape: 'dot' | 'spark' | 'puff',
+    gravity = 140,
+  ): void {
+    for (let i = 0; i < count; i++) {
+      if (this.particles.length >= 240) {
+        this.particles.shift();
+      }
+      const ang = Math.random() * Math.PI * 2;
+      const spd = speed * (0.35 + Math.random() * 0.85);
+      this.particles.push({
+        x: x + (Math.random() - 0.5) * 8,
+        y: y + (Math.random() - 0.5) * 8,
+        vx: Math.cos(ang) * spd,
+        vy: Math.sin(ang) * spd - (shape === 'puff' ? 22 : 16),
+        gravity: shape === 'puff' ? -30 : gravity,
+        size: shape === 'puff' ? 4 + Math.random() * 4 : 2.2 + Math.random() * 2.2,
+        color: i % 3 === 0 ? accentCol : primaryCol,
+        age: 0,
+        maxAge: shape === 'puff' ? 0.32 + Math.random() * 0.2 : 0.22 + Math.random() * 0.22,
+        shape,
+      });
+    }
   }
 
   consumeEvents(events: SimEvent[]): void {
@@ -693,19 +799,68 @@ export class GameRenderer {
             });
           }
 
-          if (ev.heavy) {
-            if (this.enableShake) {
-              this.shakeTime = 0.18;
-              this.shakeIntensity = 4.5;
-            }
-            if (this.enableHitStop) {
-              this.hitStopRemaining = 0.028;
-            }
+          if (ev.heavy && this.enableShake) {
+            this.triggerShake(
+              3.4,
+              0.16,
+              Math.cos(ev.aimAngle) * 2.5,
+              Math.sin(ev.aimAngle) * 2.5,
+            );
           }
           break;
         }
 
-        case 'monster_wave_fired':
+        case 'auto_attack': {
+          const elCol = ev.element === 'physical' ? 0xe2e8f0 : elementColor(ev.element);
+          if (ev.kind === 'melee') {
+            this.bursts.push({
+              kind: 'slash',
+              x: ev.x,
+              y: ev.y - 4,
+              angle: ev.angle,
+              range: Math.max(42, ev.range * 0.92),
+              spread: ev.cleave ? 1.02 : 0.72,
+              color: elCol,
+              glow: ev.crit ? 0xfef08a : 0xffffff,
+              element: ev.element,
+              age: 0,
+              maxAge: 0.17,
+            });
+          } else {
+            this.bursts.push({
+              kind: 'muzzle',
+              x: ev.x + Math.cos(ev.angle) * 14,
+              y: ev.y - 6 + Math.sin(ev.angle) * 14,
+              angle: ev.angle,
+              range: 14,
+              spread: 0,
+              color: elCol,
+              glow: 0xffffff,
+              element: ev.element,
+              age: 0,
+              maxAge: 0.11,
+            });
+          }
+          break;
+        }
+
+        case 'monster_wave_fired': {
+          const wCol =
+            ev.element === 'death'
+              ? 0x7e22ce
+              : ev.element === 'earth'
+                ? 0x4ade80
+                : ev.element === 'energy'
+                  ? 0x38bdf8
+                  : 0xf26419;
+          const wGlow =
+            ev.element === 'death'
+              ? 0xe9d5ff
+              : ev.element === 'earth'
+                ? 0xbef264
+                : ev.element === 'energy'
+                  ? 0xe0f2fe
+                  : 0xffe066;
           if (this.sprites.vfxFirePlume) {
             const sc = 62 / Math.max(1, this.sprites.vfxFirePlume.width);
             for (let i = 0; i < 6; i++) {
@@ -720,6 +875,7 @@ export class GameRenderer {
                 rotation: a + Math.PI / 2,
                 startScaleX: sc * 0.6,
                 endScaleX: sc * 1.2,
+                tint: ev.element === 'fire' ? 0xffffff : wCol,
                 maxAge: 0.38,
                 additive: true,
               });
@@ -732,59 +888,102 @@ export class GameRenderer {
             angle: ev.angle,
             range: ev.range,
             spread: ev.spread,
-            color: 0xf26419,
-            glow: 0xffe066,
+            color: wCol,
+            glow: wGlow,
+            element: ev.element,
             age: 0,
             maxAge: 0.38,
           });
           if (this.enableShake) {
-            this.shakeTime = 0.14;
-            this.shakeIntensity = 3.2;
+            this.triggerShake(3.2, 0.16, Math.cos(ev.angle) * 2.4, Math.sin(ev.angle) * 2.4);
           }
           break;
+        }
+
+        case 'monster_vanished': {
+          this.spawnParticles(ev.x, ev.y - 6, 14, 0x6b21a8, 0xc084fc, 85, 'puff');
+          this.spawnParticles(ev.toX, ev.toY - 6, 6, 0x4c1d95, 0xa855f7, 45, 'puff');
+          break;
+        }
+
+        case 'monster_killed': {
+          const bloodCol =
+            ev.bloodType === 'green' ? 0x65a30d : ev.bloodType === 'fire' ? 0xf97316 : 0xdc2626;
+          const bloodHi =
+            ev.bloodType === 'green' ? 0xbef264 : ev.bloodType === 'fire' ? 0xfef08a : 0xfca5a5;
+          this.spawnParticles(ev.x, ev.y - 6, ev.isBoss ? 36 : 14, bloodCol, bloodHi, ev.isBoss ? 175 : 105, 'dot');
+          if (ev.isBoss) {
+            if (this.enableHitStop) this.hitStopRemaining = 0.065;
+            if (this.enableShake) this.triggerShake(7.5, 0.36);
+          }
+          break;
+        }
 
         case 'damage_dealt':
           if (ev.immune) {
-            this.spawnFloatingText('IMMUNE', ev.x, ev.y - 22, '#9CA3AF', 9, 0.75);
+            this.spawnFloatingText('IMMUNE', ev.x, ev.y - 34, '#9CA3AF', 9, 0.75);
           } else if (ev.manaAbsorbed) {
-            this.spawnFloatingText(`-${ev.amount}`, ev.x, ev.y - 22, '#3B82F6', 11, 0.78);
+            this.spawnFloatingText(`-${ev.amount}`, ev.x, ev.y - 32, '#60A5FA', 11, 0.78);
+            this.spawnParticles(ev.x, ev.y - 6, 7, 0x3b82f6, 0xbae6fd, 85, 'spark');
           } else if (ev.target === 'player') {
-            this.spawnFloatingText(`-${ev.amount}`, ev.x, ev.y - 24, '#FF4D4D', 12, 0.85);
+            this.spawnFloatingText(`-${ev.amount}`, ev.x, ev.y - 34, '#FF4D4D', 12, 0.85, 1.35);
+            this.spawnParticles(ev.x, ev.y - 6, 9, 0xdc2626, 0xfca5a5, 105, 'dot');
             if (this.enableShake) {
-              this.shakeTime = 0.1;
-              this.shakeIntensity = 3;
+              this.triggerShake(Math.min(6, 2.4 + ev.amount / 35), 0.14);
             }
           } else {
             const hex =
-              ev.element === 'fire'
-                ? '#F97316'
-                : ev.element === 'energy'
-                  ? '#C084FC'
-                  : ev.element === 'death'
-                    ? '#D8B4FE'
-                    : ev.element === 'earth'
-                      ? '#4ADE80'
-                      : ev.crit
-                        ? '#FACC15'
-                        : '#F8FAFC';
+              ev.crit
+                ? '#FACC15'
+                : ev.element === 'fire'
+                  ? '#F97316'
+                  : ev.element === 'ice'
+                    ? '#38BDF8'
+                    : ev.element === 'holy'
+                      ? '#FEF08A'
+                      : ev.element === 'energy'
+                        ? '#C084FC'
+                        : ev.element === 'death'
+                          ? '#D8B4FE'
+                          : ev.element === 'earth'
+                            ? '#4ADE80'
+                            : '#F8FAFC';
             this.spawnFloatingText(
               `${ev.amount}${ev.crit ? '!' : ''}`,
               ev.x + (Math.random() - 0.5) * 14,
-              ev.y - 20,
+              ev.y - 34,
               hex,
-              ev.crit ? 13 : 10,
-              0.72,
+              ev.crit ? 14 : 10,
+              ev.crit ? 0.85 : 0.72,
+              ev.crit ? 1.55 : 1.32,
             );
+            const pCol = ev.element === 'physical' ? 0xdc2626 : elementColor(ev.element);
+            const pHi = ev.crit ? 0xfef08a : 0xffffff;
+            this.spawnParticles(
+              ev.x,
+              ev.y - 8,
+              ev.crit ? 14 : 6,
+              pCol,
+              pHi,
+              ev.crit ? 145 : 90,
+              ev.element === 'physical' ? 'dot' : 'spark',
+            );
+            if (ev.crit) {
+              if (this.enableHitStop) this.hitStopRemaining = Math.max(this.hitStopRemaining, 0.028);
+              if (this.enableShake) this.triggerShake(3.6, 0.12);
+            }
           }
           break;
 
         case 'heal':
-          this.spawnFloatingText(`+${ev.amount}`, ev.x, ev.y - 26, '#4ADE80', 11, 0.8);
+          this.spawnFloatingText(`+${ev.amount}`, ev.x, ev.y - 34, '#4ADE80', 11, 0.8, 1.25);
+          this.spawnParticles(ev.x, ev.y - 4, 6, 0x22c55e, 0xbbf7d0, 52, 'spark');
           break;
 
         case 'potion_used':
           if (ev.kind === 'mp') {
-            this.spawnFloatingText(`+${ev.amount} MP`, ev.x, ev.y - 26, '#60A5FA', 10, 0.8);
+            this.spawnFloatingText(`+${ev.amount} MP`, ev.x, ev.y - 34, '#60A5FA', 10, 0.8, 1.22);
+            this.spawnParticles(ev.x, ev.y - 4, 6, 0x3b82f6, 0xbfdbfe, 52, 'spark');
           }
           break;
 
@@ -792,29 +991,30 @@ export class GameRenderer {
           this.bursts.push({
             kind: 'poff',
             x: ev.x,
-            y: ev.y - 6,
+            y: ev.y - 8,
             angle: 0,
-            range: 16,
+            range: 20,
             spread: 0,
-            color: 0x9ca3af,
-            glow: 0xe5e7eb,
+            color: 0x60a5fa,
+            glow: 0xe0f2fe,
             age: 0,
-            maxAge: 0.35,
+            maxAge: 0.36,
           });
+          this.spawnParticles(ev.x, ev.y - 8, 5, 0x93c5fd, 0xe0f2fe, 55, 'puff');
           break;
 
         case 'armor_spark':
           this.bursts.push({
             kind: 'spark',
             x: ev.x,
-            y: ev.y - 6,
+            y: ev.y - 8,
             angle: 0,
-            range: 16,
+            range: 20,
             spread: 0,
             color: 0xfbbf24,
             glow: 0xfef08a,
             age: 0,
-            maxAge: 0.25,
+            maxAge: 0.28,
           });
           break;
 
@@ -822,19 +1022,20 @@ export class GameRenderer {
           this.bursts.push({
             kind: 'shield_break',
             x: ev.x,
-            y: ev.y - 4,
+            y: ev.y - 6,
             angle: 0,
-            range: 34,
+            range: 38,
             spread: 0,
             color: 0xef4444,
-            glow: 0xfca5a5,
+            glow: 0xfef08a,
             age: 0,
-            maxAge: 0.48,
+            maxAge: 0.5,
           });
-          this.spawnFloatingText('SHIELD BREAK!', ev.x, ev.y - 36, '#EF4444', 11, 1.0);
+          this.spawnParticles(ev.x, ev.y - 6, 16, 0xef4444, 0xfef08a, 145, 'spark');
+          this.spawnFloatingText('SHIELD BREAK!', ev.x, ev.y - 42, '#EF4444', 12, 1.05, 1.45);
+          if (this.enableHitStop) this.hitStopRemaining = 0.032;
           if (this.enableShake) {
-            this.shakeTime = 0.2;
-            this.shakeIntensity = 5;
+            this.triggerShake(5.5, 0.22);
           }
           break;
 
@@ -964,8 +1165,9 @@ export class GameRenderer {
     let shakeY = 0;
     if (this.shakeTime > 0) {
       this.shakeTime = Math.max(0, this.shakeTime - frameDt);
-      shakeX = (Math.random() - 0.5) * 2 * this.shakeIntensity;
-      shakeY = (Math.random() - 0.5) * 2 * this.shakeIntensity;
+      const decay = Math.pow(this.shakeTime / Math.max(0.01, this.shakeDuration), 1.4);
+      shakeX = this.shakeKickX * decay + (Math.random() - 0.5) * 2 * this.shakeIntensity * decay;
+      shakeY = this.shakeKickY * decay + (Math.random() - 0.5) * 2 * this.shakeIntensity * decay;
     }
 
     this.worldRoot.scale.set(this.zoom);
@@ -978,8 +1180,8 @@ export class GameRenderer {
     // 2. Render Dragon telegraphs & RO rotating cast circles
     this.renderTelegraphsAndCastCircles(sim, frameDt);
 
-    // 3. Render Player & Monsters (Y-sorted with 2.5D oblique walls!)
-    this.renderEntities(sim);
+    // 3. Render Player & Monsters (Y-sorted with 2.5D oblique walls & braziers!)
+    this.renderEntities(sim, frameDt);
 
     // 4. Render Magic Walls, Loot Drops, Projectiles, and Combat VFX bursts
     this.renderTempWalls(sim);
@@ -1046,13 +1248,16 @@ export class GameRenderer {
       s.alpha = alpha;
 
       if (entry.stage === 'fresh') {
-        // Dim & cool fresh corpses so living body-blocking monsters immediately pop visually!
+        // Brief topple tween over first 0.22s so fallen monsters collapse cleanly!
+        const fallT = Math.min(1, c.age / 0.22);
+        const ease = 1 - Math.pow(1 - fallT, 2);
         const targetH = c.monsterDefId === 'cinderlord' ? 74 : isLarge ? 52 : 34;
         const sc = targetH / Math.max(1, s.texture.height);
-        s.scale.set(sc * (c.id % 2 === 0 ? 1 : -1), sc * 0.56);
-        s.rotation = c.id % 2 === 0 ? 1.42 : -1.42;
-        s.alpha = alpha * 0.62;
-        s.tint = c.bloodType === 'green' ? 0x526b50 : 0x5d4a50;
+        const dir = c.id % 2 === 0 ? 1 : -1;
+        s.scale.set(sc * dir, sc * (1 - 0.44 * ease));
+        s.rotation = dir * 1.42 * ease;
+        s.alpha = alpha * (0.95 - 0.33 * ease);
+        s.tint = fallT < 0.35 ? 0xffffff : c.bloodType === 'green' ? 0x526b50 : 0x5d4a50;
       } else {
         const targetH = c.monsterDefId === 'cinderlord' ? 52 : isLarge ? 40 : 26;
         const sc = targetH / Math.max(1, s.texture.height);
@@ -1085,38 +1290,108 @@ export class GameRenderer {
     const g = this.telegraphGraphics;
     g.clear();
 
-    // Enemy telegraphs (Dragon Fire Wave cone, Giant Spider poison target)
+    // Enemy telegraphs — ALL 8 monster attack types with element-accurate colors & timing fill!
     for (const m of sim.monsters) {
       const t = m.telegraph;
       if (!t) continue;
-      const progress = 1 - t.remaining / Math.max(0.01, t.duration);
+      const progress = Math.max(0, Math.min(1, 1 - t.remaining / Math.max(0.01, t.duration)));
 
       if (t.kind === 'fire_wave') {
         const startA = t.angle - t.spread;
         const endA = t.angle + t.spread;
+        const fillCol =
+          t.element === 'death'
+            ? 0x7e22ce
+            : t.element === 'earth'
+              ? 0x16a34a
+              : t.element === 'energy'
+                ? 0x2563eb
+                : 0xdc2626;
+        const strokeCol =
+          t.element === 'death'
+            ? 0xc084fc
+            : t.element === 'earth'
+              ? 0x84cc16
+              : t.element === 'energy'
+                ? 0x38bdf8
+                : 0xf97316;
+        const edgeCol =
+          t.element === 'death'
+            ? 0xf5d0fe
+            : t.element === 'earth'
+              ? 0xd9f99d
+              : t.element === 'energy'
+                ? 0xe0f2fe
+                : 0xffe066;
 
         g.moveTo(m.x, m.y);
         g.arc(m.x, m.y, t.range, startA, endA);
         g.closePath();
-        g.fill({ color: 0xdc2626, alpha: 0.16 + progress * 0.28 });
-        g.stroke({ color: 0xf97316, width: 2, alpha: 0.85 });
+        g.fill({ color: fillCol, alpha: 0.16 + progress * 0.28 });
+        g.stroke({ color: strokeCol, width: 2, alpha: 0.88 });
 
-        // Inner charging wave edge so exact fire timing is readable
+        // Inner charging wave edge so exact detonation timing is unmistakably readable
         g.moveTo(m.x, m.y);
         g.arc(m.x, m.y, t.range * progress, startA, endA);
         g.closePath();
-        g.fill({ color: 0xffe066, alpha: 0.16 });
+        g.fill({ color: edgeCol, alpha: 0.2 });
       } else if (t.kind === 'poison_field') {
+        const isFire = t.element === 'fire';
+        const fCol = isFire ? 0xf26419 : 0x52b788;
+        const sCol = isFire ? 0xfef08a : 0x84cc16;
         g.circle(t.targetX, t.targetY, t.spread);
-        g.fill({ color: 0x52b788, alpha: 0.14 + progress * 0.2 });
-        g.stroke({ color: 0x84cc16, width: 2, alpha: 0.8 });
+        g.fill({ color: fCol, alpha: 0.14 + progress * 0.22 });
+        g.stroke({ color: sCol, width: 2, alpha: 0.85 });
+        // Filling detonation circle
+        g.circle(t.targetX, t.targetY, t.spread * progress);
+        g.fill({ color: sCol, alpha: 0.2 });
       } else if (t.kind === 'mana_drain') {
-        // Beholder purple Mana Drain warning beam & ring!
         g.moveTo(m.x, m.y - 6);
         g.lineTo(sim.player.x, sim.player.y - 6);
         g.stroke({ color: 0xa855f7, width: 1.5 + progress * 2.5, alpha: 0.45 + progress * 0.45 });
         g.circle(sim.player.x, sim.player.y, 22 * (1 - progress * 0.4));
-        g.stroke({ color: 0xd8b4fe, width: 2, alpha: 0.8 });
+        g.stroke({ color: 0xd8b4fe, width: 2, alpha: 0.85 });
+      } else if (t.kind === 'life_drain') {
+        // Vampire / Arch-Lich crimson life-siphon tether & filling danger ring
+        g.moveTo(m.x, m.y - 6);
+        g.lineTo(sim.player.x, sim.player.y - 6);
+        g.stroke({ color: 0xef4444, width: 1.5 + progress * 3, alpha: 0.5 + progress * 0.45 });
+        g.circle(sim.player.x, sim.player.y, 24);
+        g.stroke({ color: 0xef4444, width: 1.6, alpha: 0.75 });
+        g.circle(sim.player.x, sim.player.y, 24 * progress);
+        g.fill({ color: 0xdc2626, alpha: 0.22 });
+      } else if (t.kind === 'projectile') {
+        // Aimed dashed sightline + glowing charging orb at monster
+        const pCol = t.element === 'energy' ? 0xc084fc : t.element === 'physical' ? 0xfacc15 : 0xf97316;
+        const segs = 7;
+        const visRange = Math.min(t.range, 210);
+        for (let k = 0; k < segs; k++) {
+          const d0 = 16 + (k / segs) * visRange;
+          const d1 = d0 + (visRange / segs) * 0.52;
+          g.moveTo(m.x + Math.cos(t.angle) * d0, m.y - 6 + Math.sin(t.angle) * d0);
+          g.lineTo(m.x + Math.cos(t.angle) * d1, m.y - 6 + Math.sin(t.angle) * d1);
+        }
+        g.stroke({ color: pCol, width: 1.6, alpha: 0.35 + progress * 0.55 });
+        g.circle(m.x + Math.cos(t.angle) * 14, m.y - 6 + Math.sin(t.angle) * 14, 3 + progress * 5);
+        g.fill({ color: pCol, alpha: 0.45 + progress * 0.5 });
+      } else if (t.kind === 'summon') {
+        // Expanding occult summoning ring beneath Necromancer / Arch-Lich / Overlord
+        const r = m.radius + 10 + progress * 16;
+        g.circle(m.x, m.y + 2, r);
+        g.fill({ color: 0x581c87, alpha: 0.16 + progress * 0.16 });
+        g.stroke({ color: 0xc084fc, width: 2, alpha: 0.85 });
+        g.circle(m.x, m.y + 2, r * (1 - progress * 0.45));
+        g.stroke({ color: 0xf5d0fe, width: 1.2, alpha: 0.7 });
+      } else if (t.kind === 'invisibility_blink') {
+        // Contracting smoke vortex signaling Shadow Warlock vanish
+        const r = 28 * (1 - progress * 0.65);
+        g.circle(m.x, m.y - 4, r);
+        g.fill({ color: 0x3b0764, alpha: 0.28 + progress * 0.25 });
+        g.stroke({ color: 0xa855f7, width: 2, alpha: 0.85 });
+      } else if (t.kind === 'haste_burst') {
+        const r = m.radius + 6 + progress * 12;
+        g.ellipse(m.x, m.y + 6, r, r * 0.46);
+        g.stroke({ color: 0xfbbf24, width: 2, alpha: 0.85 });
       }
     }
 
@@ -1159,7 +1434,8 @@ export class GameRenderer {
       const alphaStroke = ap.cancelled ? 0.65 : 0.92;
 
       if (ap.shape === 'cone') {
-        const half = Math.max(0.25, ap.spread * 0.5);
+        // spell.spread is already a half-angle in radians (matches casting.ts!)
+        const half = Math.max(0.22, ap.spread);
         g.moveTo(p.x, p.y);
         for (let i = 0; i <= 14; i++) {
           const a = ap.angle - half + (i / 14) * half * 2;
@@ -1207,27 +1483,41 @@ export class GameRenderer {
     }
   }
 
-  private renderEntities(sim: GameSimulation): void {
+  private renderEntities(sim: GameSimulation, dt: number): void {
     const p = sim.player;
+    const stats = computePlayerStats(p);
 
-    // Player sprite: crisp walk-bob, step tilt, attack lunge recoil, and target display height
+    // Player sprite: crisp walk-bob, step tilt, accurate forward attack lunge along attackAngle!
     const bob = p.isMoving ? Math.abs(Math.sin(p.animTimer * 10)) * 3 : 0;
     const tilt = p.isMoving ? Math.sin(p.animTimer * 10) * 0.055 : 0;
-    const lunge = p.attackRecoilTimer > 0 ? Math.sin((p.attackRecoilTimer / 0.14) * Math.PI) * 5 : 0;
+    const lunge = p.attackRecoilTimer > 0 ? Math.sin((p.attackRecoilTimer / 0.14) * Math.PI) * 5.5 : 0;
     const targetPlayerHeight = 52;
     const pScale = targetPlayerHeight / Math.max(1, this.playerSprite.texture.height);
-    this.playerSprite.x = Math.round(p.x + Math.cos(p.aimAngle) * lunge);
-    this.playerSprite.y = Math.round(p.y + Math.sin(p.aimAngle) * lunge - bob);
+    const lungeAngle = p.attackRecoilTimer > 0 ? p.attackAngle : p.aimAngle;
+    this.playerSprite.x = Math.round(p.x + Math.cos(lungeAngle) * lunge);
+    this.playerSprite.y = Math.round(p.y + Math.sin(lungeAngle) * lunge - bob);
     this.playerSprite.zIndex = p.y;
-    this.playerSprite.scale.set(p.facing === 'left' ? -pScale : pScale, pScale);
+    const hitSquash = p.hitFlashTimer > 0 ? 1.08 : 1.0;
+    this.playerSprite.scale.set(
+      (p.facing === 'left' ? -pScale : pScale) * hitSquash,
+      pScale / hitSquash,
+    );
     this.playerSprite.rotation = tilt;
-    this.playerSprite.tint = p.hitFlashTimer > 0 ? 0xff9999 : p.invulnTimer > 0 ? 0xfef08a : 0xffffff;
+    this.playerSprite.tint = p.hitFlashTimer > 0 ? 0xff7777 : p.invulnTimer > 0 ? 0xfef08a : 0xffffff;
     this.playerSprite.alpha = p.equipment.ring === 'stealth_ring' ? 0.52 : 1;
 
-    // Player active status auras (Promotion gold halo, utamo vita sapphire, utito tempo crimson, haste cyan)
+    // Periodic status-ailment particle emission on player & monsters
+    this.statusEmitTimer -= dt;
+    const emitStatusTick = this.statusEmitTimer <= 0;
+    if (emitStatusTick) this.statusEmitTimer = 0.18;
+
+    // Player ground contact shadow + active status auras
     const aura = this.playerAuraGraphics;
     aura.clear();
     aura.zIndex = p.y - 1;
+    aura.ellipse(p.x, p.y + 8, 15, 6.2);
+    aura.fill({ color: 0x07050a, alpha: 0.52 });
+
     if (p.isPromoted) {
       const gp = 0.45 + Math.sin(sim.elapsedTime * 4) * 0.18;
       aura.ellipse(p.x, p.y + 8, 20, 8.5);
@@ -1244,7 +1534,6 @@ export class GameRenderer {
       aura.stroke({ color: 0xef4444, width: 2, alpha: 0.9 });
     }
     if (hasStatus(p.statuses, 'iron_guard')) {
-      // Shimmering steel hexagonal Iron Guard dome
       for (let k = 0; k < 6; k++) {
         const a1 = (k * Math.PI) / 3 + sim.elapsedTime * 1.4;
         const a2 = ((k + 1) * Math.PI) / 3 + sim.elapsedTime * 1.4;
@@ -1258,7 +1547,6 @@ export class GameRenderer {
       aura.stroke({ color: 0x38bdf8, width: 1.5, alpha: 0.7 });
     }
     if (hasStatus(p.statuses, 'eagle_eye')) {
-      // Paladin Eagle Eye golden crosshair stance ring
       aura.circle(p.x, p.y + 2, 22);
       aura.stroke({ color: 0xf59e0b, width: 2, alpha: 0.92 });
     }
@@ -1271,6 +1559,28 @@ export class GameRenderer {
       const rPulse = 15 + Math.sin(sim.elapsedTime * 6) * 2;
       aura.ellipse(p.x, p.y + 6, rPulse, 6);
       aura.stroke({ color: 0x34d399, width: 1.5, alpha: 0.75 });
+    }
+
+    // Unmistakable on-sprite visuals for player ailments (Drunk stars, Paralyze shackles, Burn/Poison particles)
+    if (hasStatus(p.statuses, 'drunk') && !stats.preventsDrunk) {
+      for (let s = 0; s < 3; s++) {
+        const da = sim.elapsedTime * 5.2 + (s * Math.PI * 2) / 3;
+        const sx = p.x + Math.cos(da) * 14;
+        const sy = p.y - 38 + Math.sin(da) * 4.5;
+        aura.circle(sx, sy, 2.4);
+        aura.fill({ color: s % 2 === 0 ? 0xfef08a : 0xa3e635, alpha: 0.95 });
+      }
+    }
+    if (hasStatus(p.statuses, 'paralyze')) {
+      aura.ellipse(p.x, p.y + 6, 17, 7.5);
+      aura.stroke({ color: 0xc084fc, width: 2.2, alpha: 0.9 });
+      if (emitStatusTick) this.spawnParticles(p.x, p.y - 4, 2, 0xa855f7, 0xf5d0fe, 40, 'spark');
+    }
+    if (hasStatus(p.statuses, 'burn') && emitStatusTick) {
+      this.spawnParticles(p.x, p.y - 8, 2, 0xf97316, 0xfef08a, 48, 'spark', -65);
+    }
+    if (hasStatus(p.statuses, 'poison') && emitStatusTick) {
+      this.spawnParticles(p.x, p.y - 6, 2, 0x22c55e, 0xbef264, 36, 'dot', -45);
     }
 
     // Crisp directional aim chevron around player + subtle dashed target-lock guide line!
@@ -1307,8 +1617,8 @@ export class GameRenderer {
       }
     }
 
-    // Overhead cracked-shield alert when boxed in by 3+ attackers!
-    if (p.shieldedHitsThisCycle >= 3) {
+    // Overhead cracked-shield alert when boxed in past maxShieldTargets (3 for base, 4 for Elite Knight!)
+    if (p.shieldedHitsThisCycle > stats.maxShieldTargets) {
       const sp = 0.65 + Math.sin(sim.elapsedTime * 22) * 0.35;
       aura.circle(p.x, p.y - 6, 25);
       aura.stroke({ color: 0xef4444, width: 2.5, alpha: sp });
@@ -1326,8 +1636,11 @@ export class GameRenderer {
         const sprite = new Sprite(this.getMonsterTexture(m.defId));
         sprite.anchor.set(0.5, 0.72);
         const hpBar = new Graphics();
-        container.addChild(sprite);
         container.addChild(hpBar);
+        container.addChild(sprite);
+        // Add overlay graphics on top of sprite? Keep hpBar after sprite so brackets/bars sit cleanly on top,
+        // and draw shadow inside hpBar? No — draw shadow on aura or floor, keep hpBar on top!
+        container.setChildIndex(hpBar, 1);
         this.ySortedLayer.addChild(container);
         entry = { container, sprite, hpBar };
         this.monsterSprites.set(m.id, entry);
@@ -1337,18 +1650,22 @@ export class GameRenderer {
       const mtilt = Math.sin(m.animTimer * 8) * (m.isBoss ? 0.03 : 0.045);
       const targetHeight = m.isBoss ? 112 : m.radius >= 23 ? 76 : m.radius >= 18 ? 56 : 44;
       const mScale = targetHeight / Math.max(1, entry.sprite.texture.height);
+      const hitPunch = m.hitFlashTimer > 0 ? 1.13 : 1.0;
       entry.container.x = Math.round(m.x);
       entry.container.y = Math.round(m.y);
       entry.container.zIndex = m.y;
 
       entry.sprite.y = -mbob;
-      entry.sprite.scale.set(m.facing === 'left' ? -mScale : mScale, mScale);
+      entry.sprite.scale.set(
+        (m.facing === 'left' ? -mScale : mScale) * hitPunch,
+        mScale / hitPunch,
+      );
       entry.sprite.rotation = mtilt;
       const isInvis = hasStatus(m.statuses, 'invisible');
       entry.sprite.alpha = isInvis ? 0.14 : 1;
       entry.sprite.tint =
         m.hitFlashTimer > 0
-          ? 0xffcccc
+          ? 0xfff3b0
           : hasStatus(m.statuses, 'chill')
             ? 0x93e6ff
             : hasStatus(m.statuses, 'burn')
@@ -1357,12 +1674,33 @@ export class GameRenderer {
                 ? 0x86efac
                 : 0xffffff;
 
-      // Classic Tibia overhead HP bar + red target-lock square!
+      // Ground contact shadow beneath every living visible monster
+      if (!isInvis) {
+        const sRad = Math.max(10, m.radius * 0.92);
+        this.decalGraphics.ellipse(m.x, m.y + 6, sRad, sRad * 0.42);
+        this.decalGraphics.fill({ color: 0x07050a, alpha: 0.48 });
+
+        if (emitStatusTick) {
+          if (hasStatus(m.statuses, 'burn')) {
+            this.spawnParticles(m.x, m.y - 10, 1, 0xf97316, 0xfef08a, 42, 'spark', -55);
+          } else if (hasStatus(m.statuses, 'poison')) {
+            this.spawnParticles(m.x, m.y - 8, 1, 0x22c55e, 0xbef264, 34, 'dot', -40);
+          } else if (hasStatus(m.statuses, 'chill')) {
+            this.spawnParticles(m.x, m.y - 8, 1, 0x38bdf8, 0xe0f2fe, 30, 'spark', -25);
+          }
+        }
+      }
+
+      // Classic Tibia overhead HP bar + accurately aligned red target-lock square (ZERO HP-bar collision!)
       const bar = entry.hpBar;
       bar.clear();
       if (isInvis) continue;
-      const bw = m.isBoss ? 56 : 30;
-      const by = m.isBoss ? -58 : m.radius > 20 ? -42 : -30;
+
+      const boxW = Math.max(m.radius + 7, targetHeight * 0.36);
+      const boxTop = -Math.round(targetHeight * 0.72) - 4;
+      const boxBot = Math.round(targetHeight * 0.24) + 2;
+      const bw = m.isBoss ? 58 : 30;
+      const by = boxTop - 10;
       const ratio = Math.max(0, m.hp / m.maxHp);
       const hpCol = ratio > 0.6 ? 0x22c55e : ratio > 0.3 ? 0xeab308 : 0xef4444;
 
@@ -1371,33 +1709,50 @@ export class GameRenderer {
       bar.rect(-bw / 2, by, bw * ratio, 3);
       bar.fill({ color: hpCol });
 
-      // Red Tibia target-lock square with crisp pulsing corner brackets OR gold hover bracket
+      // Red Tibia target-lock frame anchored strictly around sprite torso + crisp gold corner brackets
       if (p.lockedTargetId === m.id) {
-        const box = m.radius + 6;
         const pulse = 0.8 + Math.sin(sim.elapsedTime * 10) * 0.2;
-        bar.rect(-box, -box - 6, box * 2, box * 2);
+        bar.rect(-boxW, boxTop, boxW * 2, boxBot - boxTop);
         bar.stroke({ color: 0xef4444, width: 2.2, alpha: pulse });
         const tick = 6;
-        const top = -box - 6;
-        const bot = box - 6;
-        bar.moveTo(-box - 2, top + tick);
-        bar.lineTo(-box - 2, top - 2);
-        bar.lineTo(-box + tick, top - 2);
-        bar.moveTo(box + 2, top + tick);
-        bar.lineTo(box + 2, top - 2);
-        bar.lineTo(box - tick, top - 2);
-        bar.moveTo(-box - 2, bot - tick);
-        bar.lineTo(-box - 2, bot + 2);
-        bar.lineTo(-box + tick, bot + 2);
-        bar.moveTo(box + 2, bot - tick);
-        bar.lineTo(box + 2, bot + 2);
-        bar.lineTo(box - tick, bot + 2);
-        bar.stroke({ color: 0xfef08a, width: 1.5, alpha: 0.9 });
+        bar.moveTo(-boxW - 2, boxTop + tick);
+        bar.lineTo(-boxW - 2, boxTop - 2);
+        bar.lineTo(-boxW + tick, boxTop - 2);
+        bar.moveTo(boxW + 2, boxTop + tick);
+        bar.lineTo(boxW + 2, boxTop - 2);
+        bar.lineTo(boxW - tick, boxTop - 2);
+        bar.moveTo(-boxW - 2, boxBot - tick);
+        bar.lineTo(-boxW - 2, boxBot + 2);
+        bar.lineTo(-boxW + tick, boxBot + 2);
+        bar.moveTo(boxW + 2, boxBot - tick);
+        bar.lineTo(boxW + 2, boxBot + 2);
+        bar.lineTo(boxW - tick, boxBot + 2);
+        bar.stroke({ color: 0xfef08a, width: 1.5, alpha: 0.92 });
       } else if (Math.hypot(m.x - cursorWorld.x, m.y - cursorWorld.y) <= m.radius + 18) {
-        const box = m.radius + 5;
-        bar.rect(-box, -box - 6, box * 2, box * 2);
-        bar.stroke({ color: 0xfef08a, width: 1.5, alpha: 0.7 });
+        bar.rect(-boxW, boxTop, boxW * 2, boxBot - boxTop);
+        bar.stroke({ color: 0xfef08a, width: 1.5, alpha: 0.72 });
       }
+    }
+
+    // Update animated Y-sorted iron braziers cleanly inside ySortedLayer
+    for (const br of this.brazierEntries) {
+      const flick = 1 + Math.sin(sim.elapsedTime * 9 + br.phase) * 0.08;
+      const fg = br.gfx;
+      fg.clear();
+      fg.ellipse(0, 5, 9, 4.5);
+      fg.fill({ color: 0x09070c, alpha: 0.55 });
+      fg.rect(-5, -2, 10, 6);
+      fg.fill({ color: 0x3b3544 });
+      fg.stroke({ color: 0x151118, width: 1.2 });
+      fg.rect(-7, -6, 14, 5);
+      fg.fill({ color: 0x26212e });
+      fg.stroke({ color: 0x564e63, width: 1 });
+      fg.ellipse(0, -6, 6 * flick, 3.2);
+      fg.fill({ color: 0xc2410c, alpha: 0.85 });
+      fg.circle(0, -9, 4.2 * flick);
+      fg.fill({ color: 0xf59e3d, alpha: 0.9 });
+      fg.circle(Math.sin(sim.elapsedTime * 14 + br.phase) * 1.2, -11, 2.2 * flick);
+      fg.fill({ color: 0xfef08a, alpha: 0.98 });
     }
 
     // Remove dead monster sprites cleanly
@@ -1472,11 +1827,15 @@ export class GameRenderer {
   private renderLootDrops(sim: GameSimulation): void {
     const g = this.lootGraphics;
     g.clear();
+    const pg = this.rarePillGraphics;
+    pg.clear();
     const activeLootIds = new Set<number>();
 
     for (const drop of sim.lootDrops) {
       activeLootIds.add(drop.id);
-      const bob = Math.sin(sim.elapsedTime * 4 + drop.id) * (drop.isRare ? 2.5 : 1.2);
+      // Snappy Diablo II parabolic spawn hop over first 0.28s!
+      const hop = drop.age < 0.28 ? -Math.sin((drop.age / 0.28) * Math.PI) * (drop.isRare ? 22 : 14) : 0;
+      const bob = hop + Math.sin(sim.elapsedTime * 4 + drop.id) * (drop.isRare ? 2.5 : 1.2);
       const tex = this.getLootTexture(drop.itemId, drop.isGold);
 
       // Clean dark ground contact shadow beneath every drop
@@ -1492,7 +1851,7 @@ export class GameRenderer {
         g.rect(drop.x - 3.5, drop.y - 42, 7, 46);
         g.fill({ color: 0xfef08a, alpha: 0.14 * pulse });
 
-        // Floating rare item nameplate pill
+        // Floating rare item nameplate pill (both pill & text sit inside textLayer — never splits across sprites!)
         let label = this.rareLootLabels.get(drop.id);
         if (!label) {
           const style = new TextStyle({
@@ -1507,11 +1866,11 @@ export class GameRenderer {
           this.rareLootLabels.set(drop.id, label);
         }
         label.x = drop.x;
-        label.y = drop.y - 20 + bob * 0.6;
+        label.y = drop.y - 22 + bob * 0.6;
         const pillW = Math.max(48, label.width + 10);
-        g.rect(drop.x - pillW / 2, label.y - 7, pillW, 13);
-        g.fill({ color: 0x120e17, alpha: 0.85 });
-        g.stroke({ color: 0xc89b3c, width: 1, alpha: 0.9 });
+        pg.rect(drop.x - pillW / 2, label.y - 7, pillW, 13);
+        pg.fill({ color: 0x120e17, alpha: 0.88 });
+        pg.stroke({ color: 0xc89b3c, width: 1, alpha: 0.92 });
       } else if (drop.isGold && Math.sin(sim.elapsedTime * 5 + drop.id * 2.1) > 0.75) {
         // Subtle pixel twinkle on gold heaps
         g.rect(drop.x + 3, drop.y - 6 + bob, 2.5, 2.5);
@@ -1583,10 +1942,63 @@ export class GameRenderer {
 
       const col = hexToNum(proj.colorHex);
       const glow = hexToNum(proj.glowHex);
-      g.circle(proj.x, proj.y, proj.radius + 3);
-      g.fill({ color: col, alpha: 0.35 });
-      g.circle(proj.x, proj.y, proj.radius * 0.72);
-      g.fill({ color: glow });
+      const ang = Math.atan2(proj.vy, proj.vx);
+      const cos = Math.cos(ang);
+      const sin = Math.sin(ang);
+
+      if (proj.kind === 'arrow') {
+        // Oriented Paladin/Minotaur arrow with motion streak, wooden shaft, golden broadhead & fletching!
+        g.moveTo(proj.x - cos * 22, proj.y - sin * 22);
+        g.lineTo(proj.x + cos * 6, proj.y + sin * 6);
+        g.stroke({ color: col, width: 2.2, alpha: 0.35 });
+
+        g.moveTo(proj.x - cos * 11, proj.y - sin * 11);
+        g.lineTo(proj.x + cos * 8, proj.y + sin * 8);
+        g.stroke({ color: 0xd6b07c, width: 2, alpha: 0.95 });
+
+        // Glowing broadhead tip
+        const tipX = proj.x + cos * 11;
+        const tipY = proj.y + sin * 11;
+        const pX = -sin * 3.5;
+        const pY = cos * 3.5;
+        g.moveTo(tipX, tipY);
+        g.lineTo(proj.x + cos * 4 + pX, proj.y + sin * 4 + pY);
+        g.lineTo(proj.x + cos * 4 - pX, proj.y + sin * 4 - pY);
+        g.closePath();
+        g.fill({ color: glow });
+        g.stroke({ color: col, width: 1 });
+      } else if (proj.kind === 'weapon_throw') {
+        // Fast-spinning Knight forged steel throwing axe!
+        const spin = sim.elapsedTime * 22 + proj.id;
+        g.circle(proj.x, proj.y, proj.radius + 2);
+        g.stroke({ color: 0xe2e8f0, width: 2, alpha: 0.45 });
+        for (let b = 0; b < 2; b++) {
+          const ba = spin + b * Math.PI;
+          g.moveTo(proj.x + Math.cos(ba) * 10, proj.y + Math.sin(ba) * 10);
+          g.lineTo(proj.x - Math.cos(ba) * 10, proj.y - Math.sin(ba) * 10);
+        }
+        g.stroke({ color: 0xf8fafc, width: 3.5, alpha: 0.95 });
+        g.circle(proj.x, proj.y, 4);
+        g.fill({ color: col });
+      } else if (proj.kind === 'fireball') {
+        // Blazing monster fireball / arcane orb with tapered ember tail
+        g.moveTo(proj.x - cos * 20, proj.y - sin * 20);
+        g.lineTo(proj.x, proj.y);
+        g.stroke({ color: col, width: proj.radius * 1.1, alpha: 0.35 });
+        g.circle(proj.x, proj.y, proj.radius + 3);
+        g.fill({ color: col, alpha: 0.48 });
+        g.circle(proj.x + cos * 2, proj.y + sin * 2, proj.radius * 0.72);
+        g.fill({ color: glow });
+      } else {
+        // Crisp mage wand/rod elemental bolt with tapered luminescent streak
+        g.moveTo(proj.x - cos * 18, proj.y - sin * 18);
+        g.lineTo(proj.x + cos * 4, proj.y + sin * 4);
+        g.stroke({ color: col, width: proj.radius * 0.9, alpha: 0.42 });
+        g.circle(proj.x, proj.y, proj.radius + 2.5);
+        g.fill({ color: col, alpha: 0.42 });
+        g.circle(proj.x + cos * 2, proj.y + sin * 2, proj.radius * 0.68);
+        g.fill({ color: glow });
+      }
     }
 
     for (const [id, s] of this.deathSkullSprites) {
@@ -1721,26 +2133,84 @@ export class GameRenderer {
           g.rect(sx - 2.5, sy - 2.5, 5, 5);
         }
         g.fill({ color: b.glow, alpha: alpha * 0.9 });
-      } else if (b.kind === 'poff') {
-        // Classic Tibia grey smoke puff!
-        const r = 6 + p * 14;
-        g.circle(b.x - 4, b.y - p * 8, r * 0.65);
-        g.circle(b.x + 5, b.y - 2 - p * 8, r * 0.55);
-        g.fill({ color: 0xcbd5e1, alpha: alpha * 0.7 });
-      } else if (b.kind === 'spark') {
-        // Yellow armor absorb sparks
-        for (let s = 0; s < 5; s++) {
-          const a = (s * Math.PI * 2) / 5 + p * 2;
-          const dist = 6 + p * 14;
-          g.rect(b.x + Math.cos(a) * dist, b.y + Math.sin(a) * dist, 3, 3);
-        }
-        g.fill({ color: 0xfef08a, alpha });
-      } else if (b.kind === 'shield_break' || b.kind === 'magic_shatter') {
-        const r = b.range * (0.4 + p * 0.8);
+      } else if (b.kind === 'slash') {
+        // Snappy directional Knight steel/elemental crescent slash arc!
+        const sweepStart = b.angle - b.spread + p * 0.35;
+        const sweepEnd = b.angle + b.spread * (0.25 + p * 0.85);
+        const rad = b.range * (0.78 + p * 0.24);
+        g.arc(b.x, b.y, rad, sweepStart, sweepEnd);
+        g.stroke({ color: b.color, width: 9 * alpha + 2, alpha: alpha * 0.72 });
+        g.arc(b.x, b.y, rad + 3, sweepStart + 0.06, sweepEnd);
+        g.stroke({ color: b.glow, width: 3.5 * alpha + 1, alpha });
+      } else if (b.kind === 'muzzle') {
+        const r = 4 + p * 10;
+        g.circle(b.x, b.y, r * 0.55);
+        g.fill({ color: b.glow, alpha: alpha * 0.85 });
         g.circle(b.x, b.y, r);
-        g.stroke({ color: b.color, width: 4 * alpha, alpha });
+        g.stroke({ color: b.color, width: 1.8 * alpha, alpha: alpha * 0.8 });
+      } else if (b.kind === 'poff') {
+        // Iconic Tibia pale-blue shield-block "poff" cloud + crisp cyan shield ring!
+        const r = 7 + p * 14;
+        g.circle(b.x, b.y - p * 4, r * 0.95);
+        g.stroke({ color: 0x38bdf8, width: 2.2 * alpha, alpha: alpha * 0.9 });
+        g.circle(b.x - 5, b.y - 1 - p * 9, r * 0.58);
+        g.circle(b.x + 5, b.y - 3 - p * 9, r * 0.5);
+        g.circle(b.x, b.y - 6 - p * 11, r * 0.45);
+        g.fill({ color: 0xe0f2fe, alpha: alpha * 0.88 });
+      } else if (b.kind === 'spark') {
+        // Crisp golden metallic armor-deflection spark streaks!
+        g.circle(b.x, b.y, 4.5 * alpha + 1);
+        g.fill({ color: 0xffffff, alpha });
+        for (let s = 0; s < 7; s++) {
+          const a = (s * Math.PI * 2) / 7 + 0.3;
+          const d0 = 4 + p * 8;
+          const d1 = 11 + p * 18;
+          g.moveTo(b.x + Math.cos(a) * d0, b.y + Math.sin(a) * d0);
+          g.lineTo(b.x + Math.cos(a) * d1, b.y + Math.sin(a) * d1);
+        }
+        g.stroke({ color: 0xfef08a, width: 2.2 * alpha + 0.7, alpha });
+      } else if (b.kind === 'shield_break' || b.kind === 'magic_shatter') {
+        const r = b.range * (0.4 + p * 0.85);
+        g.circle(b.x, b.y, r);
+        g.stroke({ color: b.color, width: 4.5 * alpha, alpha });
         g.circle(b.x, b.y, r * 0.65);
-        g.stroke({ color: b.glow, width: 2 * alpha, alpha });
+        g.stroke({ color: b.glow, width: 2.2 * alpha, alpha });
+        // Flying shattered shield/crystal shards
+        for (let k = 0; k < 6; k++) {
+          const sa = (k * Math.PI * 2) / 6 + p * 1.4;
+          const sd = 8 + p * b.range * 0.9;
+          const sx = b.x + Math.cos(sa) * sd;
+          const sy = b.y + Math.sin(sa) * sd;
+          g.rect(sx - 2.5, sy - 2.5, 5, 5);
+        }
+        g.fill({ color: b.glow, alpha });
+      }
+    }
+
+    // Update & render pooled combat impact / blood / status particles in one GPU pass!
+    for (let i = this.particles.length - 1; i >= 0; i--) {
+      const pt = this.particles[i]!;
+      pt.age += dt;
+      if (pt.age >= pt.maxAge) {
+        this.particles.splice(i, 1);
+        continue;
+      }
+      pt.vy += pt.gravity * dt;
+      pt.x += pt.vx * dt;
+      pt.y += pt.vy * dt;
+      pt.vx *= 0.94;
+      const alpha = 1 - pt.age / pt.maxAge;
+      const sz = Math.max(1.2, pt.size * (pt.shape === 'puff' ? 0.8 + (pt.age / pt.maxAge) * 0.9 : alpha));
+      if (pt.shape === 'puff') {
+        g.circle(pt.x, pt.y, sz);
+        g.fill({ color: pt.color, alpha: alpha * 0.72 });
+      } else if (pt.shape === 'spark') {
+        g.moveTo(pt.x, pt.y);
+        g.lineTo(pt.x - pt.vx * 0.032, pt.y - pt.vy * 0.032);
+        g.stroke({ color: pt.color, width: Math.max(1.4, sz * 0.75), alpha });
+      } else {
+        g.rect(pt.x - sz * 0.5, pt.y - sz * 0.5, sz, sz);
+        g.fill({ color: pt.color, alpha });
       }
     }
   }
@@ -1758,6 +2228,10 @@ export class GameRenderer {
       f.text.x += f.vx * dt;
       f.text.y += f.vy * dt;
       f.vy *= 0.94;
+      // Elastic spawn pop over first 95ms (punchier on crits!)
+      const popT = Math.min(1, f.age / 0.095);
+      const sc = f.popScale + (1 - f.popScale) * popT;
+      f.text.scale.set(sc);
       f.text.alpha = Math.min(1, (1 - f.age / f.maxAge) * 1.5);
     }
   }
@@ -1823,26 +2297,6 @@ export class GameRenderer {
       ctx.beginPath();
       ctx.arc(tl.x, tl.y, rad, 0, Math.PI * 2);
       ctx.fill();
-
-      // Draw grounded 2.5D medieval iron stone brazier + flickering flame (never a bare floating orb!)
-      const fg = this.vfxGraphics;
-      // Ground shadow & stone pedestal base
-      fg.ellipse(torch.x, torch.y + 5, 9, 4.5);
-      fg.fill({ color: 0x09070c, alpha: 0.55 });
-      fg.rect(torch.x - 5, torch.y - 2, 10, 6);
-      fg.fill({ color: 0x3b3544 });
-      fg.stroke({ color: 0x151118, width: 1.2 });
-      // Iron fire bowl rim
-      fg.rect(torch.x - 7, torch.y - 6, 14, 5);
-      fg.fill({ color: 0x26212e });
-      fg.stroke({ color: 0x564e63, width: 1 });
-      // Ember glow + animated torch flame tongue
-      fg.ellipse(torch.x, torch.y - 6, 6 * flick, 3.2);
-      fg.fill({ color: 0xc2410c, alpha: 0.85 });
-      fg.circle(torch.x, torch.y - 9, 4.2 * flick);
-      fg.fill({ color: 0xf59e3d, alpha: 0.9 });
-      fg.circle(torch.x + Math.sin(sim.elapsedTime * 14 + torch.flickerPhase) * 1.2, torch.y - 11, 2.2 * flick);
-      fg.fill({ color: 0xfef08a, alpha: 0.98 });
     }
 
     // Upload updated lightmap texture with slight overscan so zero edge seam ever appears

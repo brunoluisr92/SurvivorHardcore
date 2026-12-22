@@ -129,6 +129,7 @@ export class GameSimulation {
   readonly runDiscoveredRelics = new Set<string>();
   /** Toggleable Smart Auto-Lock Nearest (synced from Pause Settings) */
   autoLockTarget = true;
+  private manualUnlockTimer = 0;
   private queryScratch: MonsterEntity[] = [];
 
   constructor(options: RunStartOptions) {
@@ -193,6 +194,23 @@ export class GameSimulation {
       }
     }
 
+    // Seed fair baseline upgrade stacks for deep Waypoint starts (Floors -2..-4) so they match Continuous Descent!
+    const waypointUpgrades: Record<string, number> = {};
+    if (startFloor >= 2) {
+      const stacks = startFloor >= 4 ? 7 : startFloor === 3 ? 5 : 3;
+      const classOrder: Record<VocationId, string[]> = {
+        knight: ['cleave_reach', 'skill_melee', 'skill_shielding', 'vitality_boost', 'cleave_reach', 'skill_melee', 'exhaust_discipline'],
+        sorcerer: ['wave_mastery', 'magic_level_up', 'mana_conservation', 'vitality_boost', 'wave_mastery', 'magic_level_up', 'exhaust_discipline'],
+        paladin: ['skill_distance', 'holy_fervor', 'volley_mastery', 'vitality_boost', 'skill_distance', 'holy_fervor', 'exhaust_discipline'],
+        druid: ['frost_mastery', 'druid_ml', 'mana_conservation', 'vitality_boost', 'frost_mastery', 'druid_ml', 'exhaust_discipline'],
+      };
+      const picks = classOrder[options.vocationId];
+      for (let i = 0; i < stacks; i++) {
+        const id = picks[i % picks.length]!;
+        waypointUpgrades[id] = (waypointUpgrades[id] ?? 0) + 1;
+      }
+    }
+
     this.player = {
       vocationId: options.vocationId,
       x: center.x,
@@ -204,13 +222,13 @@ export class GameSimulation {
       aimAngle: Math.PI / 2,
       level: startLevel,
       xp: 0,
-      xpToNext: Math.round(100 * Math.pow(1.45, startLevel - 1)),
+      xpToNext: Math.round(100 * Math.pow(1.35, startLevel - 1)),
       hp: voc.baseHp,
       maxHp: voc.baseHp,
       mana: voc.baseMana,
       maxMana: voc.baseMana,
       gold: options.startingGold ?? 0,
-      foodTimer: 35, // Start fed for 35s
+      foodTimer: 45, // Start fed for 45s
       foodRegenAccum: 0,
       meleeSkill: voc.baseMeleeSkill + (startLevel - 1) * 1.5,
       distanceSkill: voc.baseDistanceSkill + (startLevel - 1) * 1.5,
@@ -227,10 +245,11 @@ export class GameSimulation {
       equipment: defaultEquip,
       backpack: starterBackpack,
       statuses: [],
-      upgradeStacks: {},
+      upgradeStacks: waypointUpgrades,
       animTimer: 0,
       isMoving: false,
       attackRecoilTimer: 0,
+      attackAngle: Math.PI / 2,
       isPromoted: Boolean(options.isPromoted) || startLevel >= 10,
       activeBlessings,
       phoenixSparkAvailable: activeBlessings.includes('phoenix'),
@@ -263,7 +282,7 @@ export class GameSimulation {
     return id;
   }
 
-  emitCastFailed(reason: 'no_mana' | 'exhausted' | 'no_rune' | 'guarded', label: string): void {
+  emitCastFailed(reason: 'no_mana' | 'exhausted' | 'no_rune' | 'guarded' | 'blocked', label: string): void {
     if (this.elapsedTime - this.lastCastFailTime < 0.45) return;
     this.lastCastFailTime = this.elapsedTime;
     this.emit({
@@ -389,6 +408,7 @@ export class GameSimulation {
     if (p.attackRecoilTimer > 0) p.attackRecoilTimer = Math.max(0, p.attackRecoilTimer - dt);
     if (p.invulnTimer > 0) p.invulnTimer = Math.max(0, p.invulnTimer - dt);
     if (this.briarHealCooldown > 0) this.briarHealCooldown = Math.max(0, this.briarHealCooldown - dt);
+    if (this.manualUnlockTimer > 0) this.manualUnlockTimer = Math.max(0, this.manualUnlockTimer - dt);
 
     // Cooldown groups
     p.groupCooldowns.attack = Math.max(0, p.groupCooldowns.attack - dt);
@@ -526,15 +546,17 @@ export class GameSimulation {
 
     const len = Math.hypot(mx, my);
     if (len > 0.001) {
+      // Preserve analog joystick speed (0..1) for crisp diagonal micro-stepping on touch!
+      const speedScale = Math.min(1, len);
       mx /= len;
       my /= len;
-      p.vx = mx * stats.speed;
-      p.vy = my * stats.speed;
+      p.vx = mx * stats.speed * speedScale;
+      p.vy = my * stats.speed * speedScale;
       p.x += p.vx * dt;
       p.y += p.vy * dt;
       p.facing = vectorToDirection4(mx, my, p.facing);
       p.isMoving = true;
-      p.animTimer += dt * (stats.speed / 120);
+      p.animTimer += dt * ((stats.speed * speedScale) / 120);
     } else {
       p.vx = 0;
       p.vy = 0;
@@ -583,7 +605,7 @@ export class GameSimulation {
 
   private ensureSmartAutoLock(): void {
     const current = this.getLockedTarget();
-    if (current || !this.autoLockTarget) return;
+    if (current || !this.autoLockTarget || this.manualUnlockTimer > 0) return;
     const next = this.findNearestVisibleMonster(360);
     if (next) {
       this.player.lockedTargetId = next.id;
@@ -591,10 +613,11 @@ export class GameSimulation {
   }
 
   cycleLockedTarget(): void {
+    this.manualUnlockTimer = 0;
     const p = this.player;
     const visible = this.monsters
       .filter((m) => {
-        if (m.hp <= 0) return false;
+        if (m.hp <= 0 || hasStatus(m.statuses, 'invisible')) return false;
         const dist = Math.hypot(m.x - p.x, m.y - p.y);
         return dist <= 400 + m.radius && this.map.hasLineOfSight(p.x, p.y, m.x, m.y);
       })
@@ -619,7 +642,7 @@ export class GameSimulation {
     let best: MonsterEntity | null = null;
     let bestDistSq = 54 * 54;
     for (const m of this.monsters) {
-      if (m.hp <= 0) continue;
+      if (m.hp <= 0 || hasStatus(m.statuses, 'invisible')) continue;
       const dx = m.x - worldX;
       const dy = m.y - worldY;
       const dSq = dx * dx + dy * dy;
@@ -629,14 +652,17 @@ export class GameSimulation {
       }
     }
     this.player.lockedTargetId = best ? best.id : null;
+    this.manualUnlockTimer = best ? 0 : 1.35;
   }
 
   private findAutoAttackTarget(range: number): MonsterEntity | null {
     const p = this.player;
 
-    // Prefer locked Battle-List target if still alive & in range
+    // Prefer locked Battle-List target if still alive, visible & in range
     if (p.lockedTargetId !== null) {
-      const locked = this.monsters.find((m) => m.id === p.lockedTargetId && m.hp > 0);
+      const locked = this.monsters.find(
+        (m) => m.id === p.lockedTargetId && m.hp > 0 && !hasStatus(m.statuses, 'invisible'),
+      );
       if (!locked) {
         p.lockedTargetId = null;
       } else {
@@ -647,11 +673,12 @@ export class GameSimulation {
       }
     }
 
-    // Otherwise nearest monster with line-of-sight
+    // Otherwise nearest visible monster with line-of-sight
     const candidates = this.spatialHash.queryRadius(p.x, p.y, range, this.queryScratch);
     let nearest: MonsterEntity | null = null;
     let bestDistSq = Infinity;
     for (const m of candidates) {
+      if (m.hp <= 0 || hasStatus(m.statuses, 'invisible')) continue;
       const dx = m.x - p.x;
       const dy = m.y - p.y;
       const dSq = dx * dx + dy * dy;
@@ -671,8 +698,8 @@ export class GameSimulation {
     p.autoAttackTimer -= dt * stats.attackSpeedMult;
     if (p.autoAttackTimer > 0) return;
 
-    // Iron Guard temporarily halts auto-attacks in exchange for 60% damage reduction
-    if (hasStatus(p.statuses, 'iron_guard')) return;
+    // Iron Guard reduces outgoing attack power by 50% while active (no longer freezes auto-attacks)
+    const ironGuardMult = hasStatus(p.statuses, 'iron_guard') ? 0.5 : 1.0;
 
     const target = this.findAutoAttackTarget(voc.autoAttack.range * stats.weaponRangeMult);
     if (!target) return;
@@ -692,6 +719,7 @@ export class GameSimulation {
     p.autoAttackTimer = voc.autoAttack.interval;
     p.attackRecoilTimer = 0.14;
     const angle = Math.atan2(target.y - p.y, target.x - p.x);
+    p.attackAngle = angle;
 
     const element = stats.elementalOverride ?? voc.autoAttack.element;
     const baseDmg = this.rng.range(voc.autoAttack.minDamage, voc.autoAttack.maxDamage);
@@ -702,17 +730,35 @@ export class GameSimulation {
         ? stats.magicLevel * 0.85 + stats.attackBonus
         : stats.meleeSkill * 0.85 + stats.attackBonus;
 
-    let dmg = baseDmg + skillBonus;
+    let dmg = (baseDmg + skillBonus) * ironGuardMult;
     if (!voc.autoAttack.isRanged && hasStatus(p.statuses, 'blood_rage')) {
       dmg *= 1.38;
     } else if (isPaladin && hasStatus(p.statuses, 'eagle_eye')) {
       dmg *= 1.42;
     }
 
+    // Royal Paladin Promotion passive: +12% Critical Strike chance (1.6x) applies to auto-attacks too!
+    const isCrit = isPaladin && stats.critChance > 0 && this.rng.chance(stats.critChance);
+    if (isCrit) {
+      dmg *= 1.6;
+    }
+
+    const effAttackRange = voc.autoAttack.range * stats.weaponRangeMult;
+
     if (voc.autoAttack.isRanged) {
       if (isPaladin) {
         p.distanceSkill += 0.04;
       }
+      this.emit({
+        type: 'auto_attack',
+        kind: isPaladin ? 'arrow' : 'bolt',
+        x: p.x,
+        y: p.y,
+        angle,
+        range: effAttackRange,
+        element,
+        crit: isCrit,
+      });
       const speed = voc.autoAttack.projectileSpeed ?? 420;
       const isIce = element === 'ice';
       const isFire = element === 'fire';
@@ -726,7 +772,7 @@ export class GameSimulation {
         radius: isPaladin ? 7 : 8,
         damage: Math.round(dmg),
         element,
-        remainingDist: voc.autoAttack.range + 40,
+        remainingDist: effAttackRange + 60,
         colorHex: isPaladin
           ? '#FACC15'
           : isIce
@@ -745,6 +791,7 @@ export class GameSimulation {
               : '#E9D5FF',
         kind: isPaladin ? 'arrow' : 'bolt',
         hybridElement: stats.hybridElement,
+        crit: isCrit,
         appliesStatus:
           p.vocationId === 'druid' && isIce
             ? { type: 'chill', duration: 1.5, magnitude: 0.22 }
@@ -752,28 +799,40 @@ export class GameSimulation {
       });
     } else {
       p.meleeSkill += 0.035;
+      const extraTargets = (voc.autoAttack.cleaveTargets ?? 1) - 1;
+      this.emit({
+        type: 'auto_attack',
+        kind: 'melee',
+        x: p.x,
+        y: p.y,
+        angle,
+        range: effAttackRange,
+        element: stats.hybridElement ?? element,
+        cleave: extraTargets > 0,
+        crit: isCrit,
+      });
       const dealMelee = (m: MonsterEntity, amount: number, hitAngle: number, kb: number) => {
         if (stats.hybridElement) {
-          const halfA = Math.round(amount * 0.5);
-          const halfB = Math.max(1, amount - halfA);
-          applyDamageToMonster(this, m, halfA, element, hitAngle, kb, false);
+          // 70% Physical / 30% Elemental so elemental swords never lose half their DPS to elemental immunes
+          const physPart = Math.round(amount * 0.7);
+          const elemPart = Math.max(1, amount - physPart);
+          applyDamageToMonster(this, m, physPart, element, hitAngle, kb, isCrit);
           if (m.hp > 0) {
-            applyDamageToMonster(this, m, halfB, stats.hybridElement, hitAngle, 0, false);
+            applyDamageToMonster(this, m, elemPart, stats.hybridElement, hitAngle, 0, false);
           }
         } else {
-          applyDamageToMonster(this, m, amount, element, hitAngle, kb, false);
+          applyDamageToMonster(this, m, amount, element, hitAngle, kb, isCrit);
         }
       };
 
       dealMelee(target, Math.round(dmg), angle, 60);
 
       // Knight 2-target frontal sword cleave!
-      const extraTargets = (voc.autoAttack.cleaveTargets ?? 1) - 1;
       if (extraTargets > 0) {
-        const nearby = this.spatialHash.queryRadius(p.x, p.y, voc.autoAttack.range + 10, this.queryScratch);
+        const nearby = this.spatialHash.queryRadius(p.x, p.y, effAttackRange + 10, this.queryScratch);
         let cleaved = 0;
         for (const other of nearby) {
-          if (other.id === target.id || other.hp <= 0) continue;
+          if (other.id === target.id || other.hp <= 0 || hasStatus(other.statuses, 'invisible')) continue;
           const otherAngle = Math.atan2(other.y - p.y, other.x - p.x);
           if (Math.abs(normalizeAngle(otherAngle - angle)) <= 1.05) {
             dealMelee(other, Math.round(dmg * 0.8), otherAngle, 50);
@@ -927,7 +986,7 @@ export class GameSimulation {
 
       if (atk.kind === 'melee') {
         m.attackCooldowns[atk.id] = atk.cooldown;
-        const dmgScale = 1 + Math.max(0, this.floor.floorNumber - 1) * 0.15;
+        const dmgScale = this.floor.floorNumber <= 4 ? 1.0 : 1 + (this.floor.floorNumber - 4) * 0.15;
         const raw = Math.round(this.rng.range(atk.minDamage, atk.maxDamage) * dmgScale);
         const dealt = applyDamageToPlayer(this, raw, atk.element, true, def.name);
         if (dealt > 0 && atk.appliesStatus) {
@@ -955,7 +1014,16 @@ export class GameSimulation {
         targetY: p.y,
         range: atk.range,
         spread: atk.spread,
+        element: atk.element,
       };
+      this.emit({
+        type: 'telegraph_started',
+        kind: atk.kind,
+        x: m.x,
+        y: m.y,
+        element: atk.element,
+        isBoss: m.isBoss,
+      });
       return;
     }
   }
@@ -987,9 +1055,17 @@ export class GameSimulation {
         const angleToP = Math.atan2(dy, dx);
         const delta = Math.abs(normalizeAngle(angleToP - telegraph.angle));
         if (delta <= atk.spread && this.map.hasLineOfSight(m.x, m.y, p.x, p.y)) {
-          const dmgScale = 1 + Math.max(0, this.floor.floorNumber - 1) * 0.15;
+          const dmgScale = this.floor.floorNumber <= 4 ? 1.0 : 1 + (this.floor.floorNumber - 4) * 0.15;
           const raw = Math.round(this.rng.range(atk.minDamage, atk.maxDamage) * dmgScale);
-          const dealt = applyDamageToPlayer(this, raw, atk.element, false, `${def.name}'s Fire Wave`);
+          const waveNoun =
+            atk.element === 'death'
+              ? 'Death Wave'
+              : atk.element === 'earth'
+                ? 'Venom Wave'
+                : atk.element === 'energy'
+                  ? 'Arcane Wave'
+                  : 'Fire Wave';
+          const dealt = applyDamageToPlayer(this, raw, atk.element, false, `${def.name}'s ${waveNoun}`);
           if (dealt > 0 && atk.appliesStatus) {
             applyStatus(
               p.statuses,
@@ -1007,7 +1083,7 @@ export class GameSimulation {
       const isArrow = atk.element === 'physical';
       const isEnergy = atk.element === 'energy';
       const speed = isArrow ? 360 : 290;
-      const dmgScale = 1 + Math.max(0, this.floor.floorNumber - 1) * 0.15;
+      const dmgScale = this.floor.floorNumber <= 4 ? 1.0 : 1 + (this.floor.floorNumber - 4) * 0.15;
       const raw = Math.round(this.rng.range(atk.minDamage, atk.maxDamage) * dmgScale);
       const attackNoun = isArrow ? 'Bolt' : isEnergy ? 'Arcane Orb' : 'Fireball';
       this.spawnProjectile({
@@ -1050,11 +1126,11 @@ export class GameSimulation {
       const dx = p.x - m.x;
       const dy = p.y - m.y;
       if (Math.hypot(dx, dy) <= atk.range + 32 && this.map.hasLineOfSight(m.x, m.y, p.x, p.y)) {
-        const dmgScale = 1 + Math.max(0, this.floor.floorNumber - 1) * 0.12;
+        const dmgScale = this.floor.floorNumber <= 4 ? 1.0 : 1 + (this.floor.floorNumber - 4) * 0.12;
         const raw = Math.round(this.rng.range(atk.minDamage, atk.maxDamage) * dmgScale);
         const dealt = applyDamageToPlayer(this, raw, 'death', false, `${def.name}'s Life Drain`);
         if (dealt > 0) {
-          const heal = Math.round(dealt * 0.65);
+          const heal = Math.round(dealt * 0.35);
           m.hp = Math.min(m.maxHp, m.hp + heal);
           this.emit({ type: 'heal', target: 'monster', x: m.x, y: m.y, amount: heal });
         }
@@ -1063,6 +1139,8 @@ export class GameSimulation {
     }
 
     if (atk.kind === 'invisibility_blink') {
+      const fromX = m.x;
+      const fromY = m.y;
       applyStatus(m.statuses, 'invisible', atk.appliesStatus?.duration ?? 3.4, 1);
       const ang = Math.atan2(m.y - p.y, m.x - p.x) + (this.rng.chance(0.5) ? 1.15 : -1.15);
       const targetPos = { x: p.x + Math.cos(ang) * 145, y: p.y + Math.sin(ang) * 145 };
@@ -1070,6 +1148,7 @@ export class GameSimulation {
       m.x = targetPos.x;
       m.y = targetPos.y;
       if (p.lockedTargetId === m.id) p.lockedTargetId = null;
+      this.emit({ type: 'monster_vanished', x: fromX, y: fromY, toX: m.x, toY: m.y });
       return;
     }
 
@@ -1212,7 +1291,7 @@ export class GameSimulation {
             for (const target of hits) {
               if (proj.hitIds.includes(target.id)) continue;
               proj.hitIds.push(target.id);
-              const dealt = applyDamageToMonster(this, target, proj.damage, proj.element, angle, kb, false);
+              const dealt = applyDamageToMonster(this, target, proj.damage, proj.element, angle, kb, Boolean(proj.crit));
               if (dealt > 0 && proj.appliesStatus) {
                 applyStatus(
                   target.statuses,
@@ -1237,11 +1316,19 @@ export class GameSimulation {
             }
             let dealt = 0;
             if (proj.hybridElement) {
-              const halfA = Math.round(dmg * 0.5);
-              const halfB = Math.max(1, dmg - halfA);
-              dealt += applyDamageToMonster(this, target, halfA, proj.element, angle, kb, proj.kind === 'sd');
+              const physPart = Math.round(dmg * 0.7);
+              const elemPart = Math.max(1, dmg - physPart);
+              dealt += applyDamageToMonster(
+                this,
+                target,
+                physPart,
+                proj.element,
+                angle,
+                kb,
+                Boolean(proj.crit) || proj.kind === 'sd',
+              );
               if (target.hp > 0) {
-                dealt += applyDamageToMonster(this, target, halfB, proj.hybridElement, angle, 0, false);
+                dealt += applyDamageToMonster(this, target, elemPart, proj.hybridElement, angle, 0, false);
               }
             } else {
               dealt = applyDamageToMonster(
@@ -1251,7 +1338,7 @@ export class GameSimulation {
                 proj.element,
                 angle,
                 kb,
-                proj.kind === 'sd',
+                Boolean(proj.crit) || proj.kind === 'sd',
               );
             }
             if (dealt > 0 && proj.appliesStatus) {
@@ -1296,7 +1383,8 @@ export class GameSimulation {
           const dx = p.x - f.x;
           const dy = p.y - f.y;
           if (dx * dx + dy * dy <= (f.radius + p.radius) * (f.radius + p.radius)) {
-            const dealt = applyDamageToPlayer(this, f.damagePerTick, f.element, false, 'Poison Field');
+            const fieldLabel = f.element === 'fire' ? 'Magma Pool' : 'Poison Field';
+            const dealt = applyDamageToPlayer(this, f.damagePerTick, f.element, false, fieldLabel);
             if (dealt > 0 && f.appliesStatus) {
               applyStatus(
                 p.statuses,
@@ -1330,7 +1418,15 @@ export class GameSimulation {
     if (manaLeech > 0) p.mana = Math.min(p.maxMana, p.mana + manaLeech * 8);
     if (lifeLeech > 0) p.hp = Math.min(p.maxHp, p.hp + lifeLeech * 7);
 
-    // Spawn decaying corpse
+    // Spawn decaying corpse + emit death impact event
+    this.emit({
+      type: 'monster_killed',
+      monsterDefId: m.defId,
+      x: m.x,
+      y: m.y,
+      isBoss: Boolean(def.isBoss),
+      bloodType: def.bloodType,
+    });
     this.corpses.push({
       id: this.nextEntityId++,
       monsterDefId: m.defId,
@@ -1387,10 +1483,12 @@ export class GameSimulation {
 
       lootSummary.push(count > 1 ? `${count}x ${itemDef.name.toLowerCase()}` : `a ${itemDef.name.toLowerCase()}`);
 
+      const dropX = m.x + this.rng.range(-16, 16);
+      const dropY = m.y + this.rng.range(-16, 16);
       this.lootDrops.push({
         id: this.nextEntityId++,
-        x: m.x + this.rng.range(-16, 16),
-        y: m.y + this.rng.range(-16, 16),
+        x: dropX,
+        y: dropY,
         itemId: itemDef.id,
         count,
         isGold: false,
@@ -1399,6 +1497,9 @@ export class GameSimulation {
         colorHex: itemDef.colorHex,
         label: itemDef.name,
       });
+      if (isRare) {
+        this.emit({ type: 'loot_dropped', itemId: itemDef.id, isRare: true, x: dropX, y: dropY });
+      }
     }
 
     // Classic green Tibia Loot Server Log
@@ -1433,7 +1534,7 @@ export class GameSimulation {
     if (p.xp >= p.xpToNext) {
       p.xp -= p.xpToNext;
       p.level += 1;
-      p.xpToNext = Math.round(135 * Math.pow(1.45, p.level - 1));
+      p.xpToNext = Math.round(135 * Math.pow(1.35, p.level - 1));
 
       // Hybrid Level 10 Promotion Awakening for unpromoted heroes!
       if (p.level >= 10 && !p.isPromoted) {
@@ -1546,11 +1647,19 @@ export class GameSimulation {
         continue;
       }
 
-      // Tight-proximity looting (step close to corpses for risk/reward!)
-      const pickupDist = drop.isGold ? 36 : 28;
+      // Tight-proximity looting with snappy short-range magnetic pull-in (56px swoop -> collect!)
+      const pickupDist = drop.isGold ? 36 : 30;
+      const magnetDist = drop.isGold ? 64 : 52;
       const dx = p.x - drop.x;
       const dy = p.y - drop.y;
-      if (dx * dx + dy * dy <= pickupDist * pickupDist) {
+      const distSq = dx * dx + dy * dy;
+      if (distSq <= magnetDist * magnetDist && distSq > pickupDist * pickupDist && drop.age > 0.22) {
+        const dist = Math.sqrt(distSq);
+        const pull = 240 * dt;
+        drop.x += (dx / dist) * pull;
+        drop.y += (dy / dist) * pull;
+      }
+      if (distSq <= pickupDist * pickupDist) {
         if (drop.isRare) {
           this.runDiscoveredRelics.add(drop.itemId);
         }
@@ -1662,7 +1771,7 @@ export class GameSimulation {
     const def = getMonsterDef(defId);
     const pos = { x, y };
     this.map.resolveCircleCollision(pos, def.radius);
-    const hpScale = 1 + Math.max(0, this.floor.floorNumber - 1) * 0.25;
+    const hpScale = this.floor.floorNumber <= 4 ? 1.0 : 1 + (this.floor.floorNumber - 4) * 0.25;
     const scaledMaxHp = Math.round(def.maxHp * hpScale);
     const entity: MonsterEntity = {
       id: this.nextEntityId++,
