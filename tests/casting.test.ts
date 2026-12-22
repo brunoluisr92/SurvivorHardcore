@@ -115,22 +115,23 @@ describe('Cooldown Groups, Input Buffering & Expanded Spells', () => {
 });
 
 describe('Smart Target-Lock, Aim Assist & TAB Cycling', () => {
-  it('guides locked single-target projectiles on quick-tap/near-aim while honoring deliberate cursor aim away', () => {
+  it('uses Classic Tibia Target-First aiming whenever an enemy is selected, and cursor aim when unlocked', () => {
     const sim = new GameSimulation({ vocationId: 'paladin', seed: 201 });
     const target = sim.spawnMonster('skeleton', sim.player.x + 120, sim.player.y);
     sim.player.lockedTargetId = target.id;
 
-    // 1. Mobile quick-tap (cursor at player position) snaps straight to locked target (+x)
-    const resTap = tryCastSpell(sim, 'spirit_lance', sim.player.x, sim.player.y);
-    expect(resTap).toBe('executed');
+    // 1. Even with mouse cursor pointing opposite (-x), locked enemy (+x) receives the combat skill!
+    const resLocked = tryCastSpell(sim, 'spirit_lance', sim.player.x - 150, sim.player.y);
+    expect(resLocked).toBe('executed');
     expect(sim.projectiles[0]!.vx).toBeGreaterThan(0);
     expect(Math.abs(sim.projectiles[0]!.vy)).toBeLessThan(20);
 
-    // 2. Deliberately aiming mouse cursor in the opposite direction (-x) honors cursor instead of hijacking!
+    // 2. When no target is locked, skill aims cleanly at the mouse cursor (-x)
+    sim.player.lockedTargetId = null;
     sim.player.groupCooldowns.attack = 0;
     delete sim.player.spellCooldowns['spirit_lance'];
-    const resCursor = tryCastSpell(sim, 'spirit_lance', sim.player.x - 150, sim.player.y);
-    expect(resCursor).toBe('executed');
+    const resUnlocked = tryCastSpell(sim, 'spirit_lance', sim.player.x - 150, sim.player.y);
+    expect(resUnlocked).toBe('executed');
     expect(sim.projectiles[1]!.vx).toBeLessThan(0);
   });
 

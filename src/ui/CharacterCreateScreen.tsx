@@ -188,15 +188,15 @@ export function CharacterCreateScreen({
         padding: '24px 20px',
       }}
     >
-      {/* Bespoke HD-2D Cathedral Atmosphere Backdrop */}
+      {/* Bespoke HD-2D Hall of Heroes Backdrop */}
       <div
         style={{
           position: 'fixed',
           inset: 0,
-          backgroundImage: 'url(/assets/sanctuary/ashgate_cathedral_bg.jpg)',
+          backgroundImage: 'url(/assets/sanctuary/character_hall_bg.jpg)',
           backgroundSize: 'cover',
           backgroundPosition: 'center',
-          filter: 'brightness(0.36) blur(2px)',
+          filter: 'brightness(0.58) contrast(1.06)',
           zIndex: 0,
         }}
       />
@@ -205,7 +205,7 @@ export function CharacterCreateScreen({
           position: 'fixed',
           inset: 0,
           background:
-            'radial-gradient(ellipse at 50% 40%, rgba(16, 12, 24, 0.35) 0%, rgba(9, 7, 13, 0.92) 85%)',
+            'radial-gradient(ellipse at 32% 45%, rgba(212, 164, 66, 0.1) 0%, rgba(10, 7, 13, 0.82) 78%)',
           zIndex: 1,
         }}
       />
@@ -299,17 +299,22 @@ export function CharacterCreateScreen({
               alignItems: 'stretch',
             }}
           >
-            {/* Left: Animated HD-2D Novice Adventurer Preview Pedestal */}
+            {/* Left: Animated HD-2D Novice Adventurer Preview Pedestal over Sunlit Hall Dais */}
             <div
-              className="rpg-iron-panel"
+              className="rpg-gold-frame"
               style={{
-                padding: '20px 16px',
+                padding: '18px 16px',
                 display: 'flex',
                 flexDirection: 'column',
                 alignItems: 'center',
                 justifyContent: 'space-between',
                 textAlign: 'center',
                 gap: '12px',
+                backgroundImage:
+                  'linear-gradient(180deg, rgba(16,12,18,0.52) 0%, rgba(16,12,18,0.34) 48%, rgba(14,10,16,0.92) 100%), url(/assets/sanctuary/character_hall_bg.jpg)',
+                backgroundSize: 'cover',
+                backgroundPosition: '28% 58%',
+                overflow: 'hidden',
               }}
             >
               <div style={{ fontSize: '11px', letterSpacing: '2px', color: '#94a3b8', fontWeight: 700 }}>

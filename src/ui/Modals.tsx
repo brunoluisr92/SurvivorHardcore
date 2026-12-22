@@ -1,8 +1,10 @@
 import { useEffect, useState } from 'react';
+import { BLESSINGS } from '../data/blessings';
 import { getFloorDef } from '../data/floors';
 import { getItemDef } from '../data/items';
 import { getSpellDef } from '../data/spells';
-import type { ChosenVocationId, SpellDef, UpgradeDef } from '../data/types';
+import type { ChosenVocationId, EquipmentSlot, SpellDef, UpgradeDef } from '../data/types';
+import { UPGRADES } from '../data/upgrades';
 import { VOCATIONS } from '../data/vocations';
 import { getSpellHotkeyLabel } from '../input/inputManager';
 import type { UserSettings } from '../storage/persistence';
@@ -809,171 +811,446 @@ export function ShrineModal({
   );
 }
 
+const PAUSE_SLOTS: EquipmentSlot[] = ['amulet', 'ring', 'boots', 'weapon', 'armor', 'shield'];
+
 export function PauseModal({
   hud,
+  heroName,
   settings,
   onUpdateSettings,
   onResume,
   onAbandon,
 }: {
   hud: HudSnapshot;
+  heroName?: string;
   settings: UserSettings;
   onUpdateSettings: (patch: Partial<UserSettings>) => void;
   onResume: () => void;
   onAbandon: () => void;
 }) {
+  const [tab, setTab] = useState<'hero' | 'controls' | 'expedition'>('hero');
   const [confirmAbandon, setConfirmAbandon] = useState(false);
   const hasAoL = hud.stats.protectsLootOnDeath;
-
-  const primarySkillLabel =
-    hud.vocationId === 'paladin'
-      ? `Distance Fighting: ${hud.stats.distanceSkill}`
-      : hud.vocationId === 'knight'
-        ? `Melee Fighting: ${hud.stats.meleeSkill}`
-        : `Magic Level: ${hud.stats.magicLevel}`;
+  const vocDef = VOCATIONS[hud.vocationId];
+  const displayTitle = hud.isPromoted ? `★ ${vocDef.promotedName}` : vocDef.name;
+  const activeMasteries = Object.entries(hud.upgradeStacks).filter(([, c]) => c > 0);
+  const hpPct = Math.max(0, Math.min(100, (hud.hp / Math.max(1, hud.maxHp)) * 100));
+  const mpPct = Math.max(0, Math.min(100, (hud.mana / Math.max(1, hud.maxMana)) * 100));
 
   return (
-    <div style={backdropStyle}>
-      <div className="rpg-gold-frame" style={{ position: 'relative', padding: '20px', width: '540px', maxWidth: '94vw', maxHeight: '92vh', overflowY: 'auto' }}>
-        <BaroqueCorners size={10} />
-        <h2 style={{ fontFamily: 'var(--font-title)', color: 'var(--ui-gold-bright)', margin: '0 0 12px', textAlign: 'center', fontSize: '22px' }}>
-          PAUSED — CHARACTER SHEET
-        </h2>
+    <div style={tarotBackdropStyle}>
+      <div
+        className="rpg-gold-frame"
+        style={{
+          position: 'relative',
+          padding: '18px 20px 18px',
+          width: '760px',
+          maxWidth: '95vw',
+          maxHeight: '92vh',
+          overflowY: 'auto',
+          display: 'flex',
+          flexDirection: 'column',
+          gap: '14px',
+          background:
+            'linear-gradient(180deg, rgba(28, 22, 26, 0.98) 0%, rgba(14, 11, 16, 0.99) 100%)',
+        }}
+      >
+        <BaroqueCorners size={12} />
 
-        <div className="rpg-well" style={{ padding: '10px 12px', fontFamily: 'var(--font-log)', fontSize: '17px', display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '4px 14px', marginBottom: '12px' }}>
-          <div>Vocation: <strong style={{ color: '#fef08a' }}>{hud.vocationId.toUpperCase()}</strong></div>
-          <div>Level: <strong style={{ color: '#fff' }}>{hud.level}</strong></div>
-          <div>{primarySkillLabel}</div>
-          <div>Shielding: {hud.stats.shieldingSkill}</div>
-          <div>Magic Level: {hud.stats.magicLevel}</div>
-          <div>Speed: {Math.round(hud.stats.speed)}</div>
-          <div>Armor / Shield: {hud.stats.armor} / {hud.stats.shieldDef}</div>
-          <div>Fire / Earth Res: {Math.round(hud.stats.fireResist * 100)}% / {Math.round(hud.stats.earthResist * 100)}%</div>
-        </div>
-
-        {/* Custom Gothic Audio & Feel Settings */}
-        <div className="rpg-well" style={{ padding: '10px 12px', display: 'flex', flexDirection: 'column', gap: '8px', marginBottom: '12px', fontSize: '10px' }}>
-          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-            <span>SFX AUDIO</span>
-            <TogglePill active={!settings.muted} onClick={() => onUpdateSettings({ muted: !settings.muted })} />
-          </div>
-          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '12px' }}>
-            <span>SFX VOLUME ({Math.round(settings.sfxVolume * 100)}%)</span>
-            <input
-              type="range"
-              min={0}
-              max={1}
-              step={0.05}
-              value={settings.sfxVolume}
-              onChange={(e) => onUpdateSettings({ sfxVolume: Number(e.target.value) })}
-              style={{ width: '150px', accentColor: '#c89b3c', cursor: 'pointer' }}
-            />
-          </div>
-          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-            <span>DUNGEON MUSIC</span>
-            <TogglePill active={!settings.musicMuted} onClick={() => onUpdateSettings({ musicMuted: !settings.musicMuted })} />
-          </div>
-          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '12px' }}>
-            <span>MUSIC VOLUME ({Math.round(settings.musicVolume * 100)}%)</span>
-            <input
-              type="range"
-              min={0}
-              max={1}
-              step={0.05}
-              value={settings.musicVolume}
-              onChange={(e) => onUpdateSettings({ musicVolume: Number(e.target.value) })}
-              style={{ width: '150px', accentColor: '#c89b3c', cursor: 'pointer' }}
-            />
-          </div>
-          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-            <span>CAMERA KICK / SHAKE</span>
-            <TogglePill active={settings.screenShake} onClick={() => onUpdateSettings({ screenShake: !settings.screenShake })} />
-          </div>
-          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-            <span>HEAVY SPELL HIT-STOP</span>
-            <TogglePill active={settings.hitStop} onClick={() => onUpdateSettings({ hitStop: !settings.hitStop })} />
-          </div>
-          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-            <span>AUTO-LOCK NEAREST TARGET</span>
-            <TogglePill
-              active={settings.autoLockTarget}
-              onClick={() => onUpdateSettings({ autoLockTarget: !settings.autoLockTarget })}
-            />
-          </div>
-          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-            <span>MOBILE TOUCH CONTROLS</span>
-            <div style={{ display: 'flex', gap: '4px' }}>
-              {(['auto', 'on', 'off'] as const).map((m) => (
-                <button
-                  key={m}
-                  type="button"
-                  onClick={() => onUpdateSettings({ touchControlsMode: m })}
-                  className="rpg-frame"
-                  style={{
-                    padding: '3px 8px',
-                    fontSize: '9px',
-                    cursor: 'pointer',
-                    color: settings.touchControlsMode === m ? '#fef08a' : '#9c92aa',
-                    borderColor: settings.touchControlsMode === m ? '#f0c75e' : '#4a4357',
-                    background: settings.touchControlsMode === m ? 'rgba(200, 155, 60, 0.25)' : '#120f17',
-                  }}
-                >
-                  {m.toUpperCase()}
-                </button>
-              ))}
+        {/* Illustrated Cathedral Header Banner */}
+        <div
+          className="rpg-window-banner"
+          style={{
+            backgroundImage: 'url(/assets/sanctuary/character_hall_bg.jpg)',
+            padding: '14px 16px',
+            display: 'flex',
+            justifyContent: 'space-between',
+            alignItems: 'center',
+            gap: '14px',
+            flexWrap: 'wrap',
+          }}
+        >
+          <div style={{ display: 'flex', alignItems: 'center', gap: '14px' }}>
+            <div
+              className="rpg-medallion"
+              style={{
+                width: '62px',
+                height: '62px',
+                display: 'grid',
+                placeItems: 'center',
+                flexShrink: 0,
+              }}
+            >
+              <img
+                src={`/assets/sprites/${hud.vocationId}.png`}
+                alt={vocDef.name}
+                style={{ width: '54px', height: '54px', objectFit: 'contain' }}
+              />
+            </div>
+            <div>
+              <div style={{ fontSize: '10px', fontWeight: 700, letterSpacing: '2px', color: '#f3d078' }}>
+                EXPEDITION PAUSED • FLOOR -{hud.floorNumber} ({hud.floorName.toUpperCase()})
+              </div>
+              <h2
+                style={{
+                  fontFamily: 'var(--font-title)',
+                  color: '#fff6d6',
+                  margin: '2px 0 6px',
+                  fontSize: '26px',
+                  letterSpacing: '1.2px',
+                  lineHeight: 1.05,
+                }}
+              >
+                {heroName ? `${heroName} — ` : ''}Lv.{hud.level} {displayTitle}
+              </h2>
+              <div style={{ display: 'flex', gap: '10px', alignItems: 'center', flexWrap: 'wrap' }}>
+                <div style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: '11px', color: '#fca5a5' }}>
+                  <span>HP</span>
+                  <div className="rpg-bar-track" style={{ width: '92px', height: '7px' }}>
+                    <div style={{ width: `${hpPct}%`, height: '100%', background: 'linear-gradient(90deg, #991b1b, #ef4444)' }} />
+                  </div>
+                  <strong style={{ color: '#fff' }}>{hud.hp}/{hud.maxHp}</strong>
+                </div>
+                <div style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: '11px', color: '#93c5fd' }}>
+                  <span>MP</span>
+                  <div className="rpg-bar-track" style={{ width: '92px', height: '7px' }}>
+                    <div style={{ width: `${mpPct}%`, height: '100%', background: 'linear-gradient(90deg, #1d4ed8, #3b82f6)' }} />
+                  </div>
+                  <strong style={{ color: '#fff' }}>{hud.mana}/{hud.maxMana}</strong>
+                </div>
+              </div>
             </div>
           </div>
-        </div>
 
-        {/* Quick Controls Reminder */}
-        <div className="rpg-well" style={{ padding: '8px 12px', marginBottom: '14px', fontFamily: 'var(--font-log)', fontSize: '15px', color: '#c4bcd0', lineHeight: 1.25 }}>
-          <strong style={{ color: 'var(--ui-gold-bright)', fontFamily: 'var(--font-pixel)', fontSize: '9px' }}>CONTROLS: </strong>
-          WASD Move • LMB / TAB Lock &amp; Cycle Target • Mouse Aim • SPACE/RMB Heal • 1–8 Spells • SHIFT Haste • V Cure Poison • F Torchlight • Q/E Potions • Z/X/C Runes • R Swap Ring
-        </div>
-
-        {confirmAbandon && (
-          <div className="rpg-well" style={{ padding: '8px 12px', marginBottom: '10px', borderColor: '#ef4444', fontFamily: 'var(--font-log)', fontSize: '15px', color: '#fecaca' }}>
-            {hasAoL
-              ? 'Abandoning counts as death. Your Amulet of Loss will shatter to save equipped gear & backpack back to Depot.'
-              : 'WARNING: Abandoning counts as Hardcore Death — ALL carried gear, backpack items & unbanked Gold will be permanently destroyed!'}
-          </div>
-        )}
-
-        <div style={{ display: 'flex', gap: '10px' }}>
           <button
             type="button"
             onClick={onResume}
             className="rpg-gold-frame rpg-cta"
-            style={{ flex: 1, padding: '10px', color: '#fef08a', cursor: 'pointer', fontSize: '11px' }}
+            style={{
+              padding: '10px 18px',
+              background: 'linear-gradient(180deg, #3c3024 0%, #1d1614 100%)',
+              color: '#fef08a',
+              fontFamily: 'var(--font-title)',
+              fontSize: '14px',
+              fontWeight: 700,
+              letterSpacing: '1px',
+              cursor: 'pointer',
+            }}
           >
             RESUME (ESC)
           </button>
-          {!confirmAbandon ? (
-            <button
-              type="button"
-              onClick={() => setConfirmAbandon(true)}
-              className="rpg-frame rpg-cta"
-              style={{ padding: '10px 14px', color: '#f87171', cursor: 'pointer', fontSize: '10px' }}
-            >
-              ABANDON RUN
-            </button>
-          ) : (
-            <button
-              type="button"
-              onClick={onAbandon}
-              className="rpg-gold-frame rpg-cta"
-              style={{
-                padding: '10px 14px',
-                background: 'linear-gradient(180deg, #991b1b 0%, #5c1111 100%)',
-                color: '#fef08a',
-                cursor: 'pointer',
-                fontSize: '10px',
-              }}
-            >
-              CONFIRM FORFEIT
-            </button>
-          )}
         </div>
+
+        {/* 3-Tab Gothic Tome Selector */}
+        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: '8px' }}>
+          {(
+            [
+              { id: 'hero' as const, label: 'HERO & GEAR SHEET' },
+              { id: 'controls' as const, label: 'AUDIO & CONTROLS' },
+              { id: 'expedition' as const, label: 'EXPEDITION & FORFEIT' },
+            ]
+          ).map((t) => {
+            const active = tab === t.id;
+            return (
+              <button
+                key={t.id}
+                type="button"
+                onClick={() => setTab(t.id)}
+                className={active ? 'rpg-gold-frame' : 'rpg-well'}
+                style={{
+                  padding: '9px 10px',
+                  fontFamily: 'var(--font-title)',
+                  fontSize: '13px',
+                  fontWeight: 700,
+                  letterSpacing: '0.8px',
+                  color: active ? '#fef08a' : '#b8afc7',
+                  cursor: 'pointer',
+                }}
+              >
+                {t.label}
+              </button>
+            );
+          })}
+        </div>
+
+        {/* TAB 1: HERO & GEAR SHEET */}
+        {tab === 'hero' && (
+          <div style={{ display: 'grid', gridTemplateColumns: '1.15fr 1fr', gap: '12px' }}>
+            <div className="rpg-iron-panel" style={{ padding: '14px', display: 'flex', flexDirection: 'column', gap: '10px' }}>
+              <div style={{ fontFamily: 'var(--font-title)', fontSize: '14px', color: '#f3d078', letterSpacing: '1px' }}>
+                COMBAT ATTRIBUTES &amp; RESISTANCES
+              </div>
+              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '6px', fontSize: '12px' }}>
+                <div className="rpg-well" style={{ padding: '6px 9px', display: 'flex', justifyContent: 'space-between' }}>
+                  <span style={{ color: '#c4bcd0' }}>Melee</span>
+                  <strong style={{ color: '#f87171' }}>{hud.stats.meleeSkill}</strong>
+                </div>
+                <div className="rpg-well" style={{ padding: '6px 9px', display: 'flex', justifyContent: 'space-between' }}>
+                  <span style={{ color: '#c4bcd0' }}>Distance</span>
+                  <strong style={{ color: '#facc15' }}>{hud.stats.distanceSkill}</strong>
+                </div>
+                <div className="rpg-well" style={{ padding: '6px 9px', display: 'flex', justifyContent: 'space-between' }}>
+                  <span style={{ color: '#c4bcd0' }}>Shielding</span>
+                  <strong style={{ color: '#cbd5e1' }}>{hud.stats.shieldingSkill}</strong>
+                </div>
+                <div className="rpg-well" style={{ padding: '6px 9px', display: 'flex', justifyContent: 'space-between' }}>
+                  <span style={{ color: '#c4bcd0' }}>Magic Level</span>
+                  <strong style={{ color: '#c084fc' }}>{hud.stats.magicLevel}</strong>
+                </div>
+                <div className="rpg-well" style={{ padding: '6px 9px', display: 'flex', justifyContent: 'space-between' }}>
+                  <span style={{ color: '#c4bcd0' }}>Armor / Def</span>
+                  <strong style={{ color: '#fff' }}>{hud.stats.armor} / {hud.stats.shieldDef}</strong>
+                </div>
+                <div className="rpg-well" style={{ padding: '6px 9px', display: 'flex', justifyContent: 'space-between' }}>
+                  <span style={{ color: '#c4bcd0' }}>Crit / Speed</span>
+                  <strong style={{ color: '#38bdf8' }}>{Math.round(hud.stats.critChance * 100)}% • {Math.round(hud.stats.speed)}</strong>
+                </div>
+              </div>
+
+              <div className="rpg-well" style={{ padding: '8px 10px', display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: '6px', fontSize: '11px' }}>
+                <span style={{ color: '#fb923c' }}>Fire: <strong>{Math.round(hud.stats.fireResist * 100)}%</strong></span>
+                <span style={{ color: '#4ade80' }}>Earth: <strong>{Math.round(hud.stats.earthResist * 100)}%</strong></span>
+                <span style={{ color: '#e2e8f0' }}>Phys: <strong>{Math.round(hud.stats.physicalResist * 100)}%</strong></span>
+              </div>
+
+              {hud.activeBlessings.length > 0 && (
+                <div className="rpg-well" style={{ padding: '8px 10px', display: 'flex', flexWrap: 'wrap', gap: '6px' }}>
+                  {hud.activeBlessings.map((bid) => (
+                    <span key={bid} style={{ fontSize: '10px', fontWeight: 700, color: BLESSINGS[bid].accentColor, border: `1px solid ${BLESSINGS[bid].accentColor}`, padding: '2px 7px', borderRadius: '4px' }}>
+                      ✦ {BLESSINGS[bid].name}
+                    </span>
+                  ))}
+                </div>
+              )}
+            </div>
+
+            <div className="rpg-iron-panel" style={{ padding: '14px', display: 'flex', flexDirection: 'column', gap: '10px' }}>
+              <div style={{ fontFamily: 'var(--font-title)', fontSize: '14px', color: '#f3d078', letterSpacing: '1px' }}>
+                EQUIPPED RELICS &amp; MASTERIES
+              </div>
+              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: '6px' }}>
+                {PAUSE_SLOTS.map((slot) => {
+                  const itemId = hud.equipment[slot];
+                  const def = itemId ? getItemDef(itemId) : undefined;
+                  return (
+                    <div
+                      key={slot}
+                      className="rpg-slot"
+                      title={def ? `${def.name}: ${def.description}` : `Empty ${slot}`}
+                      style={{
+                        height: '52px',
+                        display: 'flex',
+                        flexDirection: 'column',
+                        alignItems: 'center',
+                        justifyContent: 'center',
+                        gap: '2px',
+                        padding: '4px',
+                      }}
+                    >
+                      {def ? (
+                        <>
+                          <img src={getItemIconUrl(def.id)} alt={def.name} style={{ width: '28px', height: '28px', objectFit: 'contain' }} />
+                          <span style={{ fontSize: '8.5px', color: def.colorHex, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis', maxWidth: '100%' }}>
+                            {def.name}
+                          </span>
+                        </>
+                      ) : (
+                        <span style={{ fontSize: '9px', color: '#7c728d' }}>{slot.toUpperCase()}</span>
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+
+              <div className="rpg-well" style={{ padding: '8px 10px', flex: 1, maxHeight: '118px', overflowY: 'auto' }}>
+                <div style={{ fontSize: '10px', fontWeight: 700, color: '#f3d078', marginBottom: '4px' }}>
+                  ARCANA MASTERIES ({activeMasteries.length})
+                </div>
+                {activeMasteries.length === 0 ? (
+                  <div style={{ fontSize: '12px', color: '#9c92aa' }}>Advance levels to inscribe Gothic Masteries.</div>
+                ) : (
+                  activeMasteries.map(([uid, count]) => {
+                    const def = UPGRADES.find((u) => u.id === uid);
+                    return (
+                      <div key={uid} style={{ display: 'flex', justifyContent: 'space-between', fontSize: '12px', color: '#e2dce9', marginBottom: '2px' }}>
+                        <span>{def?.name ?? uid}</span>
+                        <span style={{ color: '#f0c75e' }}>{'★'.repeat(count)}</span>
+                      </div>
+                    );
+                  })
+                )}
+              </div>
+            </div>
+          </div>
+        )}
+
+        {/* TAB 2: AUDIO & CONTROLS */}
+        {tab === 'controls' && (
+          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '12px' }}>
+            <div className="rpg-iron-panel" style={{ padding: '14px', display: 'flex', flexDirection: 'column', gap: '9px', fontSize: '11px' }}>
+              <div style={{ fontFamily: 'var(--font-title)', fontSize: '14px', color: '#f3d078', letterSpacing: '1px' }}>
+                AUDIO &amp; COMBAT FEEL
+              </div>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                <span>SFX AUDIO</span>
+                <TogglePill active={!settings.muted} onClick={() => onUpdateSettings({ muted: !settings.muted })} />
+              </div>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '10px' }}>
+                <span>SFX ({Math.round(settings.sfxVolume * 100)}%)</span>
+                <input
+                  type="range"
+                  min={0}
+                  max={1}
+                  step={0.05}
+                  value={settings.sfxVolume}
+                  onChange={(e) => onUpdateSettings({ sfxVolume: Number(e.target.value) })}
+                  style={{ width: '130px', accentColor: '#c89b3c', cursor: 'pointer' }}
+                />
+              </div>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                <span>DUNGEON MUSIC</span>
+                <TogglePill active={!settings.musicMuted} onClick={() => onUpdateSettings({ musicMuted: !settings.musicMuted })} />
+              </div>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '10px' }}>
+                <span>MUSIC ({Math.round(settings.musicVolume * 100)}%)</span>
+                <input
+                  type="range"
+                  min={0}
+                  max={1}
+                  step={0.05}
+                  value={settings.musicVolume}
+                  onChange={(e) => onUpdateSettings({ musicVolume: Number(e.target.value) })}
+                  style={{ width: '130px', accentColor: '#c89b3c', cursor: 'pointer' }}
+                />
+              </div>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                <span>CAMERA SHAKE</span>
+                <TogglePill active={settings.screenShake} onClick={() => onUpdateSettings({ screenShake: !settings.screenShake })} />
+              </div>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                <span>HEAVY SPELL HIT-STOP</span>
+                <TogglePill active={settings.hitStop} onClick={() => onUpdateSettings({ hitStop: !settings.hitStop })} />
+              </div>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                <span>AUTO-LOCK NEAREST</span>
+                <TogglePill active={settings.autoLockTarget} onClick={() => onUpdateSettings({ autoLockTarget: !settings.autoLockTarget })} />
+              </div>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                <span>TOUCH CONTROLS</span>
+                <div style={{ display: 'flex', gap: '4px' }}>
+                  {(['auto', 'on', 'off'] as const).map((m) => (
+                    <button
+                      key={m}
+                      type="button"
+                      onClick={() => onUpdateSettings({ touchControlsMode: m })}
+                      className="rpg-frame"
+                      style={{
+                        padding: '3px 7px',
+                        fontSize: '9px',
+                        cursor: 'pointer',
+                        color: settings.touchControlsMode === m ? '#fef08a' : '#9c92aa',
+                        borderColor: settings.touchControlsMode === m ? '#f0c75e' : '#4a4357',
+                        background: settings.touchControlsMode === m ? 'rgba(200, 155, 60, 0.25)' : '#120f17',
+                      }}
+                    >
+                      {m.toUpperCase()}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            </div>
+
+            <div className="rpg-iron-panel" style={{ padding: '14px', display: 'flex', flexDirection: 'column', gap: '7px' }}>
+              <div style={{ fontFamily: 'var(--font-title)', fontSize: '14px', color: '#f3d078', letterSpacing: '1px' }}>
+                KEYBINDINGS &amp; TACTICS
+              </div>
+              {[
+                ['WASD / Arrows', 'Move hero smoothly'],
+                ['LMB / TAB', 'Lock & cycle enemy (Target-First aim)'],
+                ['1 – 8', 'Vocation spells (fires at locked enemy)'],
+                ['SPACE / RMB', 'Primary Healing spell'],
+                ['V • F • SHIFT', 'Purify • Radiant Lantern (+8% Crit) • Haste'],
+                ['Q / E', 'Health & Mana Potions'],
+                ['Z X C G B • R', 'Runes (Walls aim at cursor) • Ring Swap'],
+                ['ENTER', 'Toggle Catacombs Chat on / off'],
+              ].map(([k, desc]) => (
+                <div key={k} className="rpg-well" style={{ padding: '5px 8px', display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '8px', fontSize: '11px' }}>
+                  <span className="rpg-keycap" style={{ fontSize: '9.5px', whiteSpace: 'nowrap' }}>{k}</span>
+                  <span style={{ color: '#dcd5e6', textAlign: 'right' }}>{desc}</span>
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
+
+        {/* TAB 3: EXPEDITION & FORFEIT */}
+        {tab === 'expedition' && (
+          <div className="rpg-iron-panel" style={{ padding: '16px', display: 'flex', flexDirection: 'column', gap: '12px' }}>
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: '8px', textAlign: 'center' }}>
+              <div className="rpg-well" style={{ padding: '10px' }}>
+                <div style={{ fontSize: '10px', color: '#b5acc2' }}>FLOOR</div>
+                <div style={{ fontFamily: 'var(--font-title)', fontSize: '20px', color: '#fef08a' }}>-{hud.floorNumber}</div>
+              </div>
+              <div className="rpg-well" style={{ padding: '10px' }}>
+                <div style={{ fontSize: '10px', color: '#b5acc2' }}>MONSTERS SLAIN</div>
+                <div style={{ fontFamily: 'var(--font-title)', fontSize: '20px', color: '#fff' }}>{hud.kills}</div>
+              </div>
+              <div className="rpg-well" style={{ padding: '10px' }}>
+                <div style={{ fontSize: '10px', color: '#b5acc2' }}>UNBANKED GOLD</div>
+                <div style={{ fontFamily: 'var(--font-title)', fontSize: '20px', color: '#f0c75e' }}>{hud.gold} gp</div>
+              </div>
+              <div className="rpg-well" style={{ padding: '10px' }}>
+                <div style={{ fontSize: '10px', color: '#b5acc2' }}>PROTECTION</div>
+                <div style={{ fontFamily: 'var(--font-title)', fontSize: '16px', color: hasAoL ? '#4ade80' : '#f87171', marginTop: '3px' }}>
+                  {hasAoL ? 'AMULET OF LOSS' : 'UNPROTECTED'}
+                </div>
+              </div>
+            </div>
+
+            <div className="rpg-well" style={{ padding: '10px 14px', borderColor: hasAoL ? '#4ade80' : '#ef4444', fontSize: '12.5px', color: hasAoL ? '#dcfce7' : '#fecaca', lineHeight: 1.4 }}>
+              {hasAoL
+                ? 'Your Amulet of Loss will shatter if you abandon or fall, saving equipped gear & backpack back to Ashgate Depot (10% current-level XP penalty; Level preserved).'
+                : 'HARDCORE WARNING: Abandoning counts as death — all carried gear, backpack loot, and unbanked Gold will be permanently destroyed (10% current-level XP penalty; Level preserved).'}
+            </div>
+
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '10px' }}>
+              <button
+                type="button"
+                onClick={onResume}
+                className="rpg-gold-frame rpg-cta"
+                style={{ flex: 1, padding: '11px', color: '#fef08a', fontFamily: 'var(--font-title)', fontSize: '14px', fontWeight: 700, cursor: 'pointer' }}
+              >
+                RETURN TO BATTLE (ESC)
+              </button>
+              {!confirmAbandon ? (
+                <button
+                  type="button"
+                  onClick={() => setConfirmAbandon(true)}
+                  className="rpg-frame rpg-cta"
+                  style={{ padding: '11px 18px', color: '#f87171', fontSize: '12px', fontWeight: 700, cursor: 'pointer' }}
+                >
+                  ABANDON EXPEDITION
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  onClick={onAbandon}
+                  className="rpg-gold-frame rpg-cta"
+                  style={{
+                    padding: '11px 18px',
+                    background: 'linear-gradient(180deg, #991b1b 0%, #5c1111 100%)',
+                    color: '#fef08a',
+                    fontSize: '12px',
+                    fontWeight: 700,
+                    cursor: 'pointer',
+                  }}
+                >
+                  CONFIRM FORFEIT
+                </button>
+              )}
+            </div>
+          </div>
+        )}
       </div>
     </div>
   );

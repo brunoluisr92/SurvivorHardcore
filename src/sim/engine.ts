@@ -29,6 +29,7 @@ import {
   applyStatus,
   computePlayerStats,
   hasStatus,
+  removeStatus,
 } from './combat';
 import { DungeonMap } from './mapGrid';
 import { SeededRng } from './rng';
@@ -274,8 +275,7 @@ export class GameSimulation {
       isMoving: false,
       attackRecoilTimer: 0,
       attackAngle: Math.PI / 2,
-      isPromoted:
-        options.vocationId !== 'adventurer' && (Boolean(options.isPromoted) || startLevel >= 10),
+      isPromoted: options.vocationId !== 'adventurer' && Boolean(options.isPromoted),
       activeBlessings,
       phoenixSparkAvailable: activeBlessings.includes('phoenix'),
       invulnTimer: 0,
@@ -762,8 +762,8 @@ export class GameSimulation {
       dmg *= 1.42;
     }
 
-    // Royal Paladin Promotion passive: +12% Critical Strike chance (1.6x) applies to auto-attacks too!
-    const isCrit = isPaladin && stats.critChance > 0 && this.rng.chance(stats.critChance);
+    // Critical Strike chance (Royal Paladin +12% and/or Radiant Lantern +8%) applies to auto-attacks!
+    const isCrit = stats.critChance > 0 && this.rng.chance(stats.critChance);
     if (isCrit) {
       dmg *= 1.6;
     }
@@ -922,6 +922,11 @@ export class GameSimulation {
       const dy = p.y - m.y;
       const dist = Math.hypot(dx, dy);
 
+      // Radiant Lantern continuously reveals invisible Shadow Warlocks inside its warm glow!
+      if (dist <= 320 && hasStatus(p.statuses, 'light') && hasStatus(m.statuses, 'invisible')) {
+        removeStatus(m.statuses, 'invisible');
+      }
+
       // Handle active telegraph (freezes rotation so player can step diagonally!)
       if (m.telegraph) {
         m.telegraph.remaining -= dt;
@@ -1076,6 +1081,11 @@ export class GameSimulation {
       const dx = p.x - m.x;
       const dy = p.y - m.y;
       const dist = Math.hypot(dx, dy);
+
+      // Radiant Lantern continuously reveals invisible Shadow Warlocks inside its warm glow!
+      if (dist <= 320 && hasStatus(p.statuses, 'light') && hasStatus(m.statuses, 'invisible')) {
+        removeStatus(m.statuses, 'invisible');
+      }
       if (dist <= atk.range + p.radius) {
         const angleToP = Math.atan2(dy, dx);
         const delta = Math.abs(normalizeAngle(angleToP - telegraph.angle));
@@ -1588,18 +1598,7 @@ export class GameSimulation {
         return;
       }
 
-      // Hybrid Level 10 Promotion Awakening for unpromoted chosen-vocation heroes!
-      if (p.vocationId !== 'adventurer' && p.level >= 10 && !p.isPromoted) {
-        p.isPromoted = true;
-        const voc = getVocationDef(p.vocationId);
-        this.emit({
-          type: 'server_log',
-          tone: 'raid',
-          text: `PROMOTION AWAKENED! You ascend to ${voc.promotedName} (+35% regen & class mastery)!`,
-        });
-      }
-
-      // Unlock milestone spells for this vocation
+      // Unlock milestone spells for this vocation (Promotions are strictly earned at the Temple Oracle Altar!)
       const newlyUnlocked: string[] = [];
       for (const spell of Object.values(SPELLS)) {
         const matchesVoc =

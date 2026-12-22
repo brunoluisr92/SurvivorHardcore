@@ -25,8 +25,12 @@ import { getItemIconUrl } from './spellIcons';
 
 interface HudOverlayProps {
   hud: HudSnapshot;
+  heroName: string;
   simRef: React.RefObject<GameSimulation | null>;
   serverLog: ServerLogLine[];
+  chatOpen: boolean;
+  onChatOpenChange: (open: boolean) => void;
+  onSendChat: (text: string) => void;
   muted: boolean;
   touchControlsActive: boolean;
   isCompactViewport: boolean;
@@ -59,7 +63,8 @@ const STATUS_LABELS: Record<string, { label: string; color: string }> = {
   eagle_eye: { label: 'EAGLE EYE', color: '#f59e0b' },
   radiant_ward: { label: 'WARD', color: '#fde047' },
   regen: { label: 'REGEN', color: '#34d399' },
-  light: { label: 'LIGHT', color: '#facc15' },
+  light: { label: 'LANTERN +8% CRIT', color: '#facc15' },
+  purify_ward: { label: 'PURIFIED', color: '#4ade80' },
   paralyze: { label: 'PARALYZED', color: '#a855f7' },
   poison: { label: 'POISONED', color: '#4ade80' },
   burn: { label: 'BURNING', color: '#f97316' },
@@ -99,8 +104,12 @@ function computeStatDiffs(candidate: ItemDef, equipped: ItemDef | undefined): Ar
 
 export function HudOverlay({
   hud,
+  heroName,
   simRef,
   serverLog,
+  chatOpen,
+  onChatOpenChange,
+  onSendChat,
   muted,
   touchControlsActive,
   isCompactViewport,
@@ -116,10 +125,42 @@ export function HudOverlay({
   onTogglePause,
 }: HudOverlayProps) {
   const [panelOpen, setPanelOpen] = useState(!isCompactViewport);
+  const [chatText, setChatText] = useState('');
+  const chatInputRef = useRef<HTMLInputElement | null>(null);
 
   useEffect(() => {
     if (isCompactViewport) setPanelOpen(false);
   }, [isCompactViewport]);
+
+  // Enter-to-open & Enter-again-to-close/send Catacombs Chat toggle!
+  useEffect(() => {
+    if (hud.phase !== 'playing') return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.code === 'Enter') {
+        if (!chatOpen) {
+          e.preventDefault();
+          onChatOpenChange(true);
+          window.setTimeout(() => chatInputRef.current?.focus(), 0);
+        } else {
+          e.preventDefault();
+          const trimmed = (chatInputRef.current?.value ?? '').trim();
+          if (trimmed) {
+            onSendChat(trimmed);
+            setChatText('');
+          }
+          chatInputRef.current?.blur();
+          onChatOpenChange(false);
+        }
+      } else if (e.code === 'Escape' && chatOpen) {
+        e.preventDefault();
+        e.stopPropagation();
+        chatInputRef.current?.blur();
+        onChatOpenChange(false);
+      }
+    };
+    window.addEventListener('keydown', onKey, true);
+    return () => window.removeEventListener('keydown', onKey, true);
+  }, [hud.phase, chatOpen, onChatOpenChange, onSendChat]);
   const [showControls, setShowControls] = useState(false);
   const [sideTab, setSideTab] = useState<'gear' | 'skills'>('gear');
   const [hoveredItem, setHoveredItem] = useState<{ def: ItemDef; isFromBag: boolean } | null>(null);
@@ -282,10 +323,11 @@ export function HudOverlay({
               >
                 <BaroqueCorners size={8} />
                 <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '5px', gap: '6px' }}>
-                  <span style={{ fontFamily: 'var(--font-title)', fontSize: '12px', color: 'var(--ui-gold-bright)', letterSpacing: '1.2px' }}>
+                  <span style={{ fontFamily: 'var(--font-title)', fontSize: '14px', fontWeight: 700, color: 'var(--ui-gold-bright)', letterSpacing: '0.8px' }}>
+                    {heroName} •{' '}
                     {hud.isPromoted
-                      ? `★ ${getVocationDef(hud.vocationId).promotedName.toUpperCase()}`
-                      : hud.vocationId.toUpperCase()}
+                      ? `★ ${getVocationDef(hud.vocationId).promotedName}`
+                      : getVocationDef(hud.vocationId).name}
                   </span>
                   {levelFlash && (
                     <span style={{ fontSize: '8px', color: '#0c0a0e', background: '#f0c75e', padding: '1px 4px' }}>
@@ -837,26 +879,26 @@ export function HudOverlay({
           </div>
         </div>
 
-        {/* BOTTOM-LEFT: Auto-Scrolling Translucent Combat Chronicle (hidden under mobile touch joystick on compact phones) */}
+        {/* BOTTOM-LEFT: Auto-Scrolling Translucent Combat Chronicle + Enter-Toggle Chat Input */}
         {!(touchControlsActive && isCompactViewport) && (
-          <div style={{ display: 'flex', justifyContent: 'flex-start', alignItems: 'flex-end' }}>
+          <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-start', gap: '5px' }}>
             <div
               ref={logContainerRef}
               className="rpg-chronicle"
               style={{
-                width: '320px',
+                width: '340px',
                 maxHeight: '116px',
                 overflowY: 'auto',
                 padding: '8px 10px',
-                fontFamily: 'var(--font-log)',
-                fontSize: '16px',
-                lineHeight: 1.18,
+                fontFamily: 'var(--font-ui)',
+                fontSize: '12px',
+                lineHeight: 1.32,
                 pointerEvents: 'auto',
                 maskImage: serverLog.length > 5 ? undefined : 'none',
                 WebkitMaskImage: serverLog.length > 5 ? undefined : 'none',
               }}
             >
-              {serverLog.slice(-12).map((line) => (
+              {serverLog.slice(-14).map((line) => (
                 <div
                   key={line.id}
                   style={{
@@ -867,7 +909,9 @@ export function HudOverlay({
                           ? 'var(--log-raid)'
                           : line.text.startsWith('Unlocked')
                             ? 'var(--log-spell)'
-                            : 'var(--log-system)',
+                            : line.text.startsWith(`${heroName}:`)
+                              ? '#fef08a'
+                              : 'var(--log-system)',
                     textShadow: '1px 1px 2px #000',
                     marginBottom: '2px',
                     wordBreak: 'break-word',
@@ -877,6 +921,51 @@ export function HudOverlay({
                 </div>
               ))}
             </div>
+
+            {chatOpen ? (
+              <div
+                className="rpg-cathedral-bar"
+                style={{
+                  width: '340px',
+                  padding: '5px 8px',
+                  display: 'flex',
+                  alignItems: 'center',
+                  gap: '6px',
+                  pointerEvents: 'auto',
+                }}
+              >
+                <span style={{ fontSize: '10px', fontWeight: 700, color: '#f3d078' }}>SAY:</span>
+                <input
+                  ref={chatInputRef}
+                  type="text"
+                  value={chatText}
+                  onChange={(e) => setChatText(e.target.value)}
+                  onBlur={() => onChatOpenChange(false)}
+                  maxLength={96}
+                  placeholder="Type message... [Enter] Send / Close"
+                  style={{
+                    flex: 1,
+                    background: 'transparent',
+                    border: 'none',
+                    color: '#fef08a',
+                    fontFamily: 'var(--font-ui)',
+                    fontSize: '12px',
+                    outline: 'none',
+                  }}
+                />
+              </div>
+            ) : (
+              <div
+                style={{
+                  fontSize: '10px',
+                  color: 'rgba(220, 213, 230, 0.55)',
+                  paddingLeft: '8px',
+                  textShadow: '0 1px 3px #000',
+                }}
+              >
+                Press [Enter] to chat
+              </div>
+            )}
           </div>
         )}
       </div>

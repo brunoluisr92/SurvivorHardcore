@@ -323,13 +323,13 @@ export class SanctuaryRenderer {
       const lbl = new Text({
         text: st.label,
         style: new TextStyle({
-          fontFamily: 'Cinzel, Georgia, serif',
-          fontSize: 10.5,
+          fontFamily: 'Almendra, Georgia, serif',
+          fontSize: 12,
           fontWeight: '700',
           fill: '#fef08a',
           stroke: { color: '#09070c', width: 3 },
           align: 'center',
-          letterSpacing: 0.6,
+          letterSpacing: 0.7,
         }),
       });
       lbl.anchor.set(0.5);
@@ -349,7 +349,7 @@ export class SanctuaryRenderer {
     this.playerNameTag = new Text({
       text: this.playerTitle ? `${this.playerName}\n<${this.playerTitle}>` : this.playerName,
       style: new TextStyle({
-        fontFamily: 'Inter, system-ui, sans-serif',
+        fontFamily: 'Plus Jakarta Sans, system-ui, sans-serif',
         fontSize: 10.5,
         fontWeight: '700',
         fill: '#86efac',
@@ -363,7 +363,7 @@ export class SanctuaryRenderer {
     this.playerSpeechText = new Text({
       text: '',
       style: new TextStyle({
-        fontFamily: 'Inter, system-ui, sans-serif',
+        fontFamily: 'Plus Jakarta Sans, system-ui, sans-serif',
         fontSize: 10,
         fontWeight: '600',
         fill: '#fef08a',
@@ -493,8 +493,8 @@ export class SanctuaryRenderer {
         const nameTag = new Text({
           text: peer.title ? `${peer.name}\n<${peer.title}>` : peer.name,
           style: new TextStyle({
-            fontFamily: peer.isNpc ? 'Cinzel, Georgia, serif' : 'Inter, system-ui, sans-serif',
-            fontSize: peer.isNpc ? 10.5 : 10,
+            fontFamily: peer.isNpc ? 'Almendra, Georgia, serif' : 'Plus Jakarta Sans, system-ui, sans-serif',
+            fontSize: peer.isNpc ? 12 : 10,
             fontWeight: '700',
             fill: peer.isNpc ? '#f3d078' : peer.isRemotePlayer ? '#86efac' : '#93c5fd',
             stroke: { color: '#09070c', width: 3.5 },
@@ -507,7 +507,7 @@ export class SanctuaryRenderer {
         const speechText = new Text({
           text: '',
           style: new TextStyle({
-            fontFamily: 'Inter, system-ui, sans-serif',
+            fontFamily: 'Plus Jakarta Sans, system-ui, sans-serif',
             fontSize: 9.5,
             fontWeight: '600',
             fill: '#fef08a',

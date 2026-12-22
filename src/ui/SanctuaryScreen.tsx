@@ -237,7 +237,8 @@ export function SanctuaryScreen({
   };
 
   const purchasePromotion = (vid: VocationId) => {
-    if (!depot.cinderlordDefeated || depot.promotedVocations.includes(vid) || depot.gold < PROMOTION_COST) {
+    const eligible = depot.cinderlordDefeated || activeHeroLevel >= 20;
+    if (!eligible || depot.promotedVocations.includes(vid) || depot.gold < PROMOTION_COST) {
       return;
     }
     const next: DepotState = {
@@ -346,7 +347,17 @@ export function SanctuaryScreen({
         return;
       }
 
-      if (inInput) return;
+      if (inInput) {
+        // Pressing Enter on an empty Sanctuary chat input immediately closes/disables chat!
+        if (e.code === 'Enter' && e.target === chatInputRef.current) {
+          const val = (chatInputRef.current?.value ?? '').trim();
+          if (!val) {
+            e.preventDefault();
+            chatInputRef.current?.blur();
+          }
+        }
+        return;
+      }
 
       if (e.code === 'Enter' && activeDrawerRef.current === null) {
         e.preventDefault();
@@ -627,16 +638,16 @@ export function SanctuaryScreen({
         }}
       >
         <div
-          className="rpg-baroque-console"
+          className="rpg-cathedral-bar"
           style={{
             pointerEvents: 'auto',
             width: '100%',
             maxWidth: '1380px',
-            padding: '7px 12px',
+            padding: '8px 14px',
             display: 'flex',
             alignItems: 'center',
             justifyContent: 'space-between',
-            gap: '8px',
+            gap: '10px',
             flexWrap: touchControlsActive ? 'wrap' : 'nowrap',
           }}
         >
@@ -828,15 +839,15 @@ export function SanctuaryScreen({
         </button>
       ) : (
       <aside
-        className="rpg-iron-panel"
+        className="rpg-cathedral-bar"
         style={{
           position: 'fixed',
           left: '14px',
           bottom: '14px',
-          width: '364px',
+          width: '376px',
           maxWidth: 'calc(100vw - 28px)',
           zIndex: touchControlsActive ? 22 : 12,
-          padding: '8px',
+          padding: '9px 10px',
           display: 'flex',
           flexDirection: 'column',
           gap: '6px',
@@ -931,15 +942,16 @@ export function SanctuaryScreen({
             value={chatInput}
             onChange={(e) => setChatInput(e.target.value)}
             maxLength={96}
-            placeholder='Enter: "hi", "trade", "vault", "help"...'
+            placeholder='[Enter] Chat • [Enter again] Close ("hi", "trade", "help")'
             style={{
               flex: 1,
-              background: '#0d0a12',
-              border: '1px solid #4e455c',
+              background: '#0d0a10',
+              border: '1px solid rgba(200, 155, 60, 0.45)',
+              borderRadius: '4px',
               color: '#fef08a',
-              fontFamily: 'var(--font-log)',
-              fontSize: '15px',
-              padding: '4px 8px',
+              fontFamily: 'var(--font-ui)',
+              fontSize: '12.5px',
+              padding: '5px 9px',
               outline: 'none',
             }}
           />
@@ -1084,42 +1096,63 @@ export function SanctuaryScreen({
           >
             <BaroqueCorners size={11} />
 
-            {/* Drawer Header */}
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '12px' }}>
+            {/* Illustrated Cathedral-Matched Station Header Banner */}
+            <div
+              className="rpg-window-banner"
+              style={{
+                backgroundImage:
+                  activeDrawer === 'vault'
+                    ? 'url(/assets/sanctuary/vault_banner.jpg)'
+                    : activeDrawer === 'merchant'
+                      ? 'url(/assets/sanctuary/merchant_banner.jpg)'
+                      : activeDrawer === 'blessings'
+                        ? 'url(/assets/sanctuary/blessings_banner.jpg)'
+                        : activeDrawer === 'vocation'
+                          ? 'url(/assets/sanctuary/oracle_banner.jpg)'
+                          : 'url(/assets/sanctuary/ashgate_cathedral_bg.jpg)',
+                padding: '16px 18px',
+                display: 'flex',
+                justifyContent: 'space-between',
+                alignItems: 'center',
+                gap: '12px',
+              }}
+            >
               <div>
                 <h2
                   style={{
                     fontFamily: 'var(--font-title)',
-                    fontSize: '20px',
-                    color: 'var(--ui-gold-bright)',
+                    fontSize: '25px',
+                    fontWeight: 700,
+                    color: '#fff6d6',
                     margin: 0,
-                    letterSpacing: '1.5px',
+                    letterSpacing: '1.2px',
+                    textShadow: '0 2px 10px rgba(0,0,0,0.95)',
                   }}
                 >
                   {activeDrawer === 'vault'
                     ? 'IRON DEPOT VAULT & EXPEDITION PACK'
                     : activeDrawer === 'merchant'
-                      ? 'MERCHANT ALDRIC — TEMPLE SUPPLIES'
+                      ? 'MERCHANT ALDRIC — TEMPLE APOTHECARY'
                       : activeDrawer === 'blessings'
-                        ? 'PRIESTESS LYSSA — TEMPLE BLESSINGS'
+                        ? 'PRIESTESS LYSSA — BLESSINGS SHRINE'
                         : activeDrawer === 'bestiary'
                           ? 'BESTIARY TOME & RELIC CODEX'
                           : activeDrawer === 'stairs'
                             ? 'CATACOMBS STAIRS — CHOOSE DESCENT FLOOR'
-                            : 'VOCATION & PROMOTION ALTAR'}
+                            : 'THE ORACLE OF ASHGATE — VOCATIONS & PROMOTION'}
                 </h2>
-                <div style={{ fontSize: '9px', color: '#b5acc2', marginTop: '2px' }}>
+                <div style={{ fontSize: '11.5px', fontWeight: 500, color: '#e5ddcf', marginTop: '3px', textShadow: '0 1px 6px #000' }}>
                   {activeDrawer === 'vault'
-                    ? 'TRANSACTIONAL STAGING — YOUR VAULT IS SAFE UNTIL YOU DESCEND'
+                    ? 'Transactional Staging — Your Vault stays safe until you descend into the Catacombs'
                     : activeDrawer === 'merchant'
-                      ? 'PURCHASES ARE STORED SAFELY IN YOUR IRON DEPOT VAULT'
+                      ? 'Every potion, rune, and Amulet of Loss is delivered safely to your Iron Vault'
                       : activeDrawer === 'blessings'
-                        ? 'PER-RUN DIVINE PROTECTIONS — CONSUMED ONLY IF YOU FALL IN THE DEPTHS'
+                        ? 'Per-run divine protections — consumed only if you fall in the depths'
                         : activeDrawer === 'bestiary'
-                          ? 'PERMANENT ACCOUNT PROGRESSION — MASTER MONSTERS FOR +10% DAMAGE & +15% RARE LOOT'
+                          ? 'Permanent account progression — master monsters for +10% damage & +15% rare loot'
                           : activeDrawer === 'stairs'
-                            ? 'DESCEND DIRECTLY TO ANY UNLOCKED BIOME OR IRONMAN FROM FLOOR -1'
-                            : 'SWITCH CLASS LIVE OR PURCHASE PERMANENT VOCATION PROMOTIONS'}
+                            ? 'Descend directly to any unlocked biome or Ironman from Floor -1'
+                            : 'Reach Level 8 to swear your Vocation Oath, or Level 20 / slay Cinderlord to purchase Promotion'}
                 </div>
               </div>
 
@@ -1131,11 +1164,13 @@ export function SanctuaryScreen({
                 }}
                 className="rpg-well"
                 style={{
-                  padding: '6px 12px',
-                  fontSize: '9px',
+                  padding: '7px 13px',
+                  fontSize: '11px',
+                  fontWeight: 700,
                   color: '#fef08a',
                   borderColor: '#c89b3c',
                   cursor: 'pointer',
+                  flexShrink: 0,
                 }}
               >
                 ✕ CLOSE (ESC)
@@ -1573,9 +1608,10 @@ export function SanctuaryScreen({
                     const selected = vocationId === vid;
                     const promoted = depot.promotedVocations.includes(vid);
                     const promoInfo = PROMOTION_PASSIVES[vid];
+                    const promoEligible = depot.cinderlordDefeated || activeHeroLevel >= 20;
                     const canPromote =
                       selected &&
-                      depot.cinderlordDefeated &&
+                      promoEligible &&
                       !promoted &&
                       depot.gold >= PROMOTION_COST;
                     const starterSpells = v.startingSpells
@@ -1657,8 +1693,8 @@ export function SanctuaryScreen({
                               opacity: canPromote ? 1 : 0.65,
                             }}
                           >
-                            {!depot.cinderlordDefeated
-                              ? 'SLAY BOSS TO UNLOCK'
+                            {!promoEligible
+                              ? 'LV.20 OR SLAY CINDERLORD'
                               : `PROMOTE (${PROMOTION_COST} GP)`}
                           </button>
                         )}

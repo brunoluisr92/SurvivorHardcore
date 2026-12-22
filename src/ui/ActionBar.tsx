@@ -55,6 +55,10 @@ export function ActionBar({ hud, onTriggerAction }: ActionBarProps) {
   const hpPct = (hud.hp / Math.max(1, hud.maxHp)) * 100;
   const xpPct = Math.max(0, Math.min(100, (hud.xp / Math.max(1, hud.xpToNext)) * 100));
   const arcaneShieldActive = hud.statuses.some((s) => s.type === 'magic_shield');
+  const hasAilment = hud.statuses.some(
+    (s) => s.type === 'poison' || s.type === 'burn' || s.type === 'drunk' || s.type === 'paralyze',
+  );
+  const lanternLit = hud.statuses.some((s) => s.type === 'light');
 
   return (
     <div
@@ -200,6 +204,7 @@ export function ActionBar({ hud, onTriggerAction }: ActionBarProps) {
             spellId="cure_poison"
             hud={hud}
             size={42}
+            highlightPulse={hasAilment ? '#4ade80' : undefined}
             onTrigger={() => onTriggerAction('cure_poison')}
             onHover={setTooltip}
           />
@@ -208,6 +213,7 @@ export function ActionBar({ hud, onTriggerAction }: ActionBarProps) {
             spellId="lantern_light"
             hud={hud}
             size={42}
+            highlightPulse={lanternLit ? '#facc15' : undefined}
             onTrigger={() => onTriggerAction('lantern_light')}
             onHover={setTooltip}
           />
@@ -391,6 +397,7 @@ function SpellIconSlot({
   spellId,
   hud,
   size,
+  highlightPulse,
   onTrigger,
   onHover,
 }: {
@@ -398,6 +405,7 @@ function SpellIconSlot({
   spellId: string;
   hud: HudSnapshot;
   size: number;
+  highlightPulse?: string;
   onTrigger: () => void;
   onHover: (t: TooltipData | null) => void;
 }) {
@@ -443,10 +451,12 @@ function SpellIconSlot({
         position: 'relative',
         padding: 0,
         cursor: unlocked ? 'pointer' : 'help',
-        borderColor: ready ? spell.colorHex : undefined,
-        boxShadow: ready
-          ? `inset 0 0 0 1px rgba(255,255,255,0.12), 0 0 8px ${spell.colorHex}44`
-          : undefined,
+        borderColor: highlightPulse ?? (ready ? spell.colorHex : undefined),
+        boxShadow: highlightPulse
+          ? `0 0 14px ${highlightPulse}, inset 0 0 8px ${highlightPulse}66`
+          : ready
+            ? `inset 0 0 0 1px rgba(255,255,255,0.12), 0 0 8px ${spell.colorHex}44`
+            : undefined,
         overflow: 'hidden',
       }}
     >

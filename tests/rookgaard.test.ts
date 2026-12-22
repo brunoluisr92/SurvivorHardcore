@@ -1,4 +1,6 @@
 import { describe, expect, it } from 'vitest';
+import { tryCastSpell } from '../src/sim/casting';
+import { applyStatus, computePlayerStats, hasStatus } from '../src/sim/combat';
 import { computeXpToNext, GameSimulation } from '../src/sim/engine';
 import {
   applyCharacterVocationChoice,
@@ -111,5 +113,48 @@ describe('Milestone 3.0 — Classic Tibia Rookgaard Lv.1 Adventurer -> Lv.8 Orac
     expect(pal.vocationId).toBe('paladin');
     expect(pal.level).toBe(8);
     expect(pal.distanceSkill).toBeGreaterThanOrEqual(24);
+  });
+
+  it('does NOT auto-promote heroes for free at Level 10 (Temple Promotion only)', () => {
+    const sim = new GameSimulation({
+      vocationId: 'knight',
+      startingLevel: 10,
+      isPromoted: false,
+      seed: 303,
+    });
+    expect(sim.player.level).toBe(10);
+    expect(sim.player.isPromoted).toBe(false);
+  });
+
+  it('Purify cleanses Poison, Burn, Drunk & Paralyze and grants 2s ailment immunity', () => {
+    const sim = new GameSimulation({ vocationId: 'knight', seed: 304 });
+    applyStatus(sim.player.statuses, 'poison', 6, 4);
+    applyStatus(sim.player.statuses, 'burn', 6, 4);
+    applyStatus(sim.player.statuses, 'drunk', 6, 1);
+    applyStatus(sim.player.statuses, 'paralyze', 4, 0.4);
+
+    const res = tryCastSpell(sim, 'cure_poison', sim.player.x, sim.player.y);
+    expect(res).toBe('executed');
+    expect(hasStatus(sim.player.statuses, 'poison')).toBe(false);
+    expect(hasStatus(sim.player.statuses, 'burn')).toBe(false);
+    expect(hasStatus(sim.player.statuses, 'drunk')).toBe(false);
+    expect(hasStatus(sim.player.statuses, 'paralyze')).toBe(false);
+    expect(hasStatus(sim.player.statuses, 'purify_ward')).toBe(true);
+
+    // Ward blocks immediate re-application of poison!
+    applyStatus(sim.player.statuses, 'poison', 5, 4);
+    expect(hasStatus(sim.player.statuses, 'poison')).toBe(false);
+  });
+
+  it('Radiant Lantern grants +8% crit chance and reveals nearby invisible Shadow Warlocks', () => {
+    const sim = new GameSimulation({ vocationId: 'knight', seed: 305 });
+    const warlock = sim.spawnMonster('shadow_warlock', sim.player.x + 110, sim.player.y);
+    applyStatus(warlock.statuses, 'invisible', 5, 1);
+    expect(hasStatus(warlock.statuses, 'invisible')).toBe(true);
+
+    const res = tryCastSpell(sim, 'lantern_light', sim.player.x, sim.player.y);
+    expect(res).toBe('executed');
+    expect(computePlayerStats(sim.player).critChance).toBeCloseTo(0.08, 3);
+    expect(hasStatus(warlock.statuses, 'invisible')).toBe(false);
   });
 });

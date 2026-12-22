@@ -57,6 +57,7 @@ export function App() {
   const [activeRun, setActiveRun] = useState<ActiveRunConfig | null>(null);
   const [hud, setHud] = useState<HudSnapshot | null>(null);
   const [paused, setPaused] = useState(false);
+  const [chatOpen, setChatOpen] = useState(false);
   const [serverLog, setServerLog] = useState<ServerLogLine[]>([]);
   const touchInfo = useTouchControls(depot.settings.touchControlsMode);
 
@@ -77,12 +78,12 @@ export function App() {
   useEffect(() => {
     pausedRef.current = paused;
     const sim = simRef.current;
-    const isPlaying = !paused && sim?.phase === 'playing';
+    const isPlaying = !paused && !chatOpen && sim?.phase === 'playing';
     inputRef.current.setInputEnabled(isPlaying);
     if (!isPlaying) {
       sim?.clearActionBuffer();
     }
-  }, [paused, hud?.phase]);
+  }, [paused, chatOpen, hud?.phase]);
 
   useEffect(() => {
     const unlock = () => musicRef.current.unlock();
@@ -176,6 +177,7 @@ export function App() {
     let detachInput: (() => void) | null = null;
     bankedRef.current = false;
     setPaused(false);
+    setChatOpen(false);
 
     const sim = new GameSimulation({
       vocationId: activeRun.vocationId,
@@ -434,8 +436,18 @@ export function App() {
       {hud && (
         <HudOverlay
           hud={hud}
+          heroName={activeRun.heroName}
           simRef={simRef}
           serverLog={serverLog}
+          chatOpen={chatOpen}
+          onChatOpenChange={setChatOpen}
+          onSendChat={(text) => {
+            setServerLog((prev) => [
+              ...prev.slice(-24),
+              { id: logIdRef.current++, tone: 'system', text: `${activeRun.heroName}: ${text}` },
+            ]);
+            rendererRef.current?.showHeroSpeech(text);
+          }}
           muted={depot.settings.muted}
           touchControlsActive={touchInfo.showTouchControls}
           isCompactViewport={touchInfo.isCompactViewport}
@@ -556,6 +568,7 @@ export function App() {
       {paused && hud && hud.phase === 'playing' && (
         <PauseModal
           hud={hud}
+          heroName={activeRun.heroName}
           settings={depot.settings}
           onUpdateSettings={updateSettings}
           onResume={() => setPaused(false)}
@@ -594,6 +607,7 @@ export function App() {
               setHud(buildHudSnapshot(simRef.current));
             }
             setPaused(false);
+    setChatOpen(false);
           }}
         />
       )}
@@ -603,10 +617,12 @@ export function App() {
           hud={hud}
           onQuickRedescend={() => {
             setPaused(false);
+    setChatOpen(false);
             launchActiveRun(hud.vocationId, {}, [], 1);
           }}
           onReturnToDepot={() => {
             setPaused(false);
+    setChatOpen(false);
             setScreen('depot');
             setActiveRun(null);
           }}

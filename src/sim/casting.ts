@@ -222,23 +222,48 @@ function resolveSmartSpellAim(
     lockedDist <= spell.range + locked.radius + 44 &&
     sim.map.hasLineOfSight(player.x, player.y, locked.x, locked.y);
 
-  // 1. Single-target projectiles, volleys, and Death Rune:
-  // - On mobile quick-tap (isDefaultAim), strongly track Locked Target / Nearest Threat.
-  // - On desktop cursor aim, honor cursor intent first! Only snap to Locked Target if cursor is pointing near it.
-  if (spell.shape === 'projectile' || spell.id === 'rune_death') {
+  // 1. Classic Tibia Target-First: Whenever an enemy is selected (red target square) and in range/LoS,
+  // ALL combat skills (projectiles, beams, waves/cones, and AoE runes) fire straight at the selected enemy!
+  // Only Arcane/Briar Walls and unlocked casts use the mouse pointer (plus explicit mobile press-and-drag).
+  if (
+    spell.shape === 'projectile' ||
+    spell.id === 'rune_death' ||
+    spell.shape === 'cone' ||
+    spell.shape === 'beam' ||
+    spell.shape === 'aoe_cursor'
+  ) {
     if (locked && lockedVisible) {
-      const lockAngle = Math.atan2(locked.y - player.y, locked.x - player.x);
-      const diff = Math.abs(normalizeAngle(lockAngle - baseAngle));
-      const cursorToLocked = Math.hypot(rawAimX - locked.x, rawAimY - locked.y);
-      if (isDefaultAim || diff <= 0.42 || cursorToLocked <= 76) {
-        return {
-          targetX: locked.x,
-          targetY: locked.y,
-          aimAngle: lockAngle,
-        };
-      }
+      return {
+        targetX: locked.x,
+        targetY: locked.y,
+        aimAngle: Math.atan2(locked.y - player.y, locked.x - player.x),
+      };
     }
-    const mag = findMagneticMonster(sim, rawAimX, rawAimY, spell.range, isDefaultAim ? 0.34 : 0.22, 44);
+
+    if (spell.shape === 'aoe_cursor') {
+      if (isDefaultAim) {
+        const fallback = sim.findNearestVisibleMonster(spell.range);
+        if (fallback) {
+          return {
+            targetX: fallback.x,
+            targetY: fallback.y,
+            aimAngle: Math.atan2(fallback.y - player.y, fallback.x - player.x),
+          };
+        }
+      } else {
+        const mag = findMagneticMonster(sim, rawAimX, rawAimY, spell.range, 0, 44);
+        if (mag) {
+          return {
+            targetX: mag.x,
+            targetY: mag.y,
+            aimAngle: Math.atan2(mag.y - player.y, mag.x - player.x),
+          };
+        }
+      }
+      return { targetX: rawAimX, targetY: rawAimY, aimAngle: baseAngle };
+    }
+
+    const mag = findMagneticMonster(sim, rawAimX, rawAimY, spell.range, isDefaultAim ? 0.36 : 0.22, 44);
     if (mag) {
       return {
         targetX: mag.x,
@@ -253,50 +278,6 @@ function resolveSmartSpellAim(
           targetX: fallback.x,
           targetY: fallback.y,
           aimAngle: Math.atan2(fallback.y - player.y, fallback.x - player.x),
-        };
-      }
-    }
-    return { targetX: rawAimX, targetY: rawAimY, aimAngle: baseAngle };
-  }
-
-  // 2. Directional cones & beams: honor cursor direction when aiming away from locked target (±24° lock assist)
-  if (spell.shape === 'cone' || spell.shape === 'beam') {
-    if (locked && lockedVisible) {
-      const lockAngle = Math.atan2(locked.y - player.y, locked.x - player.x);
-      const diff = Math.abs(normalizeAngle(lockAngle - baseAngle));
-      if (isDefaultAim || diff <= 0.42) {
-        return { targetX: locked.x, targetY: locked.y, aimAngle: lockAngle };
-      }
-    }
-    const mag = findMagneticMonster(sim, rawAimX, rawAimY, spell.range, isDefaultAim ? 0.36 : 0.2, 42);
-    if (mag) {
-      return {
-        targetX: mag.x,
-        targetY: mag.y,
-        aimAngle: Math.atan2(mag.y - player.y, mag.x - player.x),
-      };
-    }
-    return { targetX: rawAimX, targetY: rawAimY, aimAngle: baseAngle };
-  }
-
-  // 3. Ground AoE Runes (Fireball Rune): honor desktop cursor (with gentle snap), or snap to locked/nearest on mobile quick-tap
-  if (spell.shape === 'aoe_cursor') {
-    if (isDefaultAim) {
-      const target = (locked && lockedVisible ? locked : null) ?? sim.findNearestVisibleMonster(spell.range);
-      if (target) {
-        return {
-          targetX: target.x,
-          targetY: target.y,
-          aimAngle: Math.atan2(target.y - player.y, target.x - player.x),
-        };
-      }
-    } else {
-      const mag = findMagneticMonster(sim, rawAimX, rawAimY, spell.range, 0, 44);
-      if (mag) {
-        return {
-          targetX: mag.x,
-          targetY: mag.y,
-          aimAngle: Math.atan2(mag.y - player.y, mag.x - player.x),
         };
       }
     }
@@ -587,6 +568,22 @@ function executeSpellEffect(
   }
   if (spell.cleansesPoison) {
     removeStatus(player.statuses, 'poison');
+    if (spell.id === 'cure_poison') {
+      // Purify cleanses all major dungeon afflictions!
+      removeStatus(player.statuses, 'burn');
+      removeStatus(player.statuses, 'drunk');
+      removeStatus(player.statuses, 'paralyze');
+    }
+  }
+  if (spell.id === 'lantern_light') {
+    // Radiant Lantern immediately reveals invisible Shadow Warlocks within 320px!
+    for (const m of sim.monsters) {
+      if (m.hp > 0 && hasStatus(m.statuses, 'invisible')) {
+        if (Math.hypot(m.x - player.x, m.y - player.y) <= 320) {
+          removeStatus(m.statuses, 'invisible');
+        }
+      }
+    }
   }
 
   if (spell.shape === 'self') {

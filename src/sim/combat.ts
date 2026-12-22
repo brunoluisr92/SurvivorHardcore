@@ -137,6 +137,7 @@ export function computePlayerStats(player: PlayerState): DerivedPlayerStats {
   const heavyPenaltyMl = isMage ? heavyArmorCount * 3 : 0;
   const heavyPenaltyMana = isMage && heavyArmorCount > 0 ? 1 + heavyArmorCount * 0.15 : 1;
 
+  const hasRadiantLantern = hasStatus(player.statuses, 'light');
   return {
     maxHp: Math.round(baseMaxHp * phoenixMult),
     maxMana: voc.baseMana + lvlBonus * voc.manaPerLevel + maxManaBonus,
@@ -159,7 +160,7 @@ export function computePlayerStats(player: PlayerState): DerivedPlayerStats {
     manaCostMult: Math.max(0.6, (1 - manaConsUp * 0.12) * heavyPenaltyMana),
     potionMult: 1 + discUp * 0.15,
     maxShieldTargets: isEliteKnight ? 3 : 2,
-    critChance: isRoyalPaladin ? 0.12 : 0,
+    critChance: (isRoyalPaladin ? 0.12 : 0) + (hasRadiantLantern ? 0.08 : 0),
     weaponRangeMult: isRoyalPaladin ? 1.2 : 1.0,
     elementalOverride,
     hybridElement,
@@ -184,6 +185,13 @@ export function applyStatus(
   duration: number,
   magnitude: number,
 ): void {
+  // Purify's 2s ward blocks new Poison, Burn, Drunk, or Paralyze ailments!
+  if (
+    (type === 'poison' || type === 'burn' || type === 'drunk' || type === 'paralyze') &&
+    hasStatus(statuses, 'purify_ward')
+  ) {
+    return;
+  }
   const existing = statuses.find((s) => s.type === type);
   if (existing) {
     existing.remaining = Math.max(existing.remaining, duration);

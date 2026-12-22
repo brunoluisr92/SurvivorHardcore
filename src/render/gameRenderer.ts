@@ -1,4 +1,13 @@
-import { Application, Container, Graphics, Sprite, Text, TextStyle, Texture } from 'pixi.js';
+import {
+  Application,
+  Container,
+  Graphics,
+  Sprite,
+  Text,
+  TextStyle,
+  Texture,
+  TilingSprite,
+} from 'pixi.js';
 import type { ElementType, VocationId } from '../data/types';
 import { computePlayerStats, hasStatus } from '../sim/combat';
 import type { GameSimulation } from '../sim/engine';
@@ -256,6 +265,12 @@ export class GameRenderer {
     this.aimPreview = preview;
   }
 
+  showHeroSpeech(text: string): void {
+    const px = this.playerSprite?.x ?? this.cameraX;
+    const py = this.playerSprite?.y ?? this.cameraY;
+    this.spawnFloatingText(text, px, py - 44, '#FEF08A', 11, 2.2, 1.05);
+  }
+
   screenToWorld(sx: number, sy: number): { x: number; y: number } {
     const cx = this.app.screen.width * 0.5;
     const cy = this.app.screen.height * 0.5;
@@ -277,6 +292,23 @@ export class GameRenderer {
     const ts = map.tileSize;
     const biome = sim.floor.biome;
 
+    const hdFloorTex =
+      biome === 'necropolis'
+        ? this.sprites.tileFloorNecropolisHd
+        : biome === 'caldera'
+          ? this.sprites.tileFloorCalderaHd
+          : biome === 'sanctum'
+            ? this.sprites.tileFloorSanctumHd
+            : this.sprites.tileFloorHd;
+    const hdWallTex =
+      biome === 'necropolis'
+        ? this.sprites.tileWallNecropolisHd
+        : biome === 'caldera'
+          ? this.sprites.tileWallCalderaHd
+          : biome === 'sanctum'
+            ? this.sprites.tileWallSanctumHd
+            : this.sprites.tileWallHd;
+
     const biomeFloor =
       biome === 'necropolis'
         ? this.sprites.tileFloorNecropolis
@@ -285,14 +317,6 @@ export class GameRenderer {
           : biome === 'sanctum'
             ? this.sprites.tileFloorSanctum
             : this.sprites.tileFloor;
-    const biomeMoss =
-      biome === 'necropolis'
-        ? this.sprites.tileMossNecropolis
-        : biome === 'caldera'
-          ? this.sprites.tileFloorCaldera
-          : biome === 'sanctum'
-            ? this.sprites.tileGrateSanctum
-            : this.sprites.tileMoss;
     const biomeGrate =
       biome === 'sanctum' ? this.sprites.tileGrateSanctum : this.sprites.tileGrate;
     const biomeWall =
@@ -304,24 +328,59 @@ export class GameRenderer {
             ? this.sprites.tileWallSanctum
             : this.sprites.tileWall;
 
+    // Seamless High-Res Hand-Painted HD-2D Stone Flagstone Floor (zero repetitive 32px grid seams!)
+    if (hdFloorTex) {
+      const floorTiling = new TilingSprite({
+        texture: hdFloorTex,
+        width: map.widthPx,
+        height: map.heightPx,
+      });
+      floorTiling.tileScale.set(0.68, 0.68);
+      this.floorLayer.addChild(floorTiling);
+    }
+
+    // High-res hand-painted 2.5D oblique gothic stone wall texture matching Ashgate Cathedral!
+    const activeWallTex = hdWallTex ?? biomeWall;
+
+    const floorAccentGfx = new Graphics();
+
     for (let ty = 0; ty < map.heightTiles; ty++) {
       for (let tx = 0; tx < map.widthTiles; tx++) {
         const tile = map.tiles[ty * map.widthTiles + tx]!;
-        let tex = biomeFloor;
-        if (tile === TILE_MOSS) tex = biomeMoss;
-        else if (tile === TILE_DIRT) tex = biome === 'catacombs' ? this.sprites.tileDirt : biomeMoss;
-        else if (tile === TILE_GRATE) tex = biomeGrate;
 
-        const floorSprite = new Sprite(tex);
-        floorSprite.x = tx * ts;
-        floorSprite.y = ty * ts;
-        floorSprite.width = ts;
-        floorSprite.height = ts;
-        this.floorLayer.addChild(floorSprite);
+        if (!hdFloorTex) {
+          let tex = biomeFloor;
+          if (tile === TILE_MOSS) tex = biome === 'necropolis' ? this.sprites.tileMossNecropolis : this.sprites.tileMoss;
+          else if (tile === TILE_DIRT) tex = biome === 'catacombs' ? this.sprites.tileDirt : biomeFloor;
+          else if (tile === TILE_GRATE) tex = biomeGrate;
+
+          const floorSprite = new Sprite(tex);
+          floorSprite.x = tx * ts;
+          floorSprite.y = ty * ts;
+          floorSprite.width = ts;
+          floorSprite.height = ts;
+          this.floorLayer.addChild(floorSprite);
+        } else if (tile === TILE_GRATE) {
+          // Recessed forged-iron floor drainage grate blended cleanly onto the HD-2D flagstones
+          const grateSprite = new Sprite(biomeGrate);
+          grateSprite.x = tx * ts + 2;
+          grateSprite.y = ty * ts + 2;
+          grateSprite.width = ts - 4;
+          grateSprite.height = ts - 4;
+          grateSprite.alpha = 0.72;
+          this.floorLayer.addChild(grateSprite);
+        } else if (tile === TILE_MOSS) {
+          const mossCol = biome === 'caldera' ? 0x9a3412 : biome === 'sanctum' ? 0x4c1d95 : 0x264428;
+          floorAccentGfx.ellipse(tx * ts + 16, ty * ts + 16, 13, 9);
+          floorAccentGfx.fill({ color: mossCol, alpha: 0.22 });
+        } else if (tile === TILE_DIRT) {
+          floorAccentGfx.ellipse(tx * ts + 16, ty * ts + 16, 14, 10);
+          floorAccentGfx.fill({ color: 0x1c1410, alpha: 0.24 });
+        }
 
         if (tile === TILE_WALL) {
-          const wallSprite = new Sprite(biomeWall);
-          // 2.5D Oblique wall extends 16px upward for vertical stone depth
+          const wallSprite = new Sprite(activeWallTex);
+          // 2.5D Oblique wall extends 16px upward for rich vertical stone depth
           wallSprite.x = tx * ts;
           wallSprite.y = ty * ts - 16;
           wallSprite.width = ts;
@@ -332,6 +391,7 @@ export class GameRenderer {
         }
       }
     }
+    this.floorLayer.addChild(floorAccentGfx);
 
     // Soft 2.5D south-edge drop shadows cast by walls onto walkable flagstones
     const wallShadow = new Graphics();
@@ -518,7 +578,7 @@ export class GameRenderer {
 
     const isBanner = msg.includes('LEVEL') || msg.includes('SHIELD') || msg.includes('★');
     const style = new TextStyle({
-      fontFamily: isBanner ? 'Cinzel, Georgia, serif' : 'Inter, system-ui, sans-serif',
+      fontFamily: isBanner ? 'Almendra, Georgia, serif' : 'Plus Jakarta Sans, system-ui, sans-serif',
       fontSize: fontSize + 1,
       fill: fillHex,
       stroke: { color: '#09070c', width: 3.2 },
@@ -1600,6 +1660,15 @@ export class GameRenderer {
       aura.ellipse(p.x, p.y + 6, rPulse, 6);
       aura.stroke({ color: 0x34d399, width: 1.5, alpha: 0.75 });
     }
+    if (hasStatus(p.statuses, 'light')) {
+      const lp = 0.25 + Math.sin(sim.elapsedTime * 3.5) * 0.1;
+      aura.circle(p.x, p.y - 4, 28);
+      aura.stroke({ color: 0xfef08a, width: 1.5, alpha: lp });
+    }
+    if (hasStatus(p.statuses, 'purify_ward')) {
+      aura.circle(p.x, p.y - 4, 24);
+      aura.stroke({ color: 0x4ade80, width: 1.8, alpha: 0.72 });
+    }
 
     // Unmistakable on-sprite visuals for player ailments (Drunk stars, Paralyze shackles, Burn/Poison particles)
     if (hasStatus(p.statuses, 'drunk') && !stats.preventsDrunk) {
@@ -1702,7 +1771,11 @@ export class GameRenderer {
       );
       entry.sprite.rotation = mtilt;
       const isInvis = hasStatus(m.statuses, 'invisible');
-      entry.sprite.alpha = isInvis ? 0.14 : 1;
+      const revealedByLantern =
+        isInvis &&
+        hasStatus(p.statuses, 'light') &&
+        Math.hypot(m.x - p.x, m.y - p.y) <= 320;
+      entry.sprite.alpha = isInvis ? (revealedByLantern ? 0.58 : 0.14) : 1;
       entry.sprite.tint =
         m.hitFlashTimer > 0
           ? 0xfff3b0
@@ -1895,8 +1968,8 @@ export class GameRenderer {
         let label = this.rareLootLabels.get(drop.id);
         if (!label) {
           const style = new TextStyle({
-            fontFamily: 'Cinzel, Georgia, serif',
-            fontSize: 9,
+            fontFamily: 'Almendra, Georgia, serif',
+            fontSize: 10,
             fontWeight: '700',
             fill: '#FEF08A',
             stroke: { color: '#09070c', width: 3 },
@@ -2120,10 +2193,14 @@ export class GameRenderer {
         const curRange = b.range * (0.4 + p * 0.65);
 
         if (b.element === 'physical') {
-          // Crisp steel sweeping sword crescent!
-          g.arc(b.x, b.y, curRange * 0.85, startA, endA);
+          // Crisp steel sweeping sword crescent! Always moveTo arc start so PixiJS v8 NEVER draws a stray line from prior geometry!
+          const r1 = curRange * 0.85;
+          const r2 = curRange * 0.95;
+          g.moveTo(b.x + Math.cos(startA) * r1, b.y + Math.sin(startA) * r1);
+          g.arc(b.x, b.y, r1, startA, endA);
           g.stroke({ color: b.color, width: 10 * alpha + 2, alpha: alpha * 0.75 });
-          g.arc(b.x, b.y, curRange * 0.95, startA, endA);
+          g.moveTo(b.x + Math.cos(startA) * r2, b.y + Math.sin(startA) * r2);
+          g.arc(b.x, b.y, r2, startA, endA);
           g.stroke({ color: b.glow, width: 4 * alpha + 1, alpha });
         } else if (b.element === 'energy') {
           // Branching Storm Wave lightning arcs across cone!
@@ -2201,13 +2278,17 @@ export class GameRenderer {
         }
         g.fill({ color: b.glow, alpha: alpha * 0.9 });
       } else if (b.kind === 'slash') {
-        // Snappy directional Knight steel/elemental crescent slash arc!
+        // Snappy directional steel/elemental crescent slash arc (explicit moveTo prevents stray screen-border connector line!)
         const sweepStart = b.angle - b.spread + p * 0.35;
         const sweepEnd = b.angle + b.spread * (0.25 + p * 0.85);
         const rad = b.range * (0.78 + p * 0.24);
+        const radOuter = rad + 3;
+        g.moveTo(b.x + Math.cos(sweepStart) * rad, b.y + Math.sin(sweepStart) * rad);
         g.arc(b.x, b.y, rad, sweepStart, sweepEnd);
         g.stroke({ color: b.color, width: 9 * alpha + 2, alpha: alpha * 0.72 });
-        g.arc(b.x, b.y, rad + 3, sweepStart + 0.06, sweepEnd);
+        const innerStart = sweepStart + 0.06;
+        g.moveTo(b.x + Math.cos(innerStart) * radOuter, b.y + Math.sin(innerStart) * radOuter);
+        g.arc(b.x, b.y, radOuter, innerStart, sweepEnd);
         g.stroke({ color: b.glow, width: 3.5 * alpha + 1, alpha });
       } else if (b.kind === 'muzzle') {
         const r = 4 + p * 10;

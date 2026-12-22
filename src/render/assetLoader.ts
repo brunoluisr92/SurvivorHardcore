@@ -54,6 +54,14 @@ export interface SpriteBundle {
   tileFloorSanctum: Texture;
   tileGrateSanctum: Texture;
   tileWallSanctum: Texture;
+  tileFloorHd: Texture | null;
+  tileWallHd: Texture | null;
+  tileFloorNecropolisHd: Texture | null;
+  tileWallNecropolisHd: Texture | null;
+  tileFloorCalderaHd: Texture | null;
+  tileWallCalderaHd: Texture | null;
+  tileFloorSanctumHd: Texture | null;
+  tileWallSanctumHd: Texture | null;
   tileBlessingShrine: Texture | null;
   vfxFirePlume: Texture | null;
   vfxLightningBolt: Texture | null;
@@ -626,6 +634,32 @@ export async function loadSpriteBundle(): Promise<SpriteBundle> {
       (await tryLoadManifestTexture(manifest.tiles['grate_sanctum'])) ?? createFloorTile('grate'),
     tileWallSanctum:
       (await tryLoadManifestTexture(manifest.tiles['wall_sanctum'])) ?? createObliqueWallTile(),
+    tileFloorHd: await tryLoadManifestTexture('/assets/tiles/floor_hd.png', 'linear'),
+    tileWallHd: await tryLoadManifestTexture('/assets/tiles/wall_hd.png', 'linear'),
+    tileFloorNecropolisHd: await tryLoadManifestTexture(
+      '/assets/tiles/floor_necropolis_hd.png',
+      'linear',
+    ),
+    tileWallNecropolisHd: await tryLoadManifestTexture(
+      '/assets/tiles/wall_necropolis_hd.png',
+      'linear',
+    ),
+    tileFloorCalderaHd: await tryLoadManifestTexture(
+      '/assets/tiles/floor_caldera_hd.png',
+      'linear',
+    ),
+    tileWallCalderaHd: await tryLoadManifestTexture(
+      '/assets/tiles/wall_caldera_hd.png',
+      'linear',
+    ),
+    tileFloorSanctumHd: await tryLoadManifestTexture(
+      '/assets/tiles/floor_sanctum_hd.png',
+      'linear',
+    ),
+    tileWallSanctumHd: await tryLoadManifestTexture(
+      '/assets/tiles/wall_sanctum_hd.png',
+      'linear',
+    ),
     tileBlessingShrine: await tryLoadManifestTexture(manifest.tiles['blessing_shrine']),
     vfxFirePlume: await tryLoadManifestTexture('/assets/vfx/fire_plume.png'),
     vfxLightningBolt: await tryLoadManifestTexture('/assets/vfx/lightning_bolt.png'),

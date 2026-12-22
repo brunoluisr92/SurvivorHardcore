@@ -39,7 +39,8 @@ export type StatusEffectType =
   | 'poison'
   | 'burn'
   | 'drunk'
-  | 'invisible';
+  | 'invisible'
+  | 'purify_ward';
 
 export type EquipmentSlot =
   | 'helmet'
