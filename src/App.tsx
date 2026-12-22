@@ -18,6 +18,7 @@ import { buildHudSnapshot, type HudSnapshot, type ServerLogLine } from './ui/hud
 import { LandingScreen } from './ui/LandingScreen';
 import { LevelUpModal, PauseModal, RunEndModal, ShrineModal } from './ui/Modals';
 import { SanctuaryScreen } from './ui/SanctuaryScreen';
+import { useTouchControls } from './ui/useTouchControls';
 
 interface ActiveRunConfig {
   vocationId: VocationId;
@@ -33,6 +34,7 @@ export function App() {
   const [hud, setHud] = useState<HudSnapshot | null>(null);
   const [paused, setPaused] = useState(false);
   const [serverLog, setServerLog] = useState<ServerLogLine[]>([]);
+  const touchInfo = useTouchControls(depot.settings.touchControlsMode);
 
   const hostRef = useRef<HTMLDivElement | null>(null);
   const simRef = useRef<GameSimulation | null>(null);
@@ -64,6 +66,9 @@ export function App() {
     if (rendererRef.current) {
       rendererRef.current.enableShake = depot.settings.screenShake;
       rendererRef.current.enableHitStop = depot.settings.hitStop;
+    }
+    if (simRef.current) {
+      simRef.current.autoLockTarget = depot.settings.autoLockTarget;
     }
   }, [depot.settings]);
 
@@ -124,6 +129,7 @@ export function App() {
       carriedEquipment: activeRun.carriedEquipment,
       carriedBackpack: activeRun.carriedBackpack,
     });
+    sim.autoLockTarget = settingsRef.current.autoLockTarget;
     simRef.current = sim;
     inputRef.current.setUnlockedSpells(sim.player.unlockedSpells);
 
@@ -183,8 +189,9 @@ export function App() {
           accumulator += rawDt;
           while (accumulator >= FIXED_DT) {
             inputRef.current.setUnlockedSpells(sim.player.unlockedSpells);
-            const frame = inputRef.current.sampleInput((sx, sy) =>
-              renderer.screenToWorld(sx, sy),
+            const frame = inputRef.current.sampleInput(
+              (sx, sy) => renderer.screenToWorld(sx, sy),
+              { x: sim.player.x, y: sim.player.y },
             );
             sim.step(frame, FIXED_DT);
             accumulator -= FIXED_DT;
@@ -273,6 +280,7 @@ export function App() {
     return (
       <SanctuaryScreen
         depot={depot}
+        touchControlsActive={touchInfo.showTouchControls}
         onBackToTitle={() => setScreen('landing')}
         onUpdateDepot={setDepot}
         onStartRun={(vocationId, carriedEquipment, carriedBackpack) =>
@@ -297,7 +305,14 @@ export function App() {
           simRef={simRef}
           serverLog={serverLog}
           muted={depot.settings.muted}
-          onTriggerAction={(id) => inputRef.current.triggerAction(id)}
+          touchControlsActive={touchInfo.showTouchControls}
+          isCompactViewport={touchInfo.isCompactViewport}
+          isPortrait={touchInfo.isPortrait}
+          onTriggerAction={(id, overrideAim) => inputRef.current.triggerAction(id, overrideAim)}
+          onVirtualMove={(mx, my) => inputRef.current.setVirtualMove(mx, my)}
+          onTapLockScreen={(sx, sy) => inputRef.current.triggerTapLockScreen(sx, sy)}
+          onCycleTarget={() => inputRef.current.triggerCycleTarget()}
+          onAimPreview={(preview) => rendererRef.current?.setAimPreview(preview)}
           onEquipFromBackpack={(itemId) => {
             if (simRef.current?.equipFromBackpack(itemId)) {
               setHud(buildHudSnapshot(simRef.current));

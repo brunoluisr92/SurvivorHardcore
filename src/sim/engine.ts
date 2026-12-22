@@ -110,6 +110,8 @@ export class GameSimulation {
   private nextVolleyCastId = 1;
   private volleyHits = new Map<number, Set<number>>();
   private lastCastFailTime = -10;
+  /** Toggleable Smart Auto-Lock Nearest (synced from Pause Settings) */
+  autoLockTarget = true;
   private queryScratch: MonsterEntity[] = [];
 
   constructor(options: RunStartOptions) {
@@ -266,20 +268,34 @@ export class GameSimulation {
     this.tickTimers(dt);
     this.map.tickTempWalls(dt);
 
-    // 2. Aim & optional target lock
-    this.player.aimAngle = Math.atan2(
-      input.aimWorldY - this.player.y,
-      input.aimWorldX - this.player.x,
-    );
+    // 2. Smart Target-Lock (TAB cycle, LMB/Tap override, Auto-Lock Nearest) & Aim Angle
     if (input.clickTarget) {
       this.tryLockTargetAt(input.clickTarget.x, input.clickTarget.y);
+    }
+    if (input.cycleTarget) {
+      this.cycleLockedTarget();
+    }
+    this.ensureSmartAutoLock();
+
+    const aimDx = input.aimWorldX - this.player.x;
+    const aimDy = input.aimWorldY - this.player.y;
+    if (input.manualAimOverride || Math.hypot(aimDx, aimDy) >= 4) {
+      this.player.aimAngle = Math.atan2(aimDy, aimDx);
+    } else {
+      const locked = this.getLockedTarget();
+      if (locked) {
+        this.player.aimAngle = Math.atan2(locked.y - this.player.y, locked.x - this.player.x);
+      } else if (Math.abs(input.moveX) > 0.01 || Math.abs(input.moveY) > 0.01) {
+        this.player.aimAngle = Math.atan2(input.moveY, input.moveX);
+      }
     }
 
     // 3. Process incoming actions & 100ms input buffer
     for (const actionId of input.actions) {
-      this.actionBuffer.push({ actionId, remaining: INPUT_BUFFER_WINDOW });
+      const overrideAim = input.actionAimOverrides?.[actionId];
+      this.actionBuffer.push({ actionId, remaining: INPUT_BUFFER_WINDOW, overrideAim });
     }
-    this.processActionBuffer(input.aimWorldX, input.aimWorldY, dt);
+    this.processActionBuffer(input.aimWorldX, input.aimWorldY, Boolean(input.manualAimOverride), dt);
 
     // 4. Rebuild spatial hash for O(1) combat & collision queries
     this.rebuildSpatialHash();
@@ -387,7 +403,12 @@ export class GameSimulation {
     }
   }
 
-  private processActionBuffer(aimWorldX: number, aimWorldY: number, dt: number): void {
+  private processActionBuffer(
+    aimWorldX: number,
+    aimWorldY: number,
+    manualAimOverride: boolean,
+    dt: number,
+  ): void {
     for (let i = this.actionBuffer.length - 1; i >= 0; i--) {
       const entry = this.actionBuffer[i]!;
       let res: 'executed' | 'on_cooldown' | 'unavailable';
@@ -399,7 +420,10 @@ export class GameSimulation {
       } else if (entry.actionId === 'quick_swap_ring') {
         res = tryQuickSwapRing(this);
       } else {
-        res = tryCastSpell(this, entry.actionId, aimWorldX, aimWorldY);
+        const ax = entry.overrideAim ? entry.overrideAim.x : aimWorldX;
+        const ay = entry.overrideAim ? entry.overrideAim.y : aimWorldY;
+        const manual = entry.overrideAim ? entry.overrideAim.manual : manualAimOverride;
+        res = tryCastSpell(this, entry.actionId, ax, ay, manual);
       }
 
       if (res === 'executed' || res === 'unavailable') {
@@ -460,9 +484,78 @@ export class GameSimulation {
     this.map.resolveCircleCollision(p, p.radius);
   }
 
+  getLockedTarget(): MonsterEntity | null {
+    const id = this.player.lockedTargetId;
+    if (id === null) return null;
+    const locked = this.monsters.find((m) => m.id === id && m.hp > 0);
+    if (!locked) {
+      this.player.lockedTargetId = null;
+      return null;
+    }
+    const dist = Math.hypot(locked.x - this.player.x, locked.y - this.player.y);
+    if (dist > 440) {
+      this.player.lockedTargetId = null;
+      return null;
+    }
+    return locked;
+  }
+
+  findNearestVisibleMonster(maxRange: number): MonsterEntity | null {
+    const p = this.player;
+    let best: MonsterEntity | null = null;
+    let bestScore = Infinity;
+    for (const m of this.monsters) {
+      if (m.hp <= 0) continue;
+      const dist = Math.hypot(m.x - p.x, m.y - p.y);
+      if (dist > maxRange + m.radius) continue;
+      if (!this.map.hasLineOfSight(p.x, p.y, m.x, m.y)) continue;
+      // Gently prioritize Raid Bosses in range while preferring immediate melee threats
+      const score = m.isBoss && dist <= 340 ? dist * 0.65 : dist;
+      if (score < bestScore) {
+        bestScore = score;
+        best = m;
+      }
+    }
+    return best;
+  }
+
+  private ensureSmartAutoLock(): void {
+    const current = this.getLockedTarget();
+    if (current || !this.autoLockTarget) return;
+    const next = this.findNearestVisibleMonster(360);
+    if (next) {
+      this.player.lockedTargetId = next.id;
+    }
+  }
+
+  cycleLockedTarget(): void {
+    const p = this.player;
+    const visible = this.monsters
+      .filter((m) => {
+        if (m.hp <= 0) return false;
+        const dist = Math.hypot(m.x - p.x, m.y - p.y);
+        return dist <= 400 + m.radius && this.map.hasLineOfSight(p.x, p.y, m.x, m.y);
+      })
+      .sort((a, b) => {
+        if (a.isBoss !== b.isBoss) return a.isBoss ? -1 : 1;
+        const da = Math.hypot(a.x - p.x, a.y - p.y);
+        const db = Math.hypot(b.x - p.x, b.y - p.y);
+        if (Math.abs(da - db) > 12) return da - db;
+        return a.id - b.id;
+      });
+
+    if (visible.length === 0) {
+      p.lockedTargetId = null;
+      return;
+    }
+    const curIdx = visible.findIndex((m) => m.id === p.lockedTargetId);
+    const nextIdx = curIdx === -1 ? 0 : (curIdx + 1) % visible.length;
+    p.lockedTargetId = visible[nextIdx]!.id;
+  }
+
   private tryLockTargetAt(worldX: number, worldY: number): void {
     let best: MonsterEntity | null = null;
-    let bestDistSq = 48 * 48;
+    let bestDistSq = 54 * 54;
     for (const m of this.monsters) {
       if (m.hp <= 0) continue;
       const dx = m.x - worldX;

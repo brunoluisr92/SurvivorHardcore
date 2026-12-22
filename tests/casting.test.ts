@@ -102,3 +102,84 @@ describe('Cooldown Groups, Input Buffering & Expanded Spells', () => {
     expect(target.hp).toBe(startMonsterHp);
   });
 });
+
+describe('Smart Target-Lock, Aim Assist & TAB Cycling', () => {
+  it('guides locked single-target projectiles directly at the locked monster even when cursor points away', () => {
+    const sim = new GameSimulation({ vocationId: 'paladin', seed: 201 });
+    const target = sim.spawnMonster('skeleton', sim.player.x + 120, sim.player.y);
+    sim.player.lockedTargetId = target.id;
+
+    // Cursor intentionally points in the opposite direction (left), yet locked Spirit Lance aims right at target!
+    const res = tryCastSpell(sim, 'spirit_lance', sim.player.x - 150, sim.player.y);
+    expect(res).toBe('executed');
+    expect(sim.projectiles.length).toBeGreaterThan(0);
+    const proj = sim.projectiles[0]!;
+    expect(proj.vx).toBeGreaterThan(0);
+    expect(Math.abs(proj.vy)).toBeLessThan(20);
+  });
+
+  it('strictly honors manualAimOverride (mobile drag-to-aim) instead of snapping to locked target', () => {
+    const sim = new GameSimulation({ vocationId: 'paladin', seed: 202 });
+    const target = sim.spawnMonster('skeleton', sim.player.x + 120, sim.player.y);
+    sim.player.lockedTargetId = target.id;
+
+    // Mobile drag-aim explicitly points left (-x)
+    const res = tryCastSpell(sim, 'spirit_lance', sim.player.x - 140, sim.player.y, true);
+    expect(res).toBe('executed');
+    const proj = sim.projectiles[0]!;
+    expect(proj.vx).toBeLessThan(0);
+  });
+
+  it('auto-locks nearest visible threat when autoLockTarget is enabled and respects toggle off', () => {
+    const simOff = new GameSimulation({ vocationId: 'sorcerer', seed: 203 });
+    simOff.autoLockTarget = false;
+    simOff.spawnMonster('rat', simOff.player.x + 90, simOff.player.y);
+    simOff.step(
+      { moveX: 0, moveY: 0, aimWorldX: simOff.player.x + 50, aimWorldY: simOff.player.y, actions: [] },
+      FIXED_DT,
+    );
+    expect(simOff.player.lockedTargetId).toBeNull();
+
+    const simOn = new GameSimulation({ vocationId: 'sorcerer', seed: 204 });
+    simOn.autoLockTarget = true;
+    const rat = simOn.spawnMonster('rat', simOn.player.x + 90, simOn.player.y);
+    simOn.step(
+      { moveX: 0, moveY: 0, aimWorldX: simOn.player.x + 50, aimWorldY: simOn.player.y, actions: [] },
+      FIXED_DT,
+    );
+    expect(simOn.player.lockedTargetId).toBe(rat.id);
+  });
+
+  it('cycles locked targets on TAB with Boss priority', () => {
+    const sim = new GameSimulation({ vocationId: 'druid', seed: 205 });
+    sim.autoLockTarget = false;
+    const m1 = sim.spawnMonster('rat', sim.player.x + 70, sim.player.y);
+    const boss = sim.spawnMonster('cinderlord', sim.player.x + 160, sim.player.y);
+
+    // First TAB prioritizes the Boss!
+    sim.cycleLockedTarget();
+    expect(sim.player.lockedTargetId).toBe(boss.id);
+
+    // Second TAB advances cleanly to the Rat!
+    sim.cycleLockedTarget();
+    expect(sim.player.lockedTargetId).toBe(m1.id);
+
+    // Third TAB wraps back to the Boss!
+    sim.cycleLockedTarget();
+    expect(sim.player.lockedTargetId).toBe(boss.id);
+  });
+
+  it('applies magnetic cone aim assist for unlocked slightly off-angle casts', () => {
+    const sim = new GameSimulation({ vocationId: 'sorcerer', seed: 206 });
+    sim.autoLockTarget = false;
+    const target = sim.spawnMonster('skeleton', sim.player.x + 120, sim.player.y);
+
+    // Aim 12 degrees above the monster (~25px off-axis) -> magnetic assist snaps onto target!
+    const res = tryCastSpell(sim, 'flame_strike', sim.player.x + 120, sim.player.y - 25);
+    expect(res).toBe('executed');
+    const proj = sim.projectiles[0]!;
+    expect(proj.vx).toBeGreaterThan(0);
+    expect(Math.abs(proj.vy)).toBeLessThan(15);
+    expect(target.hp).toBeGreaterThan(0);
+  });
+});

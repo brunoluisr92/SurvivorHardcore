@@ -2,11 +2,13 @@ import { useEffect, useRef, useState } from 'react';
 import { getItemDef } from '../data/items';
 import type { EquipmentSlot, ItemDef } from '../data/types';
 import { UPGRADES } from '../data/upgrades';
+import type { AimPreviewState } from '../render/gameRenderer';
 import type { GameSimulation } from '../sim/engine';
 import { TILE_WALL } from '../sim/mapGrid';
 import { ActionBar } from './ActionBar';
 import { BaroqueCorners } from './BaroqueFrame';
 import type { HudSnapshot, ServerLogLine } from './hudSnapshot';
+import { MobileControls } from './MobileControls';
 import {
   GearIcon,
   HelpIcon,
@@ -24,7 +26,17 @@ interface HudOverlayProps {
   simRef: React.RefObject<GameSimulation | null>;
   serverLog: ServerLogLine[];
   muted: boolean;
-  onTriggerAction: (actionId: string) => void;
+  touchControlsActive: boolean;
+  isCompactViewport: boolean;
+  isPortrait: boolean;
+  onTriggerAction: (
+    actionId: string,
+    overrideAimWorld?: { x: number; y: number; manual: boolean },
+  ) => void;
+  onVirtualMove: (mx: number, my: number) => void;
+  onTapLockScreen: (sx: number, sy: number) => void;
+  onCycleTarget: () => void;
+  onAimPreview: (preview: AimPreviewState | null) => void;
   onEquipFromBackpack: (itemId: string) => void;
   onOpenShrine: () => void;
   onToggleMute: () => void;
@@ -88,13 +100,24 @@ export function HudOverlay({
   simRef,
   serverLog,
   muted,
+  touchControlsActive,
+  isCompactViewport,
+  isPortrait,
   onTriggerAction,
+  onVirtualMove,
+  onTapLockScreen,
+  onCycleTarget,
+  onAimPreview,
   onEquipFromBackpack,
   onOpenShrine,
   onToggleMute,
   onTogglePause,
 }: HudOverlayProps) {
-  const [panelOpen, setPanelOpen] = useState(true);
+  const [panelOpen, setPanelOpen] = useState(!isCompactViewport);
+
+  useEffect(() => {
+    if (isCompactViewport) setPanelOpen(false);
+  }, [isCompactViewport]);
   const [showControls, setShowControls] = useState(false);
   const [sideTab, setSideTab] = useState<'gear' | 'skills'>('gear');
   const [hoveredItem, setHoveredItem] = useState<{ def: ItemDef; isFromBag: boolean } | null>(null);
@@ -483,7 +506,8 @@ export function HudOverlay({
                   QUICK CONTROLS
                 </div>
                 <div>• <strong>WASD / Arrows</strong>: Move &amp; Dodge</div>
-                <div>• <strong>Mouse / LMB</strong>: Aim &amp; Lock Target</div>
+                <div>• <strong>LMB / TAB</strong>: Lock &amp; Cycle Target</div>
+                <div>• <strong>Mouse</strong>: Aim Waves &amp; Ground Runes</div>
                 <div>• <strong>SPACE / RMB</strong>: Primary Heal</div>
                 <div>• <strong>1–8</strong>: Combat Spells • <strong>SHIFT</strong>: Haste</div>
                 <div>• <strong>V</strong>: Cure Poison • <strong>F</strong>: Torchlight</div>
@@ -787,48 +811,66 @@ export function HudOverlay({
           </div>
         </div>
 
-        {/* BOTTOM-LEFT: Auto-Scrolling Translucent Combat Chronicle (never clips wrapped lines!) */}
-        <div style={{ display: 'flex', justifyContent: 'flex-start', alignItems: 'flex-end' }}>
-          <div
-            ref={logContainerRef}
-            className="rpg-chronicle"
-            style={{
-              width: '320px',
-              maxHeight: '116px',
-              overflowY: 'auto',
-              padding: '8px 10px',
-              fontFamily: 'var(--font-log)',
-              fontSize: '16px',
-              lineHeight: 1.18,
-              pointerEvents: 'auto',
-            }}
-          >
-            {serverLog.slice(-12).map((line) => (
-              <div
-                key={line.id}
-                style={{
-                  color:
-                    line.tone === 'loot'
-                      ? 'var(--log-loot)'
-                      : line.tone === 'raid' || line.tone === 'danger'
-                        ? 'var(--log-raid)'
-                        : line.text.startsWith('Unlocked')
-                          ? 'var(--log-spell)'
-                          : 'var(--log-system)',
-                  textShadow: '1px 1px 2px #000',
-                  marginBottom: '2px',
-                  wordBreak: 'break-word',
-                }}
-              >
-                {line.text}
-              </div>
-            ))}
+        {/* BOTTOM-LEFT: Auto-Scrolling Translucent Combat Chronicle (hidden under mobile touch joystick on compact phones) */}
+        {!(touchControlsActive && isCompactViewport) && (
+          <div style={{ display: 'flex', justifyContent: 'flex-start', alignItems: 'flex-end' }}>
+            <div
+              ref={logContainerRef}
+              className="rpg-chronicle"
+              style={{
+                width: '320px',
+                maxHeight: '116px',
+                overflowY: 'auto',
+                padding: '8px 10px',
+                fontFamily: 'var(--font-log)',
+                fontSize: '16px',
+                lineHeight: 1.18,
+                pointerEvents: 'auto',
+              }}
+            >
+              {serverLog.slice(-12).map((line) => (
+                <div
+                  key={line.id}
+                  style={{
+                    color:
+                      line.tone === 'loot'
+                        ? 'var(--log-loot)'
+                        : line.tone === 'raid' || line.tone === 'danger'
+                          ? 'var(--log-raid)'
+                          : line.text.startsWith('Unlocked')
+                            ? 'var(--log-spell)'
+                            : 'var(--log-system)',
+                    textShadow: '1px 1px 2px #000',
+                    marginBottom: '2px',
+                    wordBreak: 'break-word',
+                  }}
+                >
+                  {line.text}
+                </div>
+              ))}
+            </div>
           </div>
-        </div>
+        )}
       </div>
 
-      {/* CENTERED BOTTOM: Handcrafted 2-Row Ornate RPG Action Bar Dock */}
-      <ActionBar hud={hud} onTriggerAction={onTriggerAction} />
+      {/* BOTTOM CONTROLS: Desktop Baroque Action Bar OR Landscape Mobile Twin-Thumb Touch HUD */}
+      {touchControlsActive ? (
+        <MobileControls
+          hud={hud}
+          isPortrait={isPortrait}
+          playerWorldPos={() => ({
+            x: simRef.current?.player.x ?? 0,
+            y: simRef.current?.player.y ?? 0,
+          })}
+          onVirtualMove={onVirtualMove}
+          onTapLockScreen={onTapLockScreen}
+          onCycleTarget={onCycleTarget}
+          onTriggerAction={onTriggerAction}
+          onAimPreview={onAimPreview}
+        />
+      ) : (
+        <ActionBar hud={hud} onTriggerAction={(id) => onTriggerAction(id)} />
+      )}
     </>
   );
 }

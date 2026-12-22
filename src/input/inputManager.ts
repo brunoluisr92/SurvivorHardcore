@@ -108,7 +108,13 @@ export function getVocationHealSpell(vocationId: VocationId, unlockedSpells: str
 export class InputManager {
   private keys = new Set<string>();
   private queuedActions: string[] = [];
+  private queuedActionAimOverrides: Record<string, { x: number; y: number; manual: boolean }> = {};
   private queuedClickScreen: { x: number; y: number } | null = null;
+  private queuedCycleTarget = false;
+  private virtualMoveX = 0;
+  private virtualMoveY = 0;
+  private virtualAimWorld: { x: number; y: number } | null = null;
+  private hasMouseMoved = false;
   mouseScreenX = 0;
   mouseScreenY = 0;
 
@@ -128,7 +134,12 @@ export class InputManager {
   clearInputs(): void {
     this.keys.clear();
     this.queuedActions.length = 0;
+    this.queuedActionAimOverrides = {};
     this.queuedClickScreen = null;
+    this.queuedCycleTarget = false;
+    this.virtualMoveX = 0;
+    this.virtualMoveY = 0;
+    this.virtualAimWorld = null;
   }
 
   attach(
@@ -148,6 +159,12 @@ export class InputManager {
       }
 
       if (!this.inputEnabled) return;
+
+      if (e.code === 'Tab') {
+        e.preventDefault();
+        this.queuedCycleTarget = true;
+        return;
+      }
 
       this.keys.add(e.code);
 
@@ -219,6 +236,7 @@ export class InputManager {
       const rect = this.canvasEl.getBoundingClientRect();
       this.mouseScreenX = e.clientX - rect.left;
       this.mouseScreenY = e.clientY - rect.top;
+      this.hasMouseMoved = true;
     };
 
     const onMouseDown = (e: MouseEvent) => {
@@ -228,6 +246,7 @@ export class InputManager {
       const sy = e.clientY - rect.top;
       this.mouseScreenX = sx;
       this.mouseScreenY = sy;
+      this.hasMouseMoved = true;
 
       if (e.button === 0) {
         this.queuedClickScreen = { x: sx, y: sy };
@@ -263,25 +282,68 @@ export class InputManager {
     this.unlockedSpells = spells;
   }
 
-  triggerAction(actionId: string): void {
-    this.queuedActions.push(actionId);
+  setVirtualMove(mx: number, my: number): void {
+    this.virtualMoveX = mx;
+    this.virtualMoveY = my;
   }
 
-  sampleInput(screenToWorld: (sx: number, sy: number) => { x: number; y: number }): InputFrame {
-    let moveX = 0;
-    let moveY = 0;
+  setVirtualAimWorld(aim: { x: number; y: number } | null): void {
+    this.virtualAimWorld = aim;
+  }
+
+  triggerCycleTarget(): void {
+    if (!this.inputEnabled) return;
+    this.queuedCycleTarget = true;
+  }
+
+  triggerTapLockScreen(sx: number, sy: number): void {
+    if (!this.inputEnabled) return;
+    this.queuedClickScreen = { x: sx, y: sy };
+  }
+
+  triggerAction(
+    actionId: string,
+    overrideAimWorld?: { x: number; y: number; manual: boolean },
+  ): void {
+    if (!this.inputEnabled) return;
+    this.queuedActions.push(actionId);
+    if (overrideAimWorld) {
+      this.queuedActionAimOverrides[actionId] = overrideAimWorld;
+    }
+  }
+
+  sampleInput(
+    screenToWorld: (sx: number, sy: number) => { x: number; y: number },
+    fallbackAimWorld?: { x: number; y: number },
+  ): InputFrame {
+    let moveX = this.virtualMoveX;
+    let moveY = this.virtualMoveY;
 
     if (this.keys.has('KeyA') || this.keys.has('ArrowLeft')) moveX -= 1;
     if (this.keys.has('KeyD') || this.keys.has('ArrowRight')) moveX += 1;
     if (this.keys.has('KeyW') || this.keys.has('ArrowUp')) moveY -= 1;
     if (this.keys.has('KeyS') || this.keys.has('ArrowDown')) moveY += 1;
 
-    const aim = screenToWorld(this.mouseScreenX, this.mouseScreenY);
+    const aim = this.virtualAimWorld
+      ? this.virtualAimWorld
+      : this.hasMouseMoved
+        ? screenToWorld(this.mouseScreenX, this.mouseScreenY)
+        : (fallbackAimWorld ?? screenToWorld(this.mouseScreenX, this.mouseScreenY));
+
     const actions = this.queuedActions.length > 0 ? this.queuedActions.splice(0) : [];
+    const actionAimOverrides =
+      Object.keys(this.queuedActionAimOverrides).length > 0
+        ? { ...this.queuedActionAimOverrides }
+        : undefined;
+    this.queuedActionAimOverrides = {};
+
     const clickTarget = this.queuedClickScreen
       ? screenToWorld(this.queuedClickScreen.x, this.queuedClickScreen.y)
       : undefined;
     this.queuedClickScreen = null;
+
+    const cycleTarget = this.queuedCycleTarget;
+    this.queuedCycleTarget = false;
 
     return {
       moveX,
@@ -290,6 +352,9 @@ export class InputManager {
       aimWorldY: aim.y,
       actions,
       clickTarget,
+      cycleTarget: cycleTarget || undefined,
+      manualAimOverride: this.virtualAimWorld !== null || undefined,
+      actionAimOverrides,
     };
   }
 }

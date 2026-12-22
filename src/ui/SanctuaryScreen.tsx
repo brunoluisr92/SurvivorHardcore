@@ -20,11 +20,13 @@ import {
   type DepotState,
 } from '../storage/persistence';
 import { BaroqueCorners } from './BaroqueFrame';
+import { FloatingJoystick } from './FloatingJoystick';
 import { ShieldIcon, SkullIcon, SwordIcon } from './PixelIcons';
 import { getActionIconUrl, getItemIconUrl } from './spellIcons';
 
 export interface SanctuaryScreenProps {
   depot: DepotState;
+  touchControlsActive?: boolean;
   onBackToTitle: () => void;
   onUpdateDepot: (next: DepotState) => void;
   onStartRun: (
@@ -78,6 +80,7 @@ function formatItemStats(def: ItemDef): string {
 
 export function SanctuaryScreen({
   depot,
+  touchControlsActive = false,
   onBackToTitle,
   onUpdateDepot,
   onStartRun,
@@ -101,6 +104,7 @@ export function SanctuaryScreen({
   const rendererRef = useRef<SanctuaryRenderer | null>(null);
   const transportRef = useRef<LocalSanctuaryTransport | null>(null);
   const keysRef = useRef<Set<string>>(new Set());
+  const virtualMoveRef = useRef<{ x: number; y: number }>({ x: 0, y: 0 });
   const activeDrawerRef = useRef<DrawerId>(null);
   const chatInputRef = useRef<HTMLInputElement | null>(null);
   const chatScrollRef = useRef<HTMLDivElement | null>(null);
@@ -293,6 +297,8 @@ export function SanctuaryScreen({
         let mx = 0;
         let my = 0;
         if (activeDrawerRef.current === null && !typing) {
+          mx = virtualMoveRef.current.x;
+          my = virtualMoveRef.current.y;
           const k = keysRef.current;
           if (k.has('KeyW') || k.has('ArrowUp')) my -= 1;
           if (k.has('KeyS') || k.has('ArrowDown')) my += 1;
@@ -439,6 +445,17 @@ export function SanctuaryScreen({
     >
       {/* Live Walkable 2.5D Ashgate Temple Sanctuary PixiJS Canvas */}
       <div ref={hostRef} style={{ width: '100%', height: '100%' }} />
+
+      {/* Mobile Touch Joystick inside Walkable Sanctuary Hall */}
+      {touchControlsActive && activeDrawer === null && (
+        <FloatingJoystick
+          restingLeft={26}
+          restingBottom={180}
+          onMove={(mx, my) => {
+            virtualMoveRef.current = { x: mx, y: my };
+          }}
+        />
+      )}
 
       {/* TOP BAROQUE QUICK-ACCESS STRIP */}
       <header

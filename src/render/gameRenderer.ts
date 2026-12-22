@@ -73,6 +73,17 @@ function elementColor(el: ElementType): number {
   }
 }
 
+export interface AimPreviewState {
+  shape: 'cone' | 'beam' | 'aoe_cursor' | 'tile_wall' | 'projectile';
+  angle: number;
+  targetX: number;
+  targetY: number;
+  range: number;
+  spread: number;
+  colorHex: string;
+  cancelled: boolean;
+}
+
 export class GameRenderer {
   private app: Application;
   private sprites!: SpriteBundle;
@@ -120,6 +131,7 @@ export class GameRenderer {
   zoom = 1.45;
   private cursorScreenX = 0;
   private cursorScreenY = 0;
+  private aimPreview: AimPreviewState | null = null;
   private shakeTime = 0;
   private shakeIntensity = 0;
   hitStopRemaining = 0;
@@ -184,6 +196,10 @@ export class GameRenderer {
   setCursorScreen(sx: number, sy: number): void {
     this.cursorScreenX = sx;
     this.cursorScreenY = sy;
+  }
+
+  setAimPreview(preview: AimPreviewState | null): void {
+    this.aimPreview = preview;
   }
 
   screenToWorld(sx: number, sy: number): { x: number; y: number } {
@@ -872,6 +888,10 @@ export class GameRenderer {
       this.buildMapLayers(sim);
     }
 
+    // Responsive tactical zoom: give mobile landscape (height < 520px) a generous arena field of view!
+    const sh = this.app.screen.height;
+    this.zoom = sh < 500 ? 1.16 : sh < 680 ? 1.38 : 1.65;
+
     // Smooth camera follow + cleanly clamped inside dungeon walls (zero black void outside borders!)
     const lerp = Math.min(1, frameDt * 9);
     this.cameraX += (sim.player.x - this.cameraX) * lerp;
@@ -1082,6 +1102,61 @@ export class GameRenderer {
         g.stroke({ color: c.color, width: 1.5, alpha: alpha * 0.9 });
       }
     }
+    // Active mobile drag-to-aim spell trajectory / cone / AoE / wall preview!
+    if (this.aimPreview) {
+      const ap = this.aimPreview;
+      const p = sim.player;
+      const col = ap.cancelled ? 0xef4444 : Number.parseInt(ap.colorHex.replace('#', ''), 16) || 0xf0c75e;
+      const alphaFill = ap.cancelled ? 0.14 : 0.22;
+      const alphaStroke = ap.cancelled ? 0.65 : 0.92;
+
+      if (ap.shape === 'cone') {
+        const half = Math.max(0.25, ap.spread * 0.5);
+        g.moveTo(p.x, p.y);
+        for (let i = 0; i <= 14; i++) {
+          const a = ap.angle - half + (i / 14) * half * 2;
+          g.lineTo(p.x + Math.cos(a) * ap.range, p.y + Math.sin(a) * ap.range);
+        }
+        g.closePath();
+        g.fill({ color: col, alpha: alphaFill });
+        g.stroke({ color: col, width: 2, alpha: alphaStroke });
+      } else if (ap.shape === 'beam') {
+        const halfW = Math.max(16, ap.spread * 0.5);
+        const perpX = -Math.sin(ap.angle) * halfW;
+        const perpY = Math.cos(ap.angle) * halfW;
+        const ex = p.x + Math.cos(ap.angle) * ap.range;
+        const ey = p.y + Math.sin(ap.angle) * ap.range;
+        g.moveTo(p.x + perpX, p.y + perpY);
+        g.lineTo(ex + perpX, ey + perpY);
+        g.lineTo(ex - perpX, ey - perpY);
+        g.lineTo(p.x - perpX, p.y - perpY);
+        g.closePath();
+        g.fill({ color: col, alpha: alphaFill });
+        g.stroke({ color: col, width: 2, alpha: alphaStroke });
+      } else if (ap.shape === 'aoe_cursor') {
+        const rad = Math.max(26, ap.spread || 64);
+        g.circle(ap.targetX, ap.targetY, rad);
+        g.fill({ color: col, alpha: alphaFill });
+        g.stroke({ color: col, width: 2, alpha: alphaStroke });
+        g.moveTo(p.x, p.y);
+        g.lineTo(ap.targetX, ap.targetY);
+        g.stroke({ color: col, width: 1.4, alpha: alphaStroke * 0.55 });
+      } else if (ap.shape === 'tile_wall') {
+        const tx = Math.floor(ap.targetX / 32) * 32;
+        const ty = Math.floor(ap.targetY / 32) * 32;
+        g.rect(tx + 2, ty + 2, 28, 28);
+        g.fill({ color: col, alpha: alphaFill + 0.1 });
+        g.stroke({ color: col, width: 2, alpha: alphaStroke });
+      } else {
+        const ex = p.x + Math.cos(ap.angle) * ap.range;
+        const ey = p.y + Math.sin(ap.angle) * ap.range;
+        g.moveTo(p.x, p.y);
+        g.lineTo(ex, ey);
+        g.stroke({ color: col, width: 2.2, alpha: alphaStroke });
+        g.circle(ex, ey, 6);
+        g.stroke({ color: col, width: 1.5, alpha: alphaStroke });
+      }
+    }
   }
 
   private renderEntities(sim: GameSimulation): void {
@@ -1144,20 +1219,39 @@ export class GameRenderer {
       aura.stroke({ color: 0x34d399, width: 1.5, alpha: 0.75 });
     }
 
-    // Crisp directional aim chevron around player + subtle hover-lock reticle
+    // Crisp directional aim chevron around player + subtle dashed target-lock guide line!
+    const lockedTarget = sim.getLockedTarget();
+    const displayAngle = lockedTarget
+      ? Math.atan2(lockedTarget.y - p.y, lockedTarget.x - p.x)
+      : p.aimAngle;
     const aimDist = 26;
-    const tipX = p.x + Math.cos(p.aimAngle) * (aimDist + 5);
-    const tipY = p.y + Math.sin(p.aimAngle) * (aimDist + 5);
-    const leftX = p.x + Math.cos(p.aimAngle - 0.19) * (aimDist - 2);
-    const leftY = p.y + Math.sin(p.aimAngle - 0.19) * (aimDist - 2);
-    const rightX = p.x + Math.cos(p.aimAngle + 0.19) * (aimDist - 2);
-    const rightY = p.y + Math.sin(p.aimAngle + 0.19) * (aimDist - 2);
+    const tipX = p.x + Math.cos(displayAngle) * (aimDist + 5);
+    const tipY = p.y + Math.sin(displayAngle) * (aimDist + 5);
+    const leftX = p.x + Math.cos(displayAngle - 0.19) * (aimDist - 2);
+    const leftY = p.y + Math.sin(displayAngle - 0.19) * (aimDist - 2);
+    const rightX = p.x + Math.cos(displayAngle + 0.19) * (aimDist - 2);
+    const rightY = p.y + Math.sin(displayAngle + 0.19) * (aimDist - 2);
     aura.moveTo(tipX, tipY);
     aura.lineTo(leftX, leftY);
     aura.lineTo(rightX, rightY);
     aura.closePath();
-    aura.fill({ color: 0xfef08a, alpha: 0.92 });
+    aura.fill({ color: lockedTarget ? 0xf87171 : 0xfef08a, alpha: 0.94 });
     aura.stroke({ color: 0x09070c, width: 1.2, alpha: 0.9 });
+
+    if (lockedTarget && !this.aimPreview) {
+      const dist = Math.hypot(lockedTarget.x - p.x, lockedTarget.y - p.y);
+      if (dist > 44) {
+        const steps = Math.min(10, Math.floor((dist - 36) / 18));
+        for (let i = 1; i <= steps; i++) {
+          const frac = (32 + i * 18) / dist;
+          if (frac >= 0.92) break;
+          const dx = p.x + (lockedTarget.x - p.x) * frac;
+          const dy = p.y + (lockedTarget.y - p.y) * frac;
+          aura.circle(dx, dy, 1.5);
+          aura.fill({ color: 0xf87171, alpha: 0.48 });
+        }
+      }
+    }
 
     // Overhead cracked-shield alert when boxed in by 3+ attackers!
     if (p.shieldedHitsThisCycle >= 3) {
@@ -1220,11 +1314,28 @@ export class GameRenderer {
       bar.rect(-bw / 2, by, bw * ratio, 3);
       bar.fill({ color: hpCol });
 
-      // Red Tibia target-lock square OR subtle gold hover bracket for LMB target lock discoverability
+      // Red Tibia target-lock square with crisp pulsing corner brackets OR gold hover bracket
       if (p.lockedTargetId === m.id) {
         const box = m.radius + 6;
+        const pulse = 0.8 + Math.sin(sim.elapsedTime * 10) * 0.2;
         bar.rect(-box, -box - 6, box * 2, box * 2);
-        bar.stroke({ color: 0xef4444, width: 2, alpha: 0.95 });
+        bar.stroke({ color: 0xef4444, width: 2.2, alpha: pulse });
+        const tick = 6;
+        const top = -box - 6;
+        const bot = box - 6;
+        bar.moveTo(-box - 2, top + tick);
+        bar.lineTo(-box - 2, top - 2);
+        bar.lineTo(-box + tick, top - 2);
+        bar.moveTo(box + 2, top + tick);
+        bar.lineTo(box + 2, top - 2);
+        bar.lineTo(box - tick, top - 2);
+        bar.moveTo(-box - 2, bot - tick);
+        bar.lineTo(-box - 2, bot + 2);
+        bar.lineTo(-box + tick, bot + 2);
+        bar.moveTo(box + 2, bot - tick);
+        bar.lineTo(box + 2, bot + 2);
+        bar.lineTo(box - tick, bot + 2);
+        bar.stroke({ color: 0xfef08a, width: 1.5, alpha: 0.9 });
       } else if (Math.hypot(m.x - cursorWorld.x, m.y - cursorWorld.y) <= m.radius + 18) {
         const box = m.radius + 5;
         bar.rect(-box, -box - 6, box * 2, box * 2);

@@ -174,13 +174,20 @@ export interface InputFrame {
   aimWorldY: number;
   /** Actions triggered on this tick (spell IDs, 'use_hp_potion', 'use_mp_potion', 'quick_swap_ring') */
   actions: string[];
-  /** Optional target lock click in world coordinates */
+  /** Optional target lock click/tap in world coordinates */
   clickTarget?: Vec2;
+  /** Cycle locked target (TAB key / Mobile Cycle button) */
+  cycleTarget?: boolean;
+  /** When true (e.g. mobile press-and-drag skill aim), bypass locked-target snapping and honor aimWorldX/Y strictly */
+  manualAimOverride?: boolean;
+  /** Optional per-action aim override when released from mobile drag-aim */
+  actionAimOverrides?: Record<string, { x: number; y: number; manual: boolean }>;
 }
 
 export interface BufferedAction {
   actionId: string;
   remaining: number;
+  overrideAim?: { x: number; y: number; manual: boolean };
 }
 
 export type RunPhase =

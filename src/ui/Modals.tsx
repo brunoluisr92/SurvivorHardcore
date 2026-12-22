@@ -63,6 +63,8 @@ export function LevelUpModal({
           padding: '22px',
           width: '740px',
           maxWidth: '95vw',
+          maxHeight: '92vh',
+          overflowY: 'auto',
           boxShadow: '0 0 40px rgba(240, 199, 94, 0.25), 0 12px 32px rgba(0,0,0,0.9)',
         }}
       >
@@ -232,7 +234,7 @@ export function ShrineModal({
 
   return (
     <div style={backdropStyle}>
-      <div className="rpg-gold-frame" style={{ padding: '20px', width: '780px', maxWidth: '95vw' }}>
+      <div className="rpg-gold-frame" style={{ padding: '20px', width: '780px', maxWidth: '95vw', maxHeight: '92vh', overflowY: 'auto' }}>
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '12px', gap: '12px', flexWrap: 'wrap' }}>
           <div>
             <div style={{ fontSize: '10px', color: '#4ade80' }}>SANCTUARY SHRINE — FLOOR -{hud.floorNumber} CLEARED</div>
@@ -384,7 +386,7 @@ export function PauseModal({
 
   return (
     <div style={backdropStyle}>
-      <div className="rpg-gold-frame" style={{ padding: '20px', width: '540px', maxWidth: '94vw' }}>
+      <div className="rpg-gold-frame" style={{ padding: '20px', width: '540px', maxWidth: '94vw', maxHeight: '92vh', overflowY: 'auto' }}>
         <h2 style={{ fontFamily: 'var(--font-title)', color: 'var(--ui-gold-bright)', margin: '0 0 12px', textAlign: 'center', fontSize: '22px' }}>
           PAUSED — CHARACTER SHEET
         </h2>
@@ -426,12 +428,42 @@ export function PauseModal({
             <span>HEAVY SPELL HIT-STOP</span>
             <TogglePill active={settings.hitStop} onClick={() => onUpdateSettings({ hitStop: !settings.hitStop })} />
           </div>
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+            <span>AUTO-LOCK NEAREST TARGET</span>
+            <TogglePill
+              active={settings.autoLockTarget}
+              onClick={() => onUpdateSettings({ autoLockTarget: !settings.autoLockTarget })}
+            />
+          </div>
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+            <span>MOBILE TOUCH CONTROLS</span>
+            <div style={{ display: 'flex', gap: '4px' }}>
+              {(['auto', 'on', 'off'] as const).map((m) => (
+                <button
+                  key={m}
+                  type="button"
+                  onClick={() => onUpdateSettings({ touchControlsMode: m })}
+                  className="rpg-frame"
+                  style={{
+                    padding: '3px 8px',
+                    fontSize: '9px',
+                    cursor: 'pointer',
+                    color: settings.touchControlsMode === m ? '#fef08a' : '#9c92aa',
+                    borderColor: settings.touchControlsMode === m ? '#f0c75e' : '#4a4357',
+                    background: settings.touchControlsMode === m ? 'rgba(200, 155, 60, 0.25)' : '#120f17',
+                  }}
+                >
+                  {m.toUpperCase()}
+                </button>
+              ))}
+            </div>
+          </div>
         </div>
 
         {/* Quick Controls Reminder */}
         <div className="rpg-well" style={{ padding: '8px 12px', marginBottom: '14px', fontFamily: 'var(--font-log)', fontSize: '15px', color: '#c4bcd0', lineHeight: 1.25 }}>
           <strong style={{ color: 'var(--ui-gold-bright)', fontFamily: 'var(--font-pixel)', fontSize: '9px' }}>CONTROLS: </strong>
-          WASD Move • Mouse Aim • LMB Lock Target • SPACE/RMB Heal • 1–8 Spells • SHIFT Haste • V Cure Poison • F Torchlight • Q/E Potions • Z/X/C Runes • R Swap Ring
+          WASD Move • LMB / TAB Lock &amp; Cycle Target • Mouse Aim • SPACE/RMB Heal • 1–8 Spells • SHIFT Haste • V Cure Poison • F Torchlight • Q/E Potions • Z/X/C Runes • R Swap Ring
         </div>
 
         {confirmAbandon && (
@@ -522,7 +554,7 @@ export function RunEndModal({
 
   return (
     <div style={backdropStyle}>
-      <div className="rpg-gold-frame" style={{ padding: '26px', width: '560px', maxWidth: '94vw', textAlign: 'center' }}>
+      <div className="rpg-gold-frame" style={{ padding: '26px', width: '560px', maxWidth: '94vw', maxHeight: '92vh', overflowY: 'auto', textAlign: 'center' }}>
         <h2
           style={{
             fontFamily: 'var(--font-title)',

@@ -138,11 +138,190 @@ export function tryQuickSwapRing(sim: GameSimulation): ActionResult {
   return 'executed';
 }
 
+function findMagneticMonster(
+  sim: GameSimulation,
+  rawAimX: number,
+  rawAimY: number,
+  maxRange: number,
+  maxConeRad: number,
+  cursorSnapRadius: number,
+): MonsterEntity | null {
+  const player = sim.player;
+  const cursorDx = rawAimX - player.x;
+  const cursorDy = rawAimY - player.y;
+  const cursorDist = Math.hypot(cursorDx, cursorDy);
+  const rawAngle = Math.atan2(cursorDy, cursorDx);
+
+  let best: MonsterEntity | null = null;
+  let bestScore = Infinity;
+
+  for (const m of sim.monsters) {
+    if (m.hp <= 0) continue;
+    const distFromPlayer = Math.hypot(m.x - player.x, m.y - player.y);
+    if (distFromPlayer > maxRange + m.radius + 32) continue;
+    if (!sim.map.hasLineOfSight(player.x, player.y, m.x, m.y)) continue;
+
+    // 1. Direct cursor proximity snap
+    const distFromCursor = Math.hypot(m.x - rawAimX, m.y - rawAimY);
+    if (cursorDist > 6 && distFromCursor <= cursorSnapRadius + m.radius) {
+      const score = distFromCursor * 0.6;
+      if (score < bestScore) {
+        bestScore = score;
+        best = m;
+      }
+      continue;
+    }
+
+    // 2. Magnetic cone assist along aim ray
+    if (cursorDist > 6 && maxConeRad > 0) {
+      const mAngle = Math.atan2(m.y - player.y, m.x - player.x);
+      const diff = Math.abs(normalizeAngle(mAngle - rawAngle));
+      if (diff <= maxConeRad) {
+        const score = diff * 180 + distFromPlayer * 0.25;
+        if (score < bestScore) {
+          bestScore = score;
+          best = m;
+        }
+      }
+    }
+  }
+
+  return best;
+}
+
+/**
+ * Hybrid Tibia Target-Lock + Smart Aim Assist resolver:
+ * - Locked target guides single-target projectiles, Death Rune, and nearby directional waves/beams.
+ * - Unlocked casts use generous cursor proximity + magnetic cone assist so fast kiting feels crisp.
+ * - Explicit mobile press-and-drag (`manualOverride = true`) strictly honors the dragged target/angle.
+ */
+function resolveSmartSpellAim(
+  sim: GameSimulation,
+  spell: SpellDef,
+  rawAimX: number,
+  rawAimY: number,
+  manualOverride: boolean,
+): { targetX: number; targetY: number; aimAngle: number } {
+  const player = sim.player;
+  const rawDx = rawAimX - player.x;
+  const rawDy = rawAimY - player.y;
+  const rawDist = Math.hypot(rawDx, rawDy);
+  const isDefaultAim = rawDist < 4;
+  const baseAngle = isDefaultAim ? player.aimAngle : Math.atan2(rawDy, rawDx);
+
+  if (manualOverride) {
+    return { targetX: rawAimX, targetY: rawAimY, aimAngle: baseAngle };
+  }
+
+  const locked = sim.getLockedTarget();
+  const lockedDist = locked ? Math.hypot(locked.x - player.x, locked.y - player.y) : Infinity;
+  const lockedVisible =
+    locked !== null &&
+    lockedDist <= spell.range + locked.radius + 44 &&
+    sim.map.hasLineOfSight(player.x, player.y, locked.x, locked.y);
+
+  // 1. Single-target projectiles, volleys, and Death Rune: strongly prefer Locked Target -> Magnetic Assist -> Nearest Threat
+  if (spell.shape === 'projectile' || spell.id === 'rune_death') {
+    if (locked && lockedVisible) {
+      return {
+        targetX: locked.x,
+        targetY: locked.y,
+        aimAngle: Math.atan2(locked.y - player.y, locked.x - player.x),
+      };
+    }
+    const mag = findMagneticMonster(sim, rawAimX, rawAimY, spell.range, 0.34, 54);
+    if (mag) {
+      return {
+        targetX: mag.x,
+        targetY: mag.y,
+        aimAngle: Math.atan2(mag.y - player.y, mag.x - player.x),
+      };
+    }
+    if (isDefaultAim) {
+      const fallback = sim.findNearestVisibleMonster(spell.range + 40);
+      if (fallback) {
+        return {
+          targetX: fallback.x,
+          targetY: fallback.y,
+          aimAngle: Math.atan2(fallback.y - player.y, fallback.x - player.x),
+        };
+      }
+    }
+    return { targetX: rawAimX, targetY: rawAimY, aimAngle: baseAngle };
+  }
+
+  // 2. Directional cones & beams: track Locked Target if in range & not aiming sharply elsewhere, else magnetic cone assist
+  if (spell.shape === 'cone' || spell.shape === 'beam') {
+    if (locked && lockedVisible) {
+      const lockAngle = Math.atan2(locked.y - player.y, locked.x - player.x);
+      const diff = Math.abs(normalizeAngle(lockAngle - baseAngle));
+      if (isDefaultAim || diff <= 1.25) {
+        return { targetX: locked.x, targetY: locked.y, aimAngle: lockAngle };
+      }
+    }
+    const mag = findMagneticMonster(sim, rawAimX, rawAimY, spell.range, 0.38, 52);
+    if (mag) {
+      return {
+        targetX: mag.x,
+        targetY: mag.y,
+        aimAngle: Math.atan2(mag.y - player.y, mag.x - player.x),
+      };
+    }
+    return { targetX: rawAimX, targetY: rawAimY, aimAngle: baseAngle };
+  }
+
+  // 3. Ground AoE Runes (Fireball Rune): honor desktop cursor (with gentle snap), or snap to locked/nearest on mobile quick-tap
+  if (spell.shape === 'aoe_cursor') {
+    if (isDefaultAim) {
+      const target = (locked && lockedVisible ? locked : null) ?? sim.findNearestVisibleMonster(spell.range);
+      if (target) {
+        return {
+          targetX: target.x,
+          targetY: target.y,
+          aimAngle: Math.atan2(target.y - player.y, target.x - player.x),
+        };
+      }
+    } else {
+      const mag = findMagneticMonster(sim, rawAimX, rawAimY, spell.range, 0, 44);
+      if (mag) {
+        return {
+          targetX: mag.x,
+          targetY: mag.y,
+          aimAngle: Math.atan2(mag.y - player.y, mag.x - player.x),
+        };
+      }
+    }
+    return { targetX: rawAimX, targetY: rawAimY, aimAngle: baseAngle };
+  }
+
+  // 4. Temporary Walls (Arcane Wall / Briar Wall): manual cursor on desktop; smart defensive wall between player & threat on mobile quick-tap
+  if (spell.shape === 'tile_wall' && isDefaultAim) {
+    const threat = (locked && lockedVisible ? locked : null) ?? sim.findNearestVisibleMonster(spell.range);
+    if (threat) {
+      const angle = Math.atan2(threat.y - player.y, threat.x - player.x);
+      const placeDist = Math.max(36, Math.min(spell.range, Math.hypot(threat.x - player.x, threat.y - player.y) * 0.55));
+      return {
+        targetX: player.x + Math.cos(angle) * placeDist,
+        targetY: player.y + Math.sin(angle) * placeDist,
+        aimAngle: angle,
+      };
+    }
+    return {
+      targetX: player.x + Math.cos(baseAngle) * 56,
+      targetY: player.y + Math.sin(baseAngle) * 56,
+      aimAngle: baseAngle,
+    };
+  }
+
+  return { targetX: rawAimX, targetY: rawAimY, aimAngle: baseAngle };
+}
+
 export function tryCastSpell(
   sim: GameSimulation,
   spellId: string,
   aimWorldX: number,
   aimWorldY: number,
+  manualAimOverride = false,
 ): ActionResult {
   const player = sim.player;
   const stats = computePlayerStats(player);
@@ -195,14 +374,15 @@ export function tryCastSpell(
     return 'unavailable';
   }
 
-  // Tile wall placement validation before consuming charge
-  let targetX = aimWorldX;
-  let targetY = aimWorldY;
-  const aimAngle = Math.atan2(aimWorldY - player.y, aimWorldX - player.x);
+  // Resolve smart Hybrid Target-Lock + Aim Assist coordinates
+  const resolved = resolveSmartSpellAim(sim, spell, aimWorldX, aimWorldY, manualAimOverride);
+  let targetX = resolved.targetX;
+  let targetY = resolved.targetY;
+  const aimAngle = resolved.aimAngle;
 
   if (spell.shape === 'tile_wall') {
-    const dx = aimWorldX - player.x;
-    const dy = aimWorldY - player.y;
+    const dx = targetX - player.x;
+    const dy = targetY - player.y;
     const dist = Math.hypot(dx, dy);
     if (dist > spell.range) {
       targetX = player.x + (dx / dist) * spell.range;

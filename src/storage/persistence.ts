@@ -2,11 +2,15 @@ import type { EquipmentSlot, VocationId } from '../data/types';
 import type { RunSummary } from '../sim/engine';
 import type { InventoryStack } from '../sim/types';
 
+export type TouchControlsMode = 'auto' | 'on' | 'off';
+
 export interface UserSettings {
   muted: boolean;
   sfxVolume: number;
   screenShake: boolean;
   hitStop: boolean;
+  autoLockTarget: boolean;
+  touchControlsMode: TouchControlsMode;
 }
 
 export interface DepotState {
@@ -37,6 +41,8 @@ export function createDefaultDepot(): DepotState {
       sfxVolume: 0.55,
       screenShake: true,
       hitStop: true,
+      autoLockTarget: true,
+      touchControlsMode: 'auto',
     },
     lastVocation: 'knight',
   };
