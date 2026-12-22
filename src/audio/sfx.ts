@@ -402,6 +402,18 @@ export class RetroSfxEngine {
         this.playTone(1046, 1568, 0.38, 'sine', 0.26, 0.2);
         break;
 
+      case 'tombstone_resolved':
+        if (ev.choice === 'consecrate') {
+          // Warm cathedral choir-like ascending chord
+          this.playTone(392, 523, 0.28, 'sine', 0.22);
+          this.playTone(523, 659, 0.32, 'triangle', 0.2, 0.08);
+          this.playTone(784, 1046, 0.42, 'sine', 0.22, 0.18);
+        } else {
+          this.playTone(523, 784, 0.22, 'triangle', 0.24);
+          this.playTone(784, 1175, 0.28, 'sine', 0.2, 0.09);
+        }
+        break;
+
       case 'keystone_proc':
         if (this.canPlay(`keystone_${ev.keystoneId}`, 140)) {
           this.playTone(this.jitter(640), this.jitter(1180), 0.18, 'triangle', 0.22);

@@ -1,3 +1,4 @@
+import type { FallenHeroGrave } from '../data/graves';
 import type {
   AbyssalSealId,
   BlessingId,
@@ -143,6 +144,8 @@ export interface MonsterEntity {
   attackAngle?: number;
   /** Non-null when this monster is a Cursed Chest Strongbox guardian tethered to prop.id */
   cursedChestId?: number;
+  /** Non-null when this monster is an Enraged Fallen Hero Tombstone guardian tethered to prop.id */
+  tombstonePropId?: number;
   /** Elite Affix Champion modifier (Vampiric, Molten, Hasted, Arcane-Warded) */
   eliteAffix?: EliteAffix;
   eliteShield?: number;
@@ -159,6 +162,7 @@ export interface MonsterEntity {
 export type DungeonPropKind =
   | 'barrel'
   | 'cursed_chest'
+  | 'tombstone'
   | 'shrine_heal'
   | 'shrine_mana'
   | 'shrine_fury';
@@ -169,12 +173,16 @@ export interface DungeonPropEntity {
   x: number;
   y: number;
   radius: number;
-  /** Barrels break in 1 hit; chests/shrines track state */
+  /** Barrels break in 1 hit; chests/shrines/tombstones track state */
   state: 'intact' | 'active_ambush' | 'used' | 'destroyed';
-  /** Number of living ambush guardians remaining for an active Cursed Chest */
+  /** Number of living ambush guardians remaining for an active Cursed Chest or Tombstone */
   guardiansRemaining: number;
-  /** Stand-to-unseal channel progress [0..1] for laptop zero-click Cursed Chest opening */
+  /** Stand-to-unseal channel progress [0..1] for laptop zero-click Cursed Chest / Tombstone opening */
   channelProgress?: number;
+  /** Attached Fallen Hero Grave metadata when kind === 'tombstone' */
+  grave?: FallenHeroGrave;
+  /** True after player chooses to Consecrate this Tombstone (swaps sprite to golden halo!) */
+  consecrated?: boolean;
   label: string;
 }
 
@@ -274,6 +282,7 @@ export type RunPhase =
   | 'playing'
   | 'level_up'
   | 'vocation_awakening'
+  | 'tombstone_choice'
   | 'shrine'
   | 'dead'
   | 'extracted';
@@ -370,6 +379,13 @@ export type SimEvent =
   | { type: 'prop_destroyed'; kind: DungeonPropKind; x: number; y: number }
   | { type: 'prop_activated'; kind: DungeonPropKind; x: number; y: number; label: string }
   | { type: 'cursed_chest_unlocked'; x: number; y: number }
+  | {
+      type: 'tombstone_resolved';
+      choice: 'plunder' | 'consecrate';
+      heroName: string;
+      x: number;
+      y: number;
+    }
   | {
       type: 'keystone_proc';
       keystoneId: string;

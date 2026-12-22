@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { getKarmaTier } from '../data/graves';
 import { getVocationDef } from '../data/vocations';
 import {
   type CharacterProfile,
@@ -687,16 +688,35 @@ export function CharacterCreateScreen({
                     backgroundPosition: 'center',
                   }}
                 >
+                  {(() => {
+                    const karmaTier = getKarmaTier(depot.consecrationKarma);
+                    return (
                   <div style={{ display: 'flex', alignItems: 'center', gap: '20px', flexWrap: 'wrap' }}>
                     <div
                       style={{
+                        position: 'relative',
                         width: '132px',
                         height: '132px',
                         display: 'grid',
                         placeItems: 'center',
-                        background: 'radial-gradient(circle, rgba(212,164,66,0.22) 0%, transparent 72%)',
+                        background: karmaTier?.hasSanctuaryHalo
+                          ? 'radial-gradient(circle, rgba(250,204,21,0.34) 0%, transparent 72%)'
+                          : 'radial-gradient(circle, rgba(212,164,66,0.22) 0%, transparent 72%)',
                       }}
                     >
+                      {karmaTier?.hasSanctuaryHalo && (
+                        <div
+                          style={{
+                            position: 'absolute',
+                            top: '4px',
+                            width: '54px',
+                            height: '12px',
+                            borderRadius: '50%',
+                            border: '2px solid #fef08a',
+                            boxShadow: '0 0 12px rgba(250,204,21,0.85)',
+                          }}
+                        />
+                      )}
                       <img
                         src={`/assets/sprites/${focusedHero.vocationId}.png`}
                         alt={focusedHero.name}
@@ -704,8 +724,13 @@ export function CharacterCreateScreen({
                       />
                     </div>
                     <div style={{ flex: 1, minWidth: '180px' }}>
-                      <div style={{ fontSize: '11px', fontWeight: 700, letterSpacing: '1.8px', color: focusedVoc.accentColor }}>
-                        {focusedPromoted ? `★ ${focusedVoc.promotedName.toUpperCase()}` : focusedVoc.name.toUpperCase()}
+                      <div style={{ fontSize: '11px', fontWeight: 700, letterSpacing: '1.8px', color: focusedVoc.accentColor, display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
+                        <span>{focusedPromoted ? `★ ${focusedVoc.promotedName.toUpperCase()}` : focusedVoc.name.toUpperCase()}</span>
+                        {karmaTier && (
+                          <span style={{ fontSize: '10px', color: karmaTier.color, border: `1px solid ${karmaTier.color}`, padding: '1px 6px' }}>
+                            ✦ {karmaTier.title.toUpperCase()} ({depot.consecrationKarma} KARMA)
+                          </span>
+                        )}
                       </div>
                       <h2 style={{ fontFamily: 'var(--font-title)', fontSize: '28px', margin: '2px 0 6px', color: '#fff6d6' }}>
                         {focusedHero.name}
@@ -715,6 +740,8 @@ export function CharacterCreateScreen({
                       </div>
                     </div>
                   </div>
+                    );
+                  })()}
 
                   <div
                     className="rpg-well"

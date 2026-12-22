@@ -141,6 +141,7 @@ export class SanctuaryRenderer {
   playerNameToken?: string;
   playerTitle = '';
   playerPromoted = false;
+  playerHasKarmaHalo = false;
   playerCloakColor = 0xc89b3c;
 
   private peerVisuals = new Map<string, PeerVisual>();
@@ -253,11 +254,13 @@ export class SanctuaryRenderer {
     isPromoted: boolean,
     cloakHex?: string,
     nameToken?: string,
+    hasKarmaHalo = false,
   ): void {
     this.playerName = name || 'Adventurer';
     this.playerNameToken = nameToken;
     this.playerTitle = title;
     this.playerPromoted = isPromoted;
+    this.playerHasKarmaHalo = hasKarmaHalo;
     if (cloakHex) {
       const parsed = Number.parseInt(cloakHex.replace('#', ''), 16);
       if (!Number.isNaN(parsed)) this.playerCloakColor = parsed;
@@ -433,10 +436,17 @@ export class SanctuaryRenderer {
     const gp = 0.45 + Math.sin(this.elapsed * 3.8) * 0.2;
     this.playerHalo.ellipse(0, 2, 24, 10);
     this.playerHalo.stroke({
-      color: this.playerPromoted ? 0xf0c75e : this.playerCloakColor,
-      width: this.playerPromoted ? 2.2 : 1.4,
-      alpha: this.playerPromoted ? gp + 0.25 : gp * 0.75,
+      color: this.playerPromoted || this.playerHasKarmaHalo ? 0xf0c75e : this.playerCloakColor,
+      width: this.playerPromoted || this.playerHasKarmaHalo ? 2.2 : 1.4,
+      alpha: this.playerPromoted || this.playerHasKarmaHalo ? gp + 0.25 : gp * 0.75,
     });
+    if (this.playerHasKarmaHalo) {
+      const haloY = -62 - bob + Math.sin(this.elapsed * 2.8) * 2.2;
+      this.playerHalo.ellipse(0, haloY, 15, 4.5);
+      this.playerHalo.stroke({ color: 0xfef08a, width: 2.4, alpha: 0.85 + Math.sin(this.elapsed * 5) * 0.12 });
+      this.playerHalo.ellipse(0, haloY, 19, 6.2);
+      this.playerHalo.stroke({ color: 0xfacc15, width: 1.0, alpha: 0.42 });
+    }
 
     // Sync local player over WebSocket multiplayer transport
     transport.syncLocalPlayer({

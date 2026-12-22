@@ -6,10 +6,12 @@ import {
   PROMOTION_PASSIVES,
 } from '../data/blessings';
 import { FLOORS } from '../data/floors';
+import { getKarmaTier } from '../data/graves';
 import { getItemDef } from '../data/items';
 import { ABYSSAL_SEAL_LIST, computeSealModifiers, MAX_ACTIVE_SEALS } from '../data/seals';
 import { getItemRelicSet } from '../data/sets';
 import { getSpellDef } from '../data/spells';
+import { claimOnlineTributes } from '../sanctuary/graveService';
 import type {
   AbyssalSealId,
   BlessingId,
@@ -290,6 +292,9 @@ export function SanctuaryScreen({
 
   const activeHeroName = activeChar?.name ?? depot.heroName;
   const activeHeroLevel = activeChar?.level ?? 1;
+  const karmaTier = getKarmaTier(depot.consecrationKarma);
+  const hasKarmaHalo = Boolean(karmaTier?.hasSanctuaryHalo);
+  const displayedTitle = depot.activeTitle || karmaTier?.title || '';
   const cloakHexMap: Record<CloakAccentId, string> = {
     crimson: '#dc2626',
     sapphire: '#2563eb',
@@ -308,11 +313,39 @@ export function SanctuaryScreen({
     rendererRef.current?.setPlayerVocation(nextVoc);
     rendererRef.current?.setPlayerIdentity(
       activeHeroName,
-      depot.activeTitle,
+      displayedTitle,
       nextVoc !== 'adventurer' && depot.promotedVocations.includes(nextVoc),
       activeCloakHex,
+      activeChar?.nameToken,
+      hasKarmaHalo,
     );
-  }, [activeChar?.vocationId, depot.lastVocation, activeHeroName, depot.activeTitle, depot.promotedVocations, activeCloakHex]);
+  }, [
+    activeChar?.vocationId,
+    activeChar?.nameToken,
+    depot.lastVocation,
+    activeHeroName,
+    displayedTitle,
+    depot.promotedVocations,
+    activeCloakHex,
+    hasKarmaHalo,
+  ]);
+
+  // Claim any online Consecration Gold tributes left by other heroes who honored your Tombstone!
+  useEffect(() => {
+    let cancelled = false;
+    void claimOnlineTributes(activeHeroName, activeChar?.nameToken).then((tributeGold) => {
+      if (cancelled || tributeGold <= 0) return;
+      const next: DepotState = { ...depot, gold: depot.gold + tributeGold };
+      saveDepot(next);
+      onUpdateDepot(next);
+      transportRef.current?.broadcastAnnouncement(
+        `A fellow adventurer consecrated your Fallen Hero Grave — +${tributeGold} gp tribute delivered to your Vault!`,
+      );
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [activeHeroName]);
 
   // Auto-scroll Sanctuary Chat whenever new lines arrive
   useEffect(() => {
@@ -403,10 +436,11 @@ export function SanctuaryScreen({
       rendererRef.current = renderer;
       renderer.setPlayerIdentity(
         activeHeroName,
-        depot.activeTitle,
+        displayedTitle,
         vocationId !== 'adventurer' && depot.promotedVocations.includes(vocationId),
         activeCloakHex,
         activeChar?.nameToken,
+        hasKarmaHalo,
       );
 
       const canvas = renderer.getCanvas();
@@ -702,6 +736,14 @@ export function SanctuaryScreen({
               </div>
               <div style={{ fontSize: '9px', color: '#c4bcd0', marginTop: '2px', whiteSpace: 'nowrap' }}>
                 {activeHeroName} • Lv.{activeHeroLevel} {voc.name}
+                {karmaTier && (
+                  <span
+                    style={{ color: karmaTier.color, marginLeft: '5px', fontWeight: 700 }}
+                    title={`Consecration Karma: ${depot.consecrationKarma} (${karmaTier.title}${karmaTier.shrineHealBonusPct > 0 ? ' • +5% Healing Fountain efficacy' : ''})`}
+                  >
+                    ✦ {karmaTier.title}
+                  </span>
+                )}
               </div>
             </div>
           </div>

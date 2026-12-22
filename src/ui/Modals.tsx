@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { BLESSINGS } from '../data/blessings';
 import { getFloorDef } from '../data/floors';
+import { getKarmaTier, type FallenHeroGrave } from '../data/graves';
 import { getItemDef } from '../data/items';
 import { ABYSSAL_SEAL_LIST, MAX_ACTIVE_SEALS } from '../data/seals';
 import { getSpellDef } from '../data/spells';
@@ -12,6 +13,7 @@ import type { UserSettings } from '../storage/persistence';
 import { BaroqueCorners } from './BaroqueFrame';
 import type { HudSnapshot } from './hudSnapshot';
 import { ShieldIcon, SkullIcon, StarIcon, SwordIcon } from './PixelIcons';
+import { copyRunChroniclePng, downloadRunChroniclePng } from './runCardExporter';
 import { getActionIconUrl, getItemIconUrl } from './spellIcons';
 
 const SHRINE_ITEMS = [
@@ -1341,15 +1343,165 @@ function TogglePill({ active, onClick }: { active: boolean; onClick: () => void 
   );
 }
 
+export function TombstoneChoiceModal({
+  grave,
+  currentKarma,
+  onChoose,
+}: {
+  grave: FallenHeroGrave;
+  currentKarma: number;
+  onChoose: (choice: 'plunder' | 'consecrate') => void;
+}) {
+  const relicDef = getItemDef(grave.droppedItemId);
+  const nextKarma = currentKarma + 1;
+  const nextTier = getKarmaTier(nextKarma);
+
+  return (
+    <div style={tarotBackdropStyle}>
+      <div
+        className="rpg-gold-frame"
+        style={{
+          position: 'relative',
+          padding: '24px 26px',
+          width: '680px',
+          maxWidth: '94vw',
+          background:
+            'radial-gradient(ellipse at 50% 0%, rgba(147, 197, 253, 0.14) 0%, rgba(16, 12, 22, 0.98) 58%, rgba(9, 7, 13, 0.99) 100%)',
+          boxShadow: '0 0 60px rgba(96, 165, 250, 0.2), 0 24px 60px rgba(0,0,0,0.92)',
+        }}
+      >
+        <BaroqueCorners size={12} />
+        <div style={{ display: 'flex', alignItems: 'center', gap: '16px', marginBottom: '16px' }}>
+          <div
+            className="rpg-slot"
+            style={{
+              width: '74px',
+              height: '74px',
+              flexShrink: 0,
+              display: 'grid',
+              placeItems: 'center',
+              borderColor: '#93c5fd',
+              background: 'radial-gradient(circle, rgba(59,130,246,0.22) 0%, #0d0a12 85%)',
+            }}
+          >
+            <img
+              src="/assets/props/prop_tombstone.png"
+              alt="Fallen Hero Tombstone"
+              style={{ width: '62px', height: '62px', objectFit: 'contain' }}
+            />
+          </div>
+          <div>
+            <div style={{ fontSize: '10.5px', fontWeight: 700, letterSpacing: '2px', color: '#93c5fd' }}>
+              ✦ FALLEN HERO TOMBSTONE AVENGED ✦
+            </div>
+            <h2 style={{ fontFamily: 'var(--font-title)', fontSize: '25px', color: '#fef08a', margin: '3px 0 2px' }}>
+              HERE FELL {grave.heroName.toUpperCase()}
+            </h2>
+            <div style={{ fontFamily: 'var(--font-log)', fontSize: '15px', color: '#dcd5e6' }}>
+              Lv.{grave.level} {VOCATIONS[grave.vocationId].name} • Slain by{' '}
+              <strong style={{ color: '#fca5a5' }}>{grave.killerName}</strong>
+              {grave.isRemotePlayer && (
+                <span style={{ color: '#86efac', marginLeft: '6px' }}>(Live Hall Hero)</span>
+              )}
+            </div>
+          </div>
+        </div>
+
+        <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '12px' }}>
+          <button
+            type="button"
+            onClick={() => onChoose('plunder')}
+            className="rpg-tarot-card"
+            style={{
+              padding: '16px',
+              textAlign: 'left',
+              cursor: 'pointer',
+              borderColor: '#f97316',
+              display: 'flex',
+              flexDirection: 'column',
+              gap: '8px',
+            }}
+          >
+            <div style={{ fontFamily: 'var(--font-title)', fontSize: '15px', fontWeight: 700, color: '#fdba74' }}>
+              PLUNDER THE GRAVE
+            </div>
+            {relicDef && (
+              <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                <img
+                  src={getItemIconUrl(relicDef.id)}
+                  alt={relicDef.name}
+                  style={{ width: '32px', height: '32px', objectFit: 'contain' }}
+                />
+                <div>
+                  <div style={{ fontSize: '12px', fontWeight: 700, color: relicDef.colorHex }}>
+                    {relicDef.name}
+                  </div>
+                  <div style={{ fontSize: '11px', color: '#f0c75e' }}>+ {grave.goldValue} gp</div>
+                </div>
+              </div>
+            )}
+            <div style={{ fontFamily: 'var(--font-log)', fontSize: '14px', color: '#d4cedb', lineHeight: 1.3 }}>
+              Claim their dropped chase Relic and Gold coins immediately onto the dungeon floor.
+            </div>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => onChoose('consecrate')}
+            className="rpg-tarot-card"
+            style={{
+              padding: '16px',
+              textAlign: 'left',
+              cursor: 'pointer',
+              borderColor: '#facc15',
+              background:
+                'radial-gradient(ellipse at 50% 0%, rgba(250, 204, 21, 0.16) 0%, rgba(16, 14, 24, 0.96) 65%)',
+              display: 'flex',
+              flexDirection: 'column',
+              gap: '8px',
+            }}
+          >
+            <div style={{ fontFamily: 'var(--font-title)', fontSize: '15px', fontWeight: 700, color: '#fef08a' }}>
+              ✦ CONSECRATE THE GRAVE
+            </div>
+            <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+              <img
+                src="/assets/props/prop_tombstone_consecrated.png"
+                alt="Consecrated"
+                style={{ width: '32px', height: '32px', objectFit: 'contain' }}
+              />
+              <div style={{ fontSize: '11.5px', color: '#86efac', fontWeight: 700 }}>
+                +50% HP &amp; MP • Bonus XP • +1 Karma
+              </div>
+            </div>
+            <div style={{ fontFamily: 'var(--font-log)', fontSize: '14px', color: '#dcd5e6', lineHeight: 1.3 }}>
+              Honor the fallen for a Sanctuary blessing ({nextKarma} Karma
+              {nextTier ? ` • ${nextTier.title}` : ''})
+              {grave.isRemotePlayer
+                ? ` and send ${Math.round(grave.goldValue * 0.5)} gp tribute back to ${grave.heroName}'s Depot.`
+                : ' and unlock the golden Soul Warden Sanctuary Halo at 5 Karma.'}
+            </div>
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
 export function RunEndModal({
   hud,
+  heroName,
+  consecrationKarma,
   onQuickRedescend,
   onReturnToDepot,
 }: {
   hud: HudSnapshot;
+  heroName: string;
+  consecrationKarma: number;
   onQuickRedescend: () => void;
   onReturnToDepot: () => void;
 }) {
+  const [shareStatus, setShareStatus] = useState<'idle' | 'working' | 'copied' | 'downloaded'>('idle');
   const extracted = hud.phase === 'extracted';
   const savedItems = extracted || hud.protectedByAoL;
   const carriedPreview = [
@@ -1547,6 +1699,76 @@ export function RunEndModal({
               </div>
             </div>
           )}
+
+          {/* 1-Click Shareable Gothic Death Certificate / Extraction Chronicle PNG */}
+          <div
+            className="rpg-well"
+            style={{
+              padding: '9px 12px',
+              marginBottom: '14px',
+              display: 'flex',
+              justifyContent: 'space-between',
+              alignItems: 'center',
+              gap: '10px',
+              flexWrap: 'wrap',
+              borderColor: extracted ? 'rgba(74, 222, 128, 0.45)' : 'rgba(239, 68, 68, 0.45)',
+            }}
+          >
+            <div style={{ textAlign: 'left' }}>
+              <div style={{ fontSize: '11px', fontWeight: 700, color: '#fef08a' }}>
+                {extracted ? '✦ EXTRACTION CHRONICLE CARD (PNG)' : '✦ GOTHIC DEATH CERTIFICATE (PNG)'}
+              </div>
+              <div style={{ fontSize: '11px', color: '#c4bcd0' }}>
+                {shareStatus === 'copied'
+                  ? 'Copied 960×540 Gothic PNG card to clipboard!'
+                  : shareStatus === 'downloaded'
+                    ? 'Downloaded 960×540 Gothic PNG card!'
+                    : 'Export your relics, Keystones, Seals & epitaph to share.'}
+              </div>
+            </div>
+            <div style={{ display: 'flex', gap: '6px' }}>
+              <button
+                type="button"
+                disabled={shareStatus === 'working'}
+                onClick={async () => {
+                  setShareStatus('working');
+                  await downloadRunChroniclePng({ hud, heroName, killerSpriteId, consecrationKarma });
+                  setShareStatus('downloaded');
+                }}
+                className="rpg-frame"
+                style={{
+                  padding: '6px 10px',
+                  fontSize: '10.5px',
+                  fontWeight: 700,
+                  color: '#fef08a',
+                  borderColor: '#c89b3c',
+                  cursor: 'pointer',
+                }}
+              >
+                DOWNLOAD PNG
+              </button>
+              <button
+                type="button"
+                disabled={shareStatus === 'working'}
+                onClick={async () => {
+                  setShareStatus('working');
+                  const res = await copyRunChroniclePng({ hud, heroName, killerSpriteId, consecrationKarma });
+                  setShareStatus(res);
+                }}
+                className="rpg-frame"
+                style={{
+                  padding: '6px 10px',
+                  fontSize: '10.5px',
+                  fontWeight: 700,
+                  color: '#86efac',
+                  borderColor: '#4ade80',
+                  cursor: 'pointer',
+                }}
+              >
+                COPY IMAGE
+              </button>
+            </div>
+          </div>
 
           <div style={{ display: 'flex', gap: '12px', justifyContent: 'center', flexWrap: 'wrap' }}>
             <button

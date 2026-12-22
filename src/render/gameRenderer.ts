@@ -177,6 +177,7 @@ export class GameRenderer {
   private bursts: BurstVfx[] = [];
   private particles: ParticleVfx[] = [];
   private floatingLabels: FloatingLabel[] = [];
+  private floatingTextPool: Text[] = [];
   private statusEmitTimer = 0;
   private ambientMotes: Array<{
     x: number;
@@ -621,22 +622,35 @@ export class GameRenderer {
     duration = 0.85,
     popScale = 1.18,
   ): void {
-    if (this.floatingLabels.length > 60) {
+    let text: Text;
+    if (this.floatingLabels.length >= 60) {
       const oldest = this.floatingLabels.shift()!;
-      this.textLayer.removeChild(oldest.text);
-      oldest.text.destroy();
+      text = oldest.text;
+    } else if (this.floatingTextPool.length > 0) {
+      text = this.floatingTextPool.pop()!;
+      text.visible = true;
+    } else {
+      text = new Text({
+        text: '',
+        style: new TextStyle({
+          fontFamily: 'Plus Jakarta Sans, system-ui, sans-serif',
+          fontSize: 12,
+          fill: '#ffffff',
+          stroke: { color: '#09070c', width: 3.2 },
+          fontWeight: '700',
+        }),
+      });
+      text.anchor.set(0.5);
+      this.textLayer.addChild(text);
     }
 
-    const isBanner = msg.includes('LEVEL') || msg.includes('SHIELD') || msg.includes('★');
-    const style = new TextStyle({
-      fontFamily: isBanner ? 'Almendra, Georgia, serif' : 'Plus Jakarta Sans, system-ui, sans-serif',
-      fontSize: fontSize + 1,
-      fill: fillHex,
-      stroke: { color: '#09070c', width: 3.2 },
-      fontWeight: '700',
-    });
-    const text = new Text({ text: msg, style });
-    text.anchor.set(0.5);
+    const isBanner = msg.includes('LEVEL') || msg.includes('SHIELD') || msg.includes('★') || msg.includes('✦');
+    const targetFont = isBanner ? 'Almendra, Georgia, serif' : 'Plus Jakarta Sans, system-ui, sans-serif';
+    if (text.style.fontFamily !== targetFont) text.style.fontFamily = targetFont;
+    if (text.style.fontSize !== fontSize + 1) text.style.fontSize = fontSize + 1;
+    if (text.style.fill !== fillHex) text.style.fill = fillHex;
+    if (text.text !== msg) text.text = msg;
+
     // Prevent overlapping stacked overhead incantations / rapid damage popups
     let spawnY = y;
     for (const existing of this.floatingLabels) {
@@ -646,7 +660,8 @@ export class GameRenderer {
     }
     text.x = x;
     text.y = spawnY;
-    this.textLayer.addChild(text);
+    text.alpha = 1;
+    text.scale.set(popScale);
 
     this.floatingLabels.push({
       text,
@@ -1277,6 +1292,34 @@ export class GameRenderer {
           });
           this.spawnParticles(ev.x, ev.y - 6, 26, 0xf0c75e, 0xfef9c3, 155, 'spark');
           if (this.enableShake) this.triggerShake(4.2, 0.2);
+          break;
+        }
+
+        case 'tombstone_resolved': {
+          const isConsecrate = ev.choice === 'consecrate';
+          const col = isConsecrate ? 0xfacc15 : 0xf97316;
+          this.spawnFloatingText(
+            isConsecrate ? `✦ GRAVE CONSECRATED! (+1 KARMA)` : `★ GRAVE PLUNDERED!`,
+            ev.x,
+            ev.y - 46,
+            isConsecrate ? '#FEF08A' : '#FDBA74',
+            12,
+            1.6,
+            1.35,
+          );
+          this.bursts.push({
+            kind: 'radial',
+            x: ev.x,
+            y: ev.y,
+            angle: 0,
+            range: 92,
+            spread: 0,
+            color: col,
+            glow: 0xffffff,
+            age: 0,
+            maxAge: 0.65,
+          });
+          this.spawnParticles(ev.x, ev.y - 8, 24, col, 0xfef9c3, 130, 'spark');
           break;
         }
 
@@ -1953,9 +1996,11 @@ export class GameRenderer {
             ? (this.sprites.propBarrel ?? this.sprites.lootBag ?? this.sprites.tileFloor)
             : prop.kind === 'cursed_chest'
               ? (this.sprites.propCursedChest ?? this.sprites.lootBag ?? this.sprites.tileFloor)
-              : prop.kind === 'shrine_fury'
-                ? (this.sprites.propShrineFury ?? this.sprites.tileBlessingShrine ?? this.sprites.tileFloor)
-                : (this.sprites.propShrineHeal ?? this.sprites.tileBlessingShrine ?? this.sprites.tileFloor);
+              : prop.kind === 'tombstone'
+                ? (this.sprites.propTombstone ?? this.sprites.tileBlessingShrine ?? this.sprites.tileFloor)
+                : prop.kind === 'shrine_fury'
+                  ? (this.sprites.propShrineFury ?? this.sprites.tileBlessingShrine ?? this.sprites.tileFloor)
+                  : (this.sprites.propShrineHeal ?? this.sprites.tileBlessingShrine ?? this.sprites.tileFloor);
         const sprite = new Sprite(propTex);
         sprite.anchor.set(0.5, 0.78);
         container.addChild(aura);
@@ -1963,12 +2008,22 @@ export class GameRenderer {
         let promptText: Text | undefined;
         if (prop.kind !== 'barrel') {
           promptText = new Text({
-            text: prop.kind === 'cursed_chest' ? 'STAND OR [E] • UNSEAL' : 'WALK ON OR [E]',
+            text:
+              prop.kind === 'cursed_chest'
+                ? 'STAND OR [E] • UNSEAL'
+                : prop.kind === 'tombstone'
+                  ? 'STAND OR [E] • HONOR GRAVE'
+                  : 'WALK ON OR [E]',
             style: new TextStyle({
               fontFamily: 'Almendra, Georgia, serif',
               fontSize: 10,
               fontWeight: '700',
-              fill: prop.kind === 'cursed_chest' ? '#FCA5A5' : '#FEF08A',
+              fill:
+                prop.kind === 'cursed_chest'
+                  ? '#FCA5A5'
+                  : prop.kind === 'tombstone'
+                    ? '#93C5FD'
+                    : '#FEF08A',
               stroke: { color: '#09070c', width: 3.2 },
             }),
           });
@@ -1982,15 +2037,29 @@ export class GameRenderer {
         this.propSprites.set(prop.id, entry);
       }
 
-      const targetH = prop.kind === 'barrel' ? 38 : prop.kind === 'cursed_chest' ? 46 : 56;
+      // Swap Fallen Hero Tombstone sprite to the radiant Consecrated HD-2D Tombstone when honored!
+      if (prop.kind === 'tombstone' && prop.consecrated && this.sprites.propTombstoneConsecrated) {
+        if (entry.sprite.texture !== this.sprites.propTombstoneConsecrated) {
+          entry.sprite.texture = this.sprites.propTombstoneConsecrated;
+        }
+      }
+
+      const targetH =
+        prop.kind === 'barrel'
+          ? 38
+          : prop.kind === 'cursed_chest'
+            ? 46
+            : prop.kind === 'tombstone'
+              ? 60
+              : 56;
       const sc = targetH / Math.max(1, entry.sprite.texture.height);
       entry.sprite.scale.set(sc);
       entry.container.x = prop.x;
       entry.container.y = prop.y;
       entry.container.zIndex = prop.y;
-      entry.sprite.alpha = prop.state === 'used' ? 0.45 : 1;
+      entry.sprite.alpha = prop.state === 'used' && !prop.consecrated ? 0.45 : 1;
       entry.sprite.tint =
-        prop.state === 'used'
+        prop.state === 'used' && !prop.consecrated
           ? 0x7c728d
           : prop.kind === 'shrine_mana'
             ? 0x93c5fd
@@ -2001,6 +2070,13 @@ export class GameRenderer {
       ag.ellipse(0, 5, prop.kind === 'barrel' ? 14 : 19, prop.kind === 'barrel' ? 6 : 8);
       ag.fill({ color: 0x07050a, alpha: 0.52 });
 
+      if (prop.kind === 'tombstone' && prop.consecrated) {
+        const pulse = 0.65 + Math.sin(sim.elapsedTime * 3.5 + prop.id) * 0.2;
+        ag.ellipse(0, 5, 25, 10);
+        ag.fill({ color: 0xfacc15, alpha: 0.16 * pulse });
+        ag.stroke({ color: 0xfef08a, width: 1.8, alpha: 0.72 * pulse });
+      }
+
       if (prop.kind !== 'barrel' && prop.state !== 'used') {
         const pulse = 0.65 + Math.sin(sim.elapsedTime * 4.5 + prop.id) * 0.25;
         const dist = Math.hypot(prop.x - p.x, prop.y - p.y);
@@ -2008,18 +2084,20 @@ export class GameRenderer {
         const col =
           prop.kind === 'cursed_chest'
             ? 0xef4444
-            : prop.kind === 'shrine_heal'
-              ? 0x4ade80
-              : prop.kind === 'shrine_mana'
-                ? 0x38bdf8
-                : 0xf97316;
+            : prop.kind === 'tombstone'
+              ? 0x60a5fa
+              : prop.kind === 'shrine_heal'
+                ? 0x4ade80
+                : prop.kind === 'shrine_mana'
+                  ? 0x38bdf8
+                  : 0xf97316;
         ag.ellipse(0, 5, near ? 28 : 22, near ? 12 : 9);
         ag.fill({ color: col, alpha: (near ? 0.24 : 0.1) * pulse });
         ag.stroke({ color: col, width: near ? 2.2 : 1.3, alpha: (near ? 0.95 : 0.55) * pulse });
 
-        // Crisp 0.65s Stand-to-Unseal circular progress ring on Cursed Strongboxes!
+        // Crisp 0.65s Stand-to-Unseal circular progress ring on Cursed Strongboxes & Fallen Hero Tombstones!
         const ch = prop.channelProgress ?? 0;
-        if (prop.kind === 'cursed_chest' && prop.state === 'intact' && ch > 0.01) {
+        if ((prop.kind === 'cursed_chest' || prop.kind === 'tombstone') && prop.state === 'intact' && ch > 0.01) {
           const r = 34;
           const startA = -Math.PI / 2;
           const endA = startA + Math.PI * 2 * ch;
@@ -2027,18 +2105,26 @@ export class GameRenderer {
           ag.stroke({ color: 0x09070c, width: 5, alpha: 0.78 });
           ag.moveTo(Math.cos(startA) * r, -10 + Math.sin(startA) * r);
           ag.arc(0, -10, r, startA, endA);
-          ag.stroke({ color: 0xfef08a, width: 3.2, alpha: 0.98 });
+          ag.stroke({ color: prop.kind === 'tombstone' ? 0x93c5fd : 0xfef08a, width: 3.2, alpha: 0.98 });
         }
 
         if (entry.promptText) {
           if (prop.state === 'active_ambush') {
             entry.promptText.visible = true;
-            entry.promptText.text = `SLAY GUARDIANS (${prop.guardiansRemaining})`;
+            entry.promptText.text =
+              prop.kind === 'tombstone'
+                ? 'SLAY ENRAGED KILLER!'
+                : `SLAY GUARDIANS (${prop.guardiansRemaining})`;
           } else {
             entry.promptText.visible = near;
             if (prop.kind === 'cursed_chest') {
               entry.promptText.text =
                 ch > 0.05 ? `UNSEALING... ${Math.round(ch * 100)}%` : 'STAND OR [E] • UNSEAL';
+            } else if (prop.kind === 'tombstone' && prop.grave) {
+              entry.promptText.text =
+                ch > 0.05
+                  ? `WAKING KILLER... ${Math.round(ch * 100)}%`
+                  : `HERE FELL ${prop.grave.heroName.toUpperCase()} • [E]`;
             } else {
               entry.promptText.text = `WALK ON OR [E] • ${prop.label.toUpperCase()}`;
             }
@@ -2822,8 +2908,13 @@ export class GameRenderer {
       const f = this.floatingLabels[i]!;
       f.age += dt;
       if (f.age >= f.maxAge) {
-        this.textLayer.removeChild(f.text);
-        f.text.destroy();
+        f.text.visible = false;
+        if (this.floatingTextPool.length < 64) {
+          this.floatingTextPool.push(f.text);
+        } else {
+          this.textLayer.removeChild(f.text);
+          f.text.destroy();
+        }
         this.floatingLabels.splice(i, 1);
         continue;
       }

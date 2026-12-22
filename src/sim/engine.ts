@@ -1,6 +1,7 @@
 import { getBestiaryRareLootMult } from '../data/bestiary';
 import { getWaypointStartLevel } from '../data/blessings';
 import { getFloorDef } from '../data/floors';
+import type { FallenHeroGrave } from '../data/graves';
 import { getItemDef } from '../data/items';
 import { getMonsterDef } from '../data/monsters';
 import { computeSealModifiers, sanitizeSeals } from '../data/seals';
@@ -38,6 +39,7 @@ import { DungeonMap } from './mapGrid';
 import {
   findNearestInteractableProp,
   handleCursedGuardianKilled,
+  handleTombstoneGuardianKilled,
   spawnFloorProps,
   tryBreakBarrelsInArea,
   tryInteractNearestProp,
@@ -88,6 +90,10 @@ export interface RunStartOptions {
   activeSeals?: AbyssalSealId[];
   /** Existing account Bestiary kill counts (for live Tier II/III Charm bonuses!) */
   bestiaryKills?: Record<string, number>;
+  /** Local + online Fallen Hero Graves eligible to spawn as Tombstones */
+  availableGraves?: FallenHeroGrave[];
+  /** Account Consecration Karma (15+ grants +5% Shrine Heal efficacy) */
+  consecrationKarma?: number;
 }
 
 export function computeXpToNext(level: number, vocationId: VocationId): number {
@@ -167,6 +173,11 @@ export class GameSimulation {
   diagonalDuelistCooldown = 0;
   private frostShatterDepth = 0;
   activeSeals: AbyssalSealId[] = [];
+  availableGraves: FallenHeroGrave[] = [];
+  consecrationKarma = 0;
+  consecratedThisRun = 0;
+  consecratedRemoteGraves: FallenHeroGrave[] = [];
+  pendingTombstonePropId: number | null = null;
   private initialBestiaryKills: Record<string, number> = {};
   readonly runBestiaryKills: Record<string, number> = {};
   readonly runDiscoveredRelics = new Set<string>();
@@ -178,6 +189,8 @@ export class GameSimulation {
   constructor(options: RunStartOptions) {
     this.rng = new SeededRng(options.seed ?? (Date.now() & 0xffffffff));
     this.initialBestiaryKills = { ...(options.bestiaryKills ?? {}) };
+    this.availableGraves = [...(options.availableGraves ?? [])];
+    this.consecrationKarma = Math.max(0, Math.floor(options.consecrationKarma ?? 0));
     this.activeSeals = sanitizeSeals(options.activeSeals);
     const sealMods = computeSealModifiers(this.activeSeals);
     this.floor = getFloorDef(options.floorNumber ?? 1);
@@ -1959,6 +1972,11 @@ export class GameSimulation {
     // Grant XP & check level-up (Elites award 2.4x XP!)
     this.grantXp(Math.round(def.xp * (m.eliteAffix ? 2.4 : 1.0)));
 
+    // Resolve Fallen Hero Tombstone after XP so simultaneous Level-Up queues cleanly into Tombstone Choice!
+    if (m.tombstonePropId !== undefined) {
+      handleTombstoneGuardianKilled(this, m.tombstonePropId);
+    }
+
     // Check Boss victory -> open Shrine / Extract vs. Descend!
     if (def.isBoss) {
       this.bossDefeated = true;
@@ -2101,7 +2119,84 @@ export class GameSimulation {
     }
 
     this.pendingUpgradeChoices = [];
+    this.phase = this.pendingTombstonePropId !== null ? 'tombstone_choice' : 'playing';
+  }
+
+  /**
+   * Resolves a cleared Fallen Hero Tombstone:
+   * - 'plunder': Burst out the fallen hero's Relic + Gold on the floor.
+   * - 'consecrate': Restore 50% HP & MP, grant generous XP, earn +1 Consecration Karma,
+   *   and record remote tribute if the grave belonged to another live hero!
+   */
+  resolveTombstoneChoice(choice: 'plunder' | 'consecrate'): void {
+    if (this.phase !== 'tombstone_choice' || this.pendingTombstonePropId === null) return;
+    const tomb = this.props.find(
+      (pr) => pr.id === this.pendingTombstonePropId && pr.kind === 'tombstone',
+    );
+    this.pendingTombstonePropId = null;
+
+    if (!tomb || !tomb.grave) {
+      this.phase = 'playing';
+      return;
+    }
+
+    const grave = tomb.grave;
+    tomb.state = 'used';
+    const sealMods = computeSealModifiers(this.activeSeals);
+
+    if (choice === 'plunder') {
+      const goldAmt = Math.round(grave.goldValue * sealMods.goldMult);
+      this.spawnLootDrop(tomb.x - 16, tomb.y + 8, 'gold', goldAmt, true);
+      const relicDef = getItemDef(grave.droppedItemId);
+      if (relicDef) {
+        this.spawnLootDrop(tomb.x + 14, tomb.y - 8, relicDef.id, 1, false);
+        this.emit({ type: 'loot_dropped', itemId: relicDef.id, isRare: true, x: tomb.x + 14, y: tomb.y - 8 });
+      }
+      this.emit({
+        type: 'tombstone_resolved',
+        choice: 'plunder',
+        heroName: grave.heroName,
+        x: tomb.x,
+        y: tomb.y,
+      });
+      this.emit({
+        type: 'server_log',
+        tone: 'loot',
+        text: `Plundered ${grave.heroName}'s grave — claimed ${relicDef?.name ?? 'Relic'} and ${goldAmt} gp!`,
+      });
+      this.phase = 'playing';
+      return;
+    }
+
+    // Consecrate the Grave!
+    tomb.consecrated = true;
+    this.consecratedThisRun += 1;
+    if (grave.isRemotePlayer) {
+      this.consecratedRemoteGraves.push(grave);
+    }
+    const healHp = Math.round(this.player.maxHp * 0.5);
+    const healMp = Math.round(this.player.maxMana * 0.5);
+    this.player.hp = Math.min(this.player.maxHp, this.player.hp + healHp);
+    this.player.mana = Math.min(this.player.maxMana, this.player.mana + healMp);
+    this.emit({ type: 'heal', target: 'player', x: this.player.x, y: this.player.y, amount: healHp });
+    this.emit({ type: 'potion_used', kind: 'mp', x: this.player.x, y: this.player.y, amount: healMp });
+    this.emit({
+      type: 'tombstone_resolved',
+      choice: 'consecrate',
+      heroName: grave.heroName,
+      x: tomb.x,
+      y: tomb.y,
+    });
+    const xpReward = 120 + this.floor.floorNumber * 85;
+    this.emit({
+      type: 'server_log',
+      tone: 'system',
+      text: `Consecrated ${grave.heroName}'s grave! +1 Karma, +${healHp} HP, +${healMp} MP & +${xpReward} XP!${
+        grave.isRemotePlayer ? ` (${Math.round(grave.goldValue * 0.5)} gp tribute sent to Ashgate Temple!)` : ''
+      }`,
+    });
     this.phase = 'playing';
+    this.grantXp(xpReward);
   }
 
   /**

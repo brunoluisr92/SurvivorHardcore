@@ -1,3 +1,4 @@
+import type { FallenHeroGrave } from '../data/graves';
 import { getMonsterDef } from '../data/monsters';
 import type {
   AbyssalSealId,
@@ -76,6 +77,8 @@ export interface HudSnapshot {
   activeSets: RelicSetId[];
   bloodPactActive: boolean;
   phoenixSparkAvailable: boolean;
+  pendingTombstone: { propId: number; grave: FallenHeroGrave } | null;
+  consecratedThisRun: number;
   nearestPropLabel?: string;
   nearestPropKind?: DungeonPropKind;
 }
@@ -137,6 +140,14 @@ export function buildHudSnapshot(sim: GameSimulation): HudSnapshot {
     activeSets: [...stats.activeSets],
     bloodPactActive: p.bloodPactActive,
     phoenixSparkAvailable: p.phoenixSparkAvailable,
+    pendingTombstone: (() => {
+      if (sim.pendingTombstonePropId === null) return null;
+      const pr = sim.props.find(
+        (x) => x.id === sim.pendingTombstonePropId && x.kind === 'tombstone' && x.grave,
+      );
+      return pr?.grave ? { propId: pr.id, grave: pr.grave } : null;
+    })(),
+    consecratedThisRun: sim.consecratedThisRun,
     nearestPropLabel: nearestProp?.label,
     nearestPropKind: nearestProp?.kind,
   };

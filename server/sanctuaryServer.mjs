@@ -43,6 +43,7 @@ const ALLOWED_ORIGINS = new Set(
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const DATA_DIR = path.join(__dirname, 'data');
 const NAMES_FILE = path.join(DATA_DIR, 'names.json');
+const GRAVES_FILE = path.join(DATA_DIR, 'graves.json');
 
 let nextClientId = 1;
 /** @type {Map<string, { id: string; ip: string; socket: import('node:net').Socket; peer: any; buffer: Buffer; lastSeen: number; chatTimes: number[]; moveTimes: number[]; profileTimes: number[] }>} */
@@ -96,6 +97,50 @@ function savePersistedNames() {
 }
 
 loadPersistedNames();
+
+/** @type {Array<{ id: string; heroName: string; level: number; vocationId: string; floorNumber: number; killerId: string; killerName: string; droppedItemId: string; goldValue: number; createdAt: number }>} */
+let fallenGraves = [];
+/** @type {Map<string, number>} */
+const pendingTributes = new Map();
+
+function loadPersistedGraves() {
+  try {
+    if (!fs.existsSync(GRAVES_FILE)) return;
+    const raw = JSON.parse(fs.readFileSync(GRAVES_FILE, 'utf8'));
+    if (Array.isArray(raw?.graves)) {
+      fallenGraves = raw.graves.slice(0, 60);
+    }
+    if (raw?.tributes && typeof raw.tributes === 'object') {
+      for (const [k, v] of Object.entries(raw.tributes)) {
+        const n = Math.max(0, Math.min(50000, Math.floor(Number(v) || 0)));
+        if (n > 0) pendingTributes.set(k.toLowerCase(), n);
+      }
+    }
+  } catch {
+    // Ignore corrupt local grave file
+  }
+}
+
+function savePersistedGraves() {
+  try {
+    fs.mkdirSync(DATA_DIR, { recursive: true });
+    const tmp = `${GRAVES_FILE}.tmp`;
+    fs.writeFileSync(
+      tmp,
+      JSON.stringify(
+        { graves: fallenGraves.slice(0, 60), tributes: Object.fromEntries(pendingTributes.entries()) },
+        null,
+        2,
+      ),
+      'utf8',
+    );
+    fs.renameSync(tmp, GRAVES_FILE);
+  } catch {
+    // Ignore persistence errors
+  }
+}
+
+loadPersistedGraves();
 
 function isAllowedOrigin(origin) {
   if (!origin) return true; // Direct non-browser health checks / curl
@@ -364,7 +409,14 @@ const server = http.createServer((req, res) => {
 
   if (url.pathname === '/health') {
     res.writeHead(200, corsHeaders);
-    res.end(JSON.stringify({ status: 'ok', online: clients.size, registeredHeroes: claimedNames.size }));
+    res.end(
+      JSON.stringify({
+        status: 'ok',
+        online: clients.size,
+        registeredHeroes: claimedNames.size,
+        gravesApi: true,
+      }),
+    );
     return;
   }
 
@@ -440,8 +492,143 @@ const server = http.createServer((req, res) => {
     return;
   }
 
-  res.writeHead(200, { 'Content-Type': 'text/plain' });
-  res.end('Ashgate Temple Sanctuary WebSocket Server\n');
+  if (url.pathname === '/api/graves' && req.method === 'GET') {
+    res.writeHead(200, corsHeaders);
+    res.end(JSON.stringify({ graves: fallenGraves.slice(0, 40) }));
+    return;
+  }
+
+  if (url.pathname === '/api/graves' && req.method === 'POST') {
+    if (!isAllowedOrigin(origin)) {
+      res.writeHead(403, corsHeaders);
+      res.end(JSON.stringify({ ok: false, reason: 'origin_denied' }));
+      return;
+    }
+    const ip = getClientIp(req);
+    const ipTimes = httpClaimRateByIp.get(ip) ?? [];
+    if (!allowSlidingRate(ipTimes, 15, 60_000)) {
+      res.writeHead(429, corsHeaders);
+      res.end(JSON.stringify({ ok: false, reason: 'rate_limited' }));
+      return;
+    }
+    httpClaimRateByIp.set(ip, ipTimes);
+
+    let body = '';
+    req.on('data', (chunk) => {
+      body += chunk;
+      if (body.length > 2048) req.destroy();
+    });
+    req.on('end', () => {
+      try {
+        const g = JSON.parse(body || '{}');
+        const heroName = sanitizeStr(g.heroName, 18, '');
+        const droppedItemId = sanitizeStr(g.droppedItemId, 40, '');
+        const killerId = sanitizeStr(g.killerId, 32, 'cyclops');
+        if (!heroName || !droppedItemId) {
+          res.writeHead(400, corsHeaders);
+          res.end(JSON.stringify({ ok: false, reason: 'invalid' }));
+          return;
+        }
+        const entry = {
+          id: `og_${Date.now()}_${crypto.randomBytes(3).toString('hex')}`,
+          heroName,
+          level: Math.max(1, Math.min(200, Math.floor(Number(g.level) || 1))),
+          vocationId: sanitizeVoc(g.vocationId),
+          floorNumber: Math.max(1, Math.min(4, Math.floor(Number(g.floorNumber) || 1))),
+          killerId,
+          killerName: sanitizeStr(g.killerName, 40, 'the Catacombs'),
+          droppedItemId,
+          goldValue: Math.max(50, Math.min(1200, Math.floor(Number(g.goldValue) || 100))),
+          createdAt: Date.now(),
+        };
+        fallenGraves.unshift(entry);
+        fallenGraves = fallenGraves.slice(0, 60);
+        savePersistedGraves();
+        res.writeHead(200, corsHeaders);
+        res.end(JSON.stringify({ ok: true, grave: entry }));
+      } catch {
+        res.writeHead(400, corsHeaders);
+        res.end(JSON.stringify({ ok: false, reason: 'bad_json' }));
+      }
+    });
+    return;
+  }
+
+  if (url.pathname === '/api/graves/consecrate' && req.method === 'POST') {
+    if (!isAllowedOrigin(origin)) {
+      res.writeHead(403, corsHeaders);
+      res.end(JSON.stringify({ ok: false, reason: 'origin_denied' }));
+      return;
+    }
+    let body = '';
+    req.on('data', (chunk) => {
+      body += chunk;
+      if (body.length > 1024) req.destroy();
+    });
+    req.on('end', () => {
+      try {
+        const parsed = JSON.parse(body || '{}');
+        const graveId = sanitizeStr(parsed.graveId, 48, '');
+        const idx = fallenGraves.findIndex((g) => g.id === graveId);
+        if (idx !== -1) {
+          const [removed] = fallenGraves.splice(idx, 1);
+          const tribute = Math.max(25, Math.min(600, Math.round(removed.goldValue * 0.5)));
+          const key = removed.heroName.toLowerCase();
+          pendingTributes.set(key, Math.min(50000, (pendingTributes.get(key) || 0) + tribute));
+          savePersistedGraves();
+          res.writeHead(200, corsHeaders);
+          res.end(JSON.stringify({ ok: true, tribute }));
+          return;
+        }
+        res.writeHead(200, corsHeaders);
+        res.end(JSON.stringify({ ok: true, tribute: 0 }));
+      } catch {
+        res.writeHead(400, corsHeaders);
+        res.end(JSON.stringify({ ok: false }));
+      }
+    });
+    return;
+  }
+
+  if (url.pathname === '/api/graves/tributes' && req.method === 'POST') {
+    if (!isAllowedOrigin(origin)) {
+      res.writeHead(403, corsHeaders);
+      res.end(JSON.stringify({ ok: false, reason: 'origin_denied' }));
+      return;
+    }
+    let body = '';
+    req.on('data', (chunk) => {
+      body += chunk;
+      if (body.length > 1024) req.destroy();
+    });
+    req.on('end', () => {
+      try {
+        const parsed = JSON.parse(body || '{}');
+        const name = sanitizeStr(parsed.name, 18, '');
+        const key = name.toLowerCase();
+        const record = claimedNames.get(key);
+        if (record && (!parsed.token || hashToken(parsed.token) !== record.tokenHash)) {
+          res.writeHead(403, corsHeaders);
+          res.end(JSON.stringify({ ok: false, gold: 0 }));
+          return;
+        }
+        const gold = pendingTributes.get(key) || 0;
+        if (gold > 0) {
+          pendingTributes.delete(key);
+          savePersistedGraves();
+        }
+        res.writeHead(200, corsHeaders);
+        res.end(JSON.stringify({ ok: true, gold }));
+      } catch {
+        res.writeHead(400, corsHeaders);
+        res.end(JSON.stringify({ ok: false, gold: 0 }));
+      }
+    });
+    return;
+  }
+
+  res.writeHead(404, corsHeaders);
+  res.end(JSON.stringify({ ok: false, reason: 'not_found' }));
 });
 
 server.on('upgrade', (req, socket) => {

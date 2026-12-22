@@ -1,3 +1,4 @@
+import { resolveKillerMonsterId, type FallenHeroGrave } from '../data/graves';
 import { getItemDef } from '../data/items';
 import { MONSTERS } from '../data/monsters';
 import type { BlessingId, ChosenVocationId, EquipmentSlot, VocationId } from '../data/types';
@@ -90,6 +91,10 @@ export interface DepotState {
   unlockedMaxFloor: number;
   /** True once player has slain at least one Raid Boss (unlocks permanent Promotions) */
   cinderlordDefeated: boolean;
+  /** Permanent Consecration Karma earned by honoring Fallen Hero Tombstones (1/5/15 tiers!) */
+  consecrationKarma: number;
+  /** Local history of unprotected Fallen Hero Graves (spawnable in future runs!) */
+  fallenGraves: FallenHeroGrave[];
 }
 
 const STORAGE_KEY = 'survivor_hardcore_depot_v1';
@@ -152,6 +157,8 @@ export function createDefaultDepot(): DepotState {
     activeBlessings: [],
     unlockedMaxFloor: 1,
     cinderlordDefeated: false,
+    consecrationKarma: 0,
+    fallenGraves: [],
   };
 }
 
@@ -304,6 +311,33 @@ export function loadDepot(): DepotState {
           ? Math.max(1, Math.min(4, Math.floor(parsed.unlockedMaxFloor)))
           : 1,
       cinderlordDefeated: Boolean(parsed.cinderlordDefeated),
+      consecrationKarma: clampFiniteInt(parsed.consecrationKarma, 0, 99999, 0),
+      fallenGraves: Array.isArray(parsed.fallenGraves)
+        ? parsed.fallenGraves
+            .filter(
+              (g): g is FallenHeroGrave =>
+                Boolean(
+                  g &&
+                    typeof g.id === 'string' &&
+                    typeof g.heroName === 'string' &&
+                    typeof g.droppedItemId === 'string' &&
+                    getItemDef(g.droppedItemId),
+                ),
+            )
+            .slice(0, 16)
+            .map((g) => ({
+              id: g.id.slice(0, 48),
+              heroName: g.heroName.trim().slice(0, 18),
+              level: clampFiniteInt(g.level, 1, 200, 1),
+              vocationId: isValidVocation(g.vocationId) ? g.vocationId : 'knight',
+              floorNumber: clampFiniteInt(g.floorNumber, 1, 4, 1),
+              killerId: typeof g.killerId === 'string' && MONSTERS[g.killerId] ? g.killerId : 'cyclops',
+              killerName: typeof g.killerName === 'string' ? g.killerName.slice(0, 40) : 'Catacombs',
+              droppedItemId: g.droppedItemId,
+              goldValue: clampFiniteInt(g.goldValue, 25, 5000, 80),
+              createdAt: clampFiniteInt(g.createdAt, 0, Number.MAX_SAFE_INTEGER, Date.now()),
+            }))
+        : [],
     };
   } catch {
     return createDefaultDepot();
@@ -399,6 +433,8 @@ export function bankRunLootToDepot(
     preservationActive?: boolean;
     runBestiaryKills?: Record<string, number>;
     runDiscoveredRelics?: string[];
+    consecratedCount?: number;
+    heroName?: string;
     characterProgress?: {
       vocationId: VocationId;
       level: number;
@@ -479,6 +515,38 @@ export function bankRunLootToDepot(
     summary.bossDefeated ? Math.min(4, summary.floorNumber + 1) : summary.floorNumber,
   );
   const cinderlordDefeated = depot.cinderlordDefeated || summary.bossDefeated;
+  const consecrationKarma = Math.min(
+    99999,
+    depot.consecrationKarma + Math.max(0, Math.floor(options?.consecratedCount ?? 0)),
+  );
+
+  // Record unprotected hardcore death as a Fallen Hero Grave for future runs!
+  let fallenGraves = depot.fallenGraves;
+  if (died && !saveItems) {
+    const chaseEquipped = Object.values(equipment).filter(
+      (id): id is string => Boolean(id && !STARTER_ITEM_IDS.has(id) && getItemDef(id)),
+    );
+    const chaseBag = backpack
+      .map((s) => s.itemId)
+      .filter((id) => !STARTER_ITEM_IDS.has(id) && getItemDef(id)?.category === 'equipment');
+    const droppedItemId =
+      chaseEquipped[0] ??
+      chaseBag[0] ??
+      (summary.floorNumber >= 3 ? 'fire_sword' : summary.floorNumber === 2 ? 'vampire_shield' : 'serpent_sword');
+    const grave: FallenHeroGrave = {
+      id: `grave_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+      heroName: (options?.heroName || depot.heroName || 'Adventurer').trim().slice(0, 18),
+      level: summary.level,
+      vocationId: summary.vocationId,
+      floorNumber: Math.max(1, Math.min(4, summary.floorNumber)),
+      killerId: resolveKillerMonsterId(summary.killerName || 'Cyclops', summary.floorNumber),
+      killerName: (summary.killerName || 'the Catacombs').slice(0, 40),
+      droppedItemId,
+      goldValue: Math.max(60, Math.min(1200, Math.round(goldEarned * 0.6) + 60)),
+      createdAt: Date.now(),
+    };
+    fallenGraves = [grave, ...depot.fallenGraves].slice(0, 12);
+  }
 
   const next: DepotState = {
     ...depot,
@@ -491,6 +559,8 @@ export function bankRunLootToDepot(
     activeBlessings: died ? [] : depot.activeBlessings,
     unlockedMaxFloor,
     cinderlordDefeated,
+    consecrationKarma,
+    fallenGraves,
     runHistory: [summary, ...depot.runHistory].slice(0, 20),
   };
   saveDepot(next);

@@ -44,6 +44,8 @@ export interface SpriteBundle {
   abyssal_overlord_attack: Texture;
   propBarrel: Texture | null;
   propCursedChest: Texture | null;
+  propTombstone: Texture | null;
+  propTombstoneConsecrated: Texture | null;
   propShrineHeal: Texture | null;
   propShrineFury: Texture | null;
   priestess_lyssa: Texture;
@@ -574,6 +576,8 @@ async function loadSpriteBundleInternal(): Promise<SpriteBundle> {
     abyssalOverlordAtkRaw,
     propBarrel,
     propCursedChest,
+    propTombstone,
+    propTombstoneConsecrated,
     propShrineHeal,
     propShrineFury,
     priestessLyssaRaw,
@@ -656,6 +660,8 @@ async function loadSpriteBundleInternal(): Promise<SpriteBundle> {
     L('/assets/sprites/abyssal_overlord_attack.png'),
     L('/assets/sprites/prop_barrel.png'),
     L('/assets/sprites/prop_cursed_chest.png'),
+    L('/assets/props/prop_tombstone.png'),
+    L('/assets/props/prop_tombstone_consecrated.png'),
     L('/assets/sprites/prop_shrine_heal.png'),
     L('/assets/sprites/prop_shrine_fury.png'),
     L(manifest.sprites['priestess_lyssa']),
@@ -750,6 +756,8 @@ async function loadSpriteBundleInternal(): Promise<SpriteBundle> {
     abyssal_overlord_attack: abyssalOverlordAtkRaw ?? abyssalOverlord,
     propBarrel,
     propCursedChest,
+    propTombstone,
+    propTombstoneConsecrated,
     propShrineHeal,
     propShrineFury,
     priestess_lyssa: priestessLyssaRaw ?? createSorcererSprite(),

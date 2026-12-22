@@ -1,3 +1,4 @@
+import { getKarmaTier, pickGraveForFloor } from '../data/graves';
 import { getItemDef } from '../data/items';
 import { computeSealModifiers } from '../data/seals';
 import { applyStatus, hasStatus, removeStatus } from './combat';
@@ -69,6 +70,25 @@ export function spawnFloorProps(sim: GameSimulation): void {
       state: 'intact',
       guardiansRemaining: 0,
       label: 'Cursed Strongbox',
+    });
+  }
+
+  // 1b. Spawn 1 Fallen Hero Tombstone (Solo / Online Grave guarded by its Enraged Killer!)
+  const tombPos = pickSpot(145, 165);
+  if (tombPos) {
+    const grave = pickGraveForFloor(sim.floor.floorNumber, sim.availableGraves, (len) =>
+      sim.rng.int(0, Math.max(0, len - 1)),
+    );
+    sim.props.push({
+      id: sim.allocateEntityId(),
+      kind: 'tombstone',
+      x: tombPos.x,
+      y: tombPos.y,
+      radius: 19,
+      state: 'intact',
+      guardiansRemaining: 0,
+      grave,
+      label: `Grave of ${grave.heroName}`,
     });
   }
 
@@ -213,7 +233,7 @@ export function updatePropProximityInteractions(sim: GameSimulation, dt: number)
     }
 
     const dist = Math.hypot(prop.x - p.x, prop.y - p.y);
-    if (prop.kind === 'cursed_chest') {
+    if (prop.kind === 'cursed_chest' || prop.kind === 'tombstone') {
       if (dist <= 54) {
         const next = Math.min(1, (prop.channelProgress ?? 0) + dt / 0.65);
         prop.channelProgress = next;
@@ -255,7 +275,9 @@ export function activateProp(sim: GameSimulation, prop: DungeonPropEntity): bool
 
   if (prop.kind === 'shrine_heal') {
     prop.state = 'used';
-    const healAmt = Math.round(p.maxHp * 0.7);
+    const karmaTier = getKarmaTier(sim.consecrationKarma + sim.consecratedThisRun);
+    const healPct = 0.7 + (karmaTier?.shrineHealBonusPct ?? 0);
+    const healAmt = Math.round(p.maxHp * healPct);
     p.hp = Math.min(p.maxHp, p.hp + healAmt);
     removeStatus(p.statuses, 'poison');
     removeStatus(p.statuses, 'burn');
@@ -323,7 +345,49 @@ export function activateProp(sim: GameSimulation, prop: DungeonPropEntity): bool
     return true;
   }
 
+  if (prop.kind === 'tombstone' && prop.grave) {
+    prop.state = 'active_ambush';
+    prop.guardiansRemaining = 1;
+    const grave = prop.grave;
+    const a = sim.rng.range(0, Math.PI * 2);
+    const gx = prop.x + Math.cos(a) * 62;
+    const gy = prop.y + Math.sin(a) * 62;
+    const affix = sim.rng.chance(0.5) ? 'hasted' : 'vampiric';
+    const killer = sim.spawnEliteMonster(grave.killerId, gx, gy, affix);
+    killer.tombstonePropId = prop.id;
+    sim.emit({
+      type: 'prop_activated',
+      kind: prop.kind,
+      x: prop.x,
+      y: prop.y,
+      label: `ENRAGED KILLER AWAKENS!`,
+    });
+    sim.emit({
+      type: 'server_log',
+      tone: 'raid',
+      text: `FALLEN HERO GRAVE: "${grave.heroName} (Lv.${grave.level}) — Slain by ${grave.killerName}." Defeat the Enraged Killer!`,
+    });
+    return true;
+  }
+
   return false;
+}
+
+export function handleTombstoneGuardianKilled(sim: GameSimulation, propId: number): void {
+  const tomb = sim.props.find((p) => p.id === propId && p.kind === 'tombstone');
+  if (!tomb || tomb.state !== 'active_ambush' || !tomb.grave) return;
+  tomb.guardiansRemaining = Math.max(0, tomb.guardiansRemaining - 1);
+  if (tomb.guardiansRemaining > 0) return;
+
+  sim.pendingTombstonePropId = tomb.id;
+  if (sim.phase === 'playing') {
+    sim.phase = 'tombstone_choice';
+  }
+  sim.emit({
+    type: 'server_log',
+    tone: 'loot',
+    text: `You avenged ${tomb.grave.heroName}! Choose to Plunder their Relic or Consecrate their Grave.`,
+  });
 }
 
 export function handleCursedGuardianKilled(sim: GameSimulation, chestId: number): void {

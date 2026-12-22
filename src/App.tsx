@@ -2,9 +2,11 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { DarkMedievalMusicEngine, type MusicTheme } from './audio/music';
 import { RetroSfxEngine } from './audio/sfx';
 import { getFloorDef } from './data/floors';
+import type { FallenHeroGrave } from './data/graves';
 import type { AbyssalSealId, BlessingId, EquipmentSlot, VocationId } from './data/types';
 import { InputManager } from './input/inputManager';
 import { GameRenderer } from './render/gameRenderer';
+import { fetchOnlineGraves, notifyGraveConsecrated, publishOnlineGrave } from './sanctuary/graveService';
 import { computePlayerStats } from './sim/combat';
 import { FIXED_DT, GameSimulation } from './sim/engine';
 import type { InventoryStack, RunPhase } from './sim/types';
@@ -26,6 +28,7 @@ import {
   PauseModal,
   RunEndModal,
   ShrineModal,
+  TombstoneChoiceModal,
   VocationAwakeningModal,
 } from './ui/Modals';
 import { SanctuaryScreen } from './ui/SanctuaryScreen';
@@ -61,7 +64,14 @@ export function App() {
   const [controlsOpen, setControlsOpen] = useState(false);
   const [chatOpen, setChatOpen] = useState(false);
   const [serverLog, setServerLog] = useState<ServerLogLine[]>([]);
+  const [onlineGraves, setOnlineGraves] = useState<FallenHeroGrave[]>([]);
   const touchInfo = useTouchControls(depot.settings.touchControlsMode);
+
+  useEffect(() => {
+    void fetchOnlineGraves().then((graves) => {
+      if (graves.length > 0) setOnlineGraves(graves);
+    });
+  }, []);
 
   const hostRef = useRef<HTMLDivElement | null>(null);
   const simRef = useRef<GameSimulation | null>(null);
@@ -194,6 +204,8 @@ export function App() {
       activeBlessings: activeRun.activeBlessings,
       activeSeals: activeRun.activeSeals,
       bestiaryKills: depot.bestiaryKills,
+      availableGraves: [...onlineGraves, ...depot.fallenGraves],
+      consecrationKarma: depot.consecrationKarma,
     });
     sim.autoLockTarget = settingsRef.current.autoLockTarget;
     simRef.current = sim;
@@ -303,8 +315,11 @@ export function App() {
             else musicRef.current.playDeathRequiem();
             const saveItems = phaseAfter === 'extracted' || sim.protectedByAoL;
             const preservationActive = sim.player.activeBlessings.includes('preservation');
-            setDepot((prev) =>
-              bankRunLootToDepot(
+            for (const remoteGrave of sim.consecratedRemoteGraves) {
+              void notifyGraveConsecrated(remoteGrave.id);
+            }
+            setDepot((prev) => {
+              const updated = bankRunLootToDepot(
                 prev,
                 sim.player.gold,
                 sim.player.equipment,
@@ -316,6 +331,8 @@ export function App() {
                   preservationActive,
                   runBestiaryKills: sim.runBestiaryKills,
                   runDiscoveredRelics: [...sim.runDiscoveredRelics],
+                  consecratedCount: sim.consecratedThisRun,
+                  heroName: activeRun.heroName,
                   characterProgress: {
                     level: sim.player.level,
                     xp: sim.player.xp,
@@ -327,8 +344,12 @@ export function App() {
                     magicLevel: sim.player.magicLevel,
                   },
                 },
-              ),
-            );
+              );
+              if (phaseAfter === 'dead' && !saveItems && updated.fallenGraves[0]) {
+                void publishOnlineGrave(updated.fallenGraves[0]);
+              }
+              return updated;
+            });
             setHud(buildHudSnapshot(sim));
           }
         }
@@ -520,6 +541,21 @@ export function App() {
         />
       )}
 
+      {hud && hud.phase === 'tombstone_choice' && hud.pendingTombstone && (
+        <TombstoneChoiceModal
+          grave={hud.pendingTombstone.grave}
+          currentKarma={depot.consecrationKarma + hud.consecratedThisRun}
+          onChoose={(choice) => {
+            if (simRef.current) {
+              simRef.current.resolveTombstoneChoice(choice);
+              simRef.current.clearActionBuffer();
+              inputRef.current.clearInputs();
+              setHud(buildHudSnapshot(simRef.current));
+            }
+          }}
+        />
+      )}
+
       {hud && hud.phase === 'shrine' && (
         <ShrineModal
           hud={hud}
@@ -551,6 +587,8 @@ export function App() {
                     died: false,
                     runBestiaryKills: simRef.current!.runBestiaryKills,
                     runDiscoveredRelics: [...simRef.current!.runDiscoveredRelics],
+                    consecratedCount: simRef.current!.consecratedThisRun,
+                    heroName: activeRun.heroName,
                     characterProgress: {
                       level: simRef.current!.player.level,
                       xp: simRef.current!.player.xp,
@@ -602,6 +640,8 @@ export function App() {
                     preservationActive,
                     runBestiaryKills: simRef.current!.runBestiaryKills,
                     runDiscoveredRelics: [...simRef.current!.runDiscoveredRelics],
+                    consecratedCount: simRef.current!.consecratedThisRun,
+                    heroName: activeRun.heroName,
                     characterProgress: {
                       level: simRef.current!.player.level,
                       xp: simRef.current!.player.xp,
@@ -627,6 +667,8 @@ export function App() {
       {hud && (hud.phase === 'dead' || hud.phase === 'extracted') && (
         <RunEndModal
           hud={hud}
+          heroName={activeRun.heroName}
+          consecrationKarma={depot.consecrationKarma}
           onQuickRedescend={() => {
             setPaused(false);
     setControlsOpen(false);

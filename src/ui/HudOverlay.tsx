@@ -224,7 +224,7 @@ export function HudOverlay({
       ctx.fillRect(w.tx * scaleX, w.ty * scaleY, Math.ceil(scaleX), Math.ceil(scaleY));
     }
 
-    // Plot intact Cursed Chests & Buff Shrines on the minimap
+    // Plot intact Cursed Chests, Fallen Hero Tombstones & Buff Shrines on the minimap
     for (const prop of sim.props) {
       if (prop.kind === 'barrel' || prop.state === 'used' || prop.state === 'destroyed') continue;
       const rx = (prop.x / map.widthPx) * canvas.width;
@@ -232,11 +232,13 @@ export function HudOverlay({
       ctx.fillStyle =
         prop.kind === 'cursed_chest'
           ? '#f97316'
-          : prop.kind === 'shrine_heal'
-            ? '#4ade80'
-            : prop.kind === 'shrine_mana'
-              ? '#38bdf8'
-              : '#facc15';
+          : prop.kind === 'tombstone'
+            ? '#93c5fd'
+            : prop.kind === 'shrine_heal'
+              ? '#4ade80'
+              : prop.kind === 'shrine_mana'
+                ? '#38bdf8'
+                : '#facc15';
       ctx.fillRect(rx - 2, ry - 2, 4, 4);
     }
 

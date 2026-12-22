@@ -5,8 +5,8 @@
  * (zero opaque black-square icon backgrounds!).
  */
 export function getActionIconUrl(actionId: string): string {
-  if (actionId === 'adventurer_strike') return '/assets/icons/front_sweep.png';
-  if (actionId === 'adventurer_mend') return '/assets/icons/wound_mend.png';
+  if (actionId === 'adventurer_strike') return '/assets/spells/front_sweep.png';
+  if (actionId === 'adventurer_mend') return '/assets/spells/wound_mend.png';
   if (actionId === 'use_hp_potion') return '/assets/loot/drop_hp_potion.png';
   if (actionId === 'use_mp_potion') return '/assets/loot/drop_mp_potion.png';
   if (actionId === 'rune_death') return '/assets/loot/drop_rune_death.png';
@@ -14,8 +14,8 @@ export function getActionIconUrl(actionId: string): string {
   if (actionId === 'rune_barrier') return '/assets/items/rune_barrier.png';
   if (actionId === 'rune_frost_nova') return '/assets/items/rune_frost_nova.png';
   if (actionId === 'rune_vitality') return '/assets/items/rune_vitality.png';
-  if (actionId === 'quick_swap_ring') return '/assets/items/golden_ring.png';
-  return `/assets/icons/${actionId}.png`;
+  if (actionId === 'quick_swap_ring') return '/assets/items/time_ring.png';
+  return `/assets/spells/${actionId}.png`;
 }
 
 const ITEM_ICON_MAP: Record<string, string> = {
@@ -26,7 +26,7 @@ const ITEM_ICON_MAP: Record<string, string> = {
 
   // Weapons
   spike_sword: '/assets/items/sword_steel.png',
-  serpent_sword: '/assets/items/sword_steel.png',
+  serpent_sword: '/assets/items/serpent_sword.png',
   fire_sword: '/assets/items/sword_fire.png',
   abyssal_blade: '/assets/items/abyssal_blade.png',
   wand_of_vortex: '/assets/items/wand_arcane.png',
@@ -42,7 +42,7 @@ const ITEM_ICON_MAP: Record<string, string> = {
 
   // Shields / Offhands
   dwarven_shield: '/assets/items/shield_iron.png',
-  dragon_shield: '/assets/items/shield_iron.png',
+  dragon_shield: '/assets/items/dragon_shield.png',
   vampire_shield: '/assets/items/vampire_shield.png',
   aegis_greatshield: '/assets/items/aegis_greatshield.png',
   spellbook_enlightenment: '/assets/items/spellbook.png',
@@ -59,11 +59,11 @@ const ITEM_ICON_MAP: Record<string, string> = {
   whispering_boots: '/assets/items/whispering_boots.png',
 
   // Rings & Amulets
-  time_ring: '/assets/items/golden_ring.png',
-  might_ring: '/assets/items/golden_ring.png',
-  energy_ring: '/assets/items/golden_ring.png',
-  dwarven_ring: '/assets/items/golden_ring.png',
-  stealth_ring: '/assets/items/golden_ring.png',
+  time_ring: '/assets/items/time_ring.png',
+  might_ring: '/assets/items/might_ring.png',
+  energy_ring: '/assets/items/energy_ring.png',
+  dwarven_ring: '/assets/items/dwarven_ring.png',
+  stealth_ring: '/assets/items/stealth_ring.png',
   amulet_of_loss: '/assets/items/amulet_of_loss.png',
 
   // Potions & Food
@@ -74,7 +74,7 @@ const ITEM_ICON_MAP: Record<string, string> = {
   cheese: '/assets/loot/loot_meat.png',
   meat: '/assets/loot/loot_meat.png',
   ham: '/assets/loot/loot_meat.png',
-  dragon_ham: '/assets/loot/loot_meat.png',
+  dragon_ham: '/assets/items/dragon_ham.png',
 
   // Runes
   rune_death: '/assets/loot/drop_rune_death.png',
