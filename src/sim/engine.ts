@@ -3,8 +3,10 @@ import { getWaypointStartLevel } from '../data/blessings';
 import { getFloorDef } from '../data/floors';
 import { getItemDef } from '../data/items';
 import { getMonsterDef } from '../data/monsters';
+import { computeSealModifiers, sanitizeSeals } from '../data/seals';
 import { SPELLS } from '../data/spells';
 import type {
+  AbyssalSealId,
   BlessingId,
   ChosenVocationId,
   Direction4,
@@ -28,6 +30,7 @@ import {
   applyManaDrainToPlayer,
   applyStatus,
   computePlayerStats,
+  evaluateDiagonalDuelist,
   hasStatus,
   removeStatus,
 } from './combat';
@@ -81,6 +84,8 @@ export interface RunStartOptions {
   };
   isPromoted?: boolean;
   activeBlessings?: BlessingId[];
+  /** Optional 0–3 stackable Abyssal Seal Contracts selected at Stairs / Shrine */
+  activeSeals?: AbyssalSealId[];
   /** Existing account Bestiary kill counts (for live Tier II/III Charm bonuses!) */
   bestiaryKills?: Record<string, number>;
 }
@@ -158,6 +163,10 @@ export class GameSimulation {
   private volleyHits = new Map<number, Set<number>>();
   private lastCastFailTime = -10;
   private briarHealCooldown = 0;
+  stormConduitCooldown = 0;
+  diagonalDuelistCooldown = 0;
+  private frostShatterDepth = 0;
+  activeSeals: AbyssalSealId[] = [];
   private initialBestiaryKills: Record<string, number> = {};
   readonly runBestiaryKills: Record<string, number> = {};
   readonly runDiscoveredRelics = new Set<string>();
@@ -169,8 +178,12 @@ export class GameSimulation {
   constructor(options: RunStartOptions) {
     this.rng = new SeededRng(options.seed ?? (Date.now() & 0xffffffff));
     this.initialBestiaryKills = { ...(options.bestiaryKills ?? {}) };
+    this.activeSeals = sanitizeSeals(options.activeSeals);
+    const sealMods = computeSealModifiers(this.activeSeals);
     this.floor = getFloorDef(options.floorNumber ?? 1);
-    this.map = new DungeonMap(this.floor);
+    const mapSeed = this.rng.int(1, 0x7fffffff);
+    this.map = new DungeonMap(this.floor, mapSeed);
+    this.eliteSpawnTimer = (this.floor.floorNumber >= 3 ? 28 : 34) / sealMods.eliteRateMult;
 
     const voc = getVocationDef(options.vocationId);
     const center = this.map.getCenterPx();
@@ -292,6 +305,8 @@ export class GameSimulation {
       attackAngle: Math.PI / 2,
       isPromoted: options.vocationId !== 'adventurer' && Boolean(options.isPromoted),
       activeBlessings,
+      activeSeals: [...this.activeSeals],
+      bloodPactActive: false,
       phoenixSparkAvailable: activeBlessings.includes('phoenix'),
       invulnTimer: 0,
     };
@@ -509,7 +524,29 @@ export class GameSimulation {
     if (p.attackRecoilTimer > 0) p.attackRecoilTimer = Math.max(0, p.attackRecoilTimer - dt);
     if (p.invulnTimer > 0) p.invulnTimer = Math.max(0, p.invulnTimer - dt);
     if (this.briarHealCooldown > 0) this.briarHealCooldown = Math.max(0, this.briarHealCooldown - dt);
+    if (this.stormConduitCooldown > 0) this.stormConduitCooldown = Math.max(0, this.stormConduitCooldown - dt);
+    if (this.diagonalDuelistCooldown > 0) this.diagonalDuelistCooldown = Math.max(0, this.diagonalDuelistCooldown - dt);
     if (this.manualUnlockTimer > 0) this.manualUnlockTimer = Math.max(0, this.manualUnlockTimer - dt);
+
+    // Blood Pact Frenzy Keystone hysteresis (<40% HP ignites Frenzy; >=65% HP calms it)
+    if ((p.upgradeStacks['keystone_blood_pact'] ?? 0) > 0) {
+      if (!p.bloodPactActive && p.hp > 0 && p.hp <= p.maxHp * 0.4) {
+        p.bloodPactActive = true;
+        this.emit({
+          type: 'keystone_proc',
+          keystoneId: 'keystone_blood_pact',
+          name: 'BLOOD FRENZY!',
+          x: p.x,
+          y: p.y,
+          colorHex: '#ef4444',
+          range: 72,
+        });
+      } else if (p.bloodPactActive && p.hp >= p.maxHp * 0.65) {
+        p.bloodPactActive = false;
+      }
+    } else if (p.bloodPactActive) {
+      p.bloodPactActive = false;
+    }
 
     // Cooldown groups
     p.groupCooldowns.attack = Math.max(0, p.groupCooldowns.attack - dt);
@@ -837,9 +874,14 @@ export class GameSimulation {
     } else if (isPaladin && hasStatus(p.statuses, 'eagle_eye')) {
       dmg *= 1.42;
     }
+    if ((element === 'energy' || element === 'ice') && stats.energyIceDamageMult > 1) {
+      dmg *= stats.energyIceDamageMult;
+    }
 
-    // Critical Strike chance (Royal Paladin +12% and/or Radiant Lantern +8%) applies to auto-attacks!
-    const isCrit = stats.critChance > 0 && this.rng.chance(stats.critChance);
+    // Critical Strike chance (Royal Paladin + Radiant Lantern + Windwalker Set + Diagonal Duelist) applies to auto-attacks!
+    const diagCrit = evaluateDiagonalDuelist(this, target);
+    const totalCrit = Math.min(0.95, stats.critChance + diagCrit);
+    const isCrit = totalCrit > 0 && this.rng.chance(totalCrit);
     if (isCrit) {
       dmg *= 1.6;
     }
@@ -913,16 +955,21 @@ export class GameSimulation {
         crit: isCrit,
       });
       const dealMelee = (m: MonsterEntity, amount: number, hitAngle: number, kb: number) => {
+        let dealt = 0;
         if (stats.hybridElement) {
           // 70% Physical / 30% Elemental so elemental swords never lose half their DPS to elemental immunes
           const physPart = Math.round(amount * 0.7);
           const elemPart = Math.max(1, amount - physPart);
-          applyDamageToMonster(this, m, physPart, element, hitAngle, kb, isCrit);
+          dealt += applyDamageToMonster(this, m, physPart, element, hitAngle, kb, isCrit);
           if (m.hp > 0) {
-            applyDamageToMonster(this, m, elemPart, stats.hybridElement, hitAngle, 0, false);
+            dealt += applyDamageToMonster(this, m, elemPart, stats.hybridElement, hitAngle, 0, false);
           }
         } else {
-          applyDamageToMonster(this, m, amount, element, hitAngle, kb, isCrit);
+          dealt = applyDamageToMonster(this, m, amount, element, hitAngle, kb, isCrit);
+        }
+        // Dragonscale Vanguard 2pc Set Bonus: melee hits ignite Burn (16/s)!
+        if (dealt > 0 && m.hp > 0 && stats.meleeIgniteBurn) {
+          applyStatus(m.statuses, 'burn', 3.5, 16);
         }
       };
 
@@ -998,8 +1045,10 @@ export class GameSimulation {
       }
 
       // Tick monster statuses (Burn, Poison, Haste, Chill, etc.)
+      const sealMods = computeSealModifiers(this.activeSeals);
       let speedMult = 1;
       if (m.eliteAffix === 'hasted') speedMult += 0.3;
+      if (m.eliteAffix && sealMods.eliteSpeedBonus > 0) speedMult += sealMods.eliteSpeedBonus;
       if (m.isBoss && m.bossPhase === 2) speedMult += 0.18;
       for (let s = m.statuses.length - 1; s >= 0; s--) {
         const st = m.statuses[s]!;
@@ -1462,6 +1511,9 @@ export class GameSimulation {
                   proj.appliesStatus.magnitude,
                 );
               }
+              if (dealt > 0) {
+                this.trySanctifiedRicochet(proj, target);
+              }
             }
           } else {
             const target = hits[0]!;
@@ -1511,6 +1563,9 @@ export class GameSimulation {
                 proj.appliesStatus.magnitude,
               );
             }
+            if (dealt > 0) {
+              this.trySanctifiedRicochet(proj, target);
+            }
             this.projectiles.splice(i, 1);
           }
         }
@@ -1530,6 +1585,56 @@ export class GameSimulation {
         }
       }
     }
+  }
+
+  private trySanctifiedRicochet(proj: ProjectileEntity, hitTarget: MonsterEntity): void {
+    if ((this.player.upgradeStacks['keystone_sanctified_ricochet'] ?? 0) <= 0) return;
+    if (!proj.crit || proj.ricochetDone) return;
+    if (proj.kind !== 'arrow' && proj.element !== 'holy') return;
+
+    let best: MonsterEntity | null = null;
+    let bestDistSq = 175 * 175;
+    for (const m of this.monsters) {
+      if (m.id === hitTarget.id || m.hp <= 0 || hasStatus(m.statuses, 'invisible')) continue;
+      const dx = m.x - hitTarget.x;
+      const dy = m.y - hitTarget.y;
+      const dSq = dx * dx + dy * dy;
+      if (dSq < bestDistSq && this.map.hasLineOfSight(hitTarget.x, hitTarget.y, m.x, m.y)) {
+        bestDistSq = dSq;
+        best = m;
+      }
+    }
+    if (!best) return;
+
+    const ang = Math.atan2(best.y - hitTarget.y, best.x - hitTarget.x);
+    const speed = Math.max(420, Math.hypot(proj.vx, proj.vy));
+    this.spawnProjectile({
+      owner: 'player',
+      x: hitTarget.x,
+      y: hitTarget.y,
+      vx: Math.cos(ang) * speed,
+      vy: Math.sin(ang) * speed,
+      radius: proj.radius,
+      damage: Math.max(1, Math.round(proj.damage * 0.75)),
+      element: proj.element,
+      remainingDist: Math.sqrt(bestDistSq) + 60,
+      colorHex: '#FEF08A',
+      glowHex: '#FACC15',
+      kind: proj.kind,
+      hybridElement: proj.hybridElement,
+      crit: false,
+      ricochetDone: true,
+      appliesStatus: proj.appliesStatus,
+    });
+    this.emit({
+      type: 'keystone_proc',
+      keystoneId: 'keystone_sanctified_ricochet',
+      name: 'RICOCHET!',
+      x: hitTarget.x,
+      y: hitTarget.y,
+      colorHex: '#facc15',
+      range: 48,
+    });
   }
 
   private updateGroundFields(dt: number): void {
@@ -1627,9 +1732,10 @@ export class GameSimulation {
   handleMonsterKilled(m: MonsterEntity): void {
     const def = getMonsterDef(m.defId);
     const p = this.player;
+    const sealMods = computeSealModifiers(this.activeSeals);
     this.totalKills += 1;
     this.runBestiaryKills[m.defId] = (this.runBestiaryKills[m.defId] ?? 0) + 1;
-    const rareLootMult = getBestiaryRareLootMult(m.defId, this.getSpeciesKills(m.defId));
+    const rareLootMult = getBestiaryRareLootMult(m.defId, this.getSpeciesKills(m.defId)) * sealMods.rareLootMult;
 
     if (p.lockedTargetId === m.id) p.lockedTargetId = null;
 
@@ -1637,11 +1743,67 @@ export class GameSimulation {
       handleCursedGuardianKilled(this, m.cursedChestId);
     }
 
-    // Kill leech upgrades
+    // Kill leech upgrades + Seal of Arcane Drought (+12 MP on kill!)
     const manaLeech = p.upgradeStacks['mana_leech'] ?? 0;
     const lifeLeech = p.upgradeStacks['life_leech'] ?? 0;
-    if (manaLeech > 0) p.mana = Math.min(p.maxMana, p.mana + manaLeech * 8);
+    const totalManaGain = manaLeech * 8 + sealMods.manaOnKill;
+    if (totalManaGain > 0) p.mana = Math.min(p.maxMana, p.mana + totalManaGain);
     if (lifeLeech > 0) p.hp = Math.min(p.maxHp, p.hp + lifeLeech * 7);
+
+    // Frost Shatter Keystone: slaying a Chilled foe shatters them in a 95px Ice nova (55% max HP)!
+    if (
+      (p.upgradeStacks['keystone_frost_shatter'] ?? 0) > 0 &&
+      hasStatus(m.statuses, 'chill') &&
+      this.frostShatterDepth < 2
+    ) {
+      this.frostShatterDepth += 1;
+      const shatterDmg = Math.max(20, Math.round(m.maxHp * 0.55));
+      const nearby: MonsterEntity[] = [];
+      this.spatialHash.queryRadius(m.x, m.y, 95, nearby);
+      for (const other of nearby) {
+        if (other.id === m.id || other.hp <= 0) continue;
+        const ang = Math.atan2(other.y - m.y, other.x - m.x);
+        const dealt = applyDamageToMonster(this, other, shatterDmg, 'ice', ang, 105, false);
+        if (dealt > 0 && other.hp > 0) {
+          applyStatus(other.statuses, 'chill', 2.4, 0.35);
+        }
+      }
+      this.frostShatterDepth -= 1;
+      this.emit({
+        type: 'keystone_proc',
+        keystoneId: 'keystone_frost_shatter',
+        name: 'FROST SHATTER!',
+        x: m.x,
+        y: m.y,
+        colorHex: '#38bdf8',
+        range: 95,
+      });
+    }
+
+    // Executioner's Momentum Keystone: slaying an Elite Champion or Cursed Guardian resets combat spell CDs & restores 35% MP!
+    if (
+      (p.upgradeStacks['keystone_executioner_momentum'] ?? 0) > 0 &&
+      (Boolean(m.eliteAffix) || m.cursedChestId !== undefined)
+    ) {
+      p.groupCooldowns.attack = 0;
+      for (const sid of Object.keys(p.spellCooldowns)) {
+        const sp = SPELLS[sid];
+        if (sp && sp.group === 'attack') {
+          delete p.spellCooldowns[sid];
+        }
+      }
+      const mpRestore = Math.round(p.maxMana * 0.35);
+      p.mana = Math.min(p.maxMana, p.mana + mpRestore);
+      this.emit({
+        type: 'keystone_proc',
+        keystoneId: 'keystone_executioner_momentum',
+        name: 'MOMENTUM RESET!',
+        x: p.x,
+        y: p.y,
+        colorHex: '#facc15',
+        range: 76,
+      });
+    }
 
     // Spawn decaying corpse + emit death impact event
     this.emit({
@@ -1681,7 +1843,10 @@ export class GameSimulation {
 
     // Roll Gold & Tibia Loot (auto-merge nearby gold piles within 28px; Elites drop 3x gold & guaranteed Runes!)
     const lootSummary: string[] = [];
-    const goldScale = (1 + Math.max(0, this.floor.floorNumber - 1) * 0.2) * (m.eliteAffix ? 3.0 : 1.0);
+    const goldScale =
+      (1 + Math.max(0, this.floor.floorNumber - 1) * 0.2) *
+      (m.eliteAffix ? 3.0 : 1.0) *
+      sealMods.goldMult;
     const gold = Math.round(this.rng.int(def.goldMin, def.goldMax) * goldScale);
     if (gold > 0) {
       lootSummary.push(`${gold} gold coins`);
@@ -1711,6 +1876,12 @@ export class GameSimulation {
     }
 
     for (const entry of def.lootTable) {
+      if (
+        sealMods.blockManaPotDrops &&
+        (entry.itemId === 'mana_potion' || entry.itemId === 'strong_mana_potion')
+      ) {
+        continue;
+      }
       const itemDef = getItemDef(entry.itemId);
       if (!itemDef) continue;
       const isRare =
@@ -1756,11 +1927,11 @@ export class GameSimulation {
         this.spawnLootDrop(rx, ry, runeDef.id, 2, false);
         lootSummary.push(`2x ${runeDef.name.toLowerCase()}`);
       }
-      if (this.rng.chance(0.4)) {
+      if (this.rng.chance(Math.min(0.95, 0.4 * sealMods.rareLootMult))) {
         const relicPool =
           this.floor.floorNumber >= 3
-            ? ['runed_plate_armor', 'vampire_shield', 'scepter_of_storms', 'infernal_arbalest', 'frostspire_rod']
-            : ['fire_sword', 'plate_armor', 'boots_of_haste', 'time_ring', 'amulet_of_loss', 'stealth_ring'];
+            ? ['runed_plate_armor', 'vampire_shield', 'scepter_of_storms', 'infernal_arbalest', 'frostspire_rod', 'abyssal_blade', 'whispering_boots']
+            : ['fire_sword', 'serpent_sword', 'dragon_shield', 'boots_of_haste', 'time_ring', 'amulet_of_loss', 'stealth_ring'];
         const relicId = this.rng.pick(relicPool);
         const relicDef = getItemDef(relicId);
         if (relicDef) {
@@ -1802,7 +1973,8 @@ export class GameSimulation {
 
   private grantXp(amount: number): void {
     const p = this.player;
-    const xpMult = p.activeBlessings.includes('wisdom') ? 1.25 : 1.0;
+    const sealMods = computeSealModifiers(this.activeSeals);
+    const xpMult = (p.activeBlessings.includes('wisdom') ? 1.25 : 1.0) * sealMods.xpMult;
     p.xp += Math.round(amount * xpMult);
 
     if (p.xp >= p.xpToNext) {
@@ -1889,7 +2061,7 @@ export class GameSimulation {
 
   private rollUpgradeChoices(): UpgradeDef[] {
     const p = this.player;
-    const pool = UPGRADES.filter((u) => {
+    const eligible = UPGRADES.filter((u) => {
       const matchesVoc =
         u.vocation === p.vocationId ||
         u.vocation === 'shared' ||
@@ -1897,11 +2069,22 @@ export class GameSimulation {
       return matchesVoc && (p.upgradeStacks[u.id] ?? 0) < u.maxStacks;
     });
 
+    const keystones = eligible.filter((u) => u.isKeystone);
+    const standard = eligible.filter((u) => !u.isKeystone);
+    const isMilestoneLevel =
+      p.level === 3 || p.level === 6 || p.level === 10 || (p.level >= 14 && (p.level - 14) % 4 === 0);
+
     const picks: UpgradeDef[] = [];
-    const copy = [...pool];
-    while (picks.length < 3 && copy.length > 0) {
-      const idx = Math.floor(this.rng.next() * copy.length);
-      picks.push(copy.splice(idx, 1)[0]!);
+    // Guarantee 1 gleaming Golden Keystone at milestone levels (Lv.3, 6, 10, 14, 18...)
+    if (keystones.length > 0 && (isMilestoneLevel || this.rng.chance(0.2))) {
+      const kIdx = Math.floor(this.rng.next() * keystones.length);
+      picks.push(keystones.splice(kIdx, 1)[0]!);
+    }
+
+    const remainingPool = [...standard, ...keystones];
+    while (picks.length < 3 && remainingPool.length > 0) {
+      const idx = Math.floor(this.rng.next() * remainingPool.length);
+      picks.push(remainingPool.splice(idx, 1)[0]!);
     }
     return picks;
   }
@@ -2097,10 +2280,11 @@ export class GameSimulation {
     // Stop regular wave spawns once the floor boss is defeated so player can grab loot & enter Shrine
     if (this.bossDefeated) return;
 
-    // Periodic Elite Affix Champion spawns (every 34s on Floors -1/-2, 28s on Floors -3/-4)!
+    // Periodic Elite Affix Champion spawns (every 34s on Floors -1/-2, 28s on Floors -3/-4; 2x faster with Blood Moon Seal!)
+    const sealMods = computeSealModifiers(this.activeSeals);
     this.eliteSpawnTimer -= dt;
     if (this.eliteSpawnTimer <= 0 && this.monsters.length < wave.maxAlive + 4) {
-      this.eliteSpawnTimer = this.floor.floorNumber >= 3 ? 28 : 34;
+      this.eliteSpawnTimer = (this.floor.floorNumber >= 3 ? 28 : 34) / sealMods.eliteRateMult;
       const eliteCandidates = wave.weights.filter((w) => getMonsterDef(w.monsterId).tier >= 2);
       const chosenId =
         eliteCandidates.length > 0
@@ -2252,7 +2436,12 @@ export class GameSimulation {
   }
 
   /** Descend into the next real Biome Floor (-2 Necropolis -> -3 Caldera -> -4 Abyssal Sanctum -> Endless) */
-  descendDeeper(): void {
+  descendDeeper(extraSeals?: AbyssalSealId[]): void {
+    if (extraSeals && extraSeals.length > 0) {
+      this.activeSeals = sanitizeSeals([...this.activeSeals, ...extraSeals]);
+      this.player.activeSeals = [...this.activeSeals];
+    }
+    const sealMods = computeSealModifiers(this.activeSeals);
     const nextFloorNum = this.floor.floorNumber + 1;
     const baseNext = getFloorDef(nextFloorNum);
     this.floor =
@@ -2265,7 +2454,8 @@ export class GameSimulation {
             subtitle: `Floor -${nextFloorNum} — Endless Hardcore Descent`,
             bossSpawnTime: 165,
           };
-    this.map = new DungeonMap(this.floor);
+    const mapSeed = this.rng.int(1, 0x7fffffff);
+    this.map = new DungeonMap(this.floor, mapSeed);
     const center = this.map.getCenterPx();
     this.player.x = center.x;
     this.player.y = center.y;
@@ -2277,7 +2467,7 @@ export class GameSimulation {
     this.lootDrops = [];
     spawnFloorProps(this);
     this.floorTime = 0;
-    this.eliteSpawnTimer = this.floor.floorNumber >= 3 ? 28 : 34;
+    this.eliteSpawnTimer = (this.floor.floorNumber >= 3 ? 28 : 34) / sealMods.eliteRateMult;
     this.bossSpawned = false;
     this.bossDefeated = false;
     this.lastWavePhaseIdx = -1;

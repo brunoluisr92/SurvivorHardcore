@@ -402,6 +402,14 @@ export class RetroSfxEngine {
         this.playTone(1046, 1568, 0.38, 'sine', 0.26, 0.2);
         break;
 
+      case 'keystone_proc':
+        if (this.canPlay(`keystone_${ev.keystoneId}`, 140)) {
+          this.playTone(this.jitter(640), this.jitter(1180), 0.18, 'triangle', 0.22);
+          this.playTone(this.jitter(960), this.jitter(1480), 0.16, 'sine', 0.16, 0.04);
+          this.playNoise(0.14, this.jitter(1800), 0.18, 'bandpass', 1.3);
+        }
+        break;
+
       case 'player_died':
         this.playTone(220, 62, 0.65, 'sawtooth', 0.3);
         this.playTone(165, 48, 0.8, 'triangle', 0.24, 0.22);

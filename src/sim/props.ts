@@ -1,4 +1,5 @@
 import { getItemDef } from '../data/items';
+import { computeSealModifiers } from '../data/seals';
 import { applyStatus, hasStatus, removeStatus } from './combat';
 import type { GameSimulation } from './engine';
 import type { DungeonPropEntity, DungeonPropKind } from './types';
@@ -12,9 +13,9 @@ const FLOOR_CURSED_GUARDIANS: Record<number, string[]> = {
 
 const FLOOR_CURSED_RELICS: Record<number, string[]> = {
   1: ['serpent_sword', 'dragon_shield', 'boots_of_haste', 'wand_of_inferno', 'elven_crossbow', 'glacial_rod', 'dwarven_ring'],
-  2: ['vampire_shield', 'crown_armor', 'boots_of_haste', 'shadow_spellbook', 'time_ring', 'stealth_ring'],
-  3: ['fire_axe', 'dragon_scale_mail', 'wand_of_starstorm', 'mastermind_shield', 'might_ring'],
-  4: ['demon_armor', 'magic_plate_armor', 'golden_boots', 'whispering_boots', 'solar_bow', 'mastermind_shield'],
+  2: ['vampire_shield', 'knight_armor', 'boots_of_haste', 'energy_ring', 'time_ring', 'stealth_ring'],
+  3: ['fire_sword', 'dragon_scale_mail', 'might_ring', 'vampire_shield', 'whispering_boots'],
+  4: ['runed_plate_armor', 'abyssal_blade', 'scepter_of_storms', 'infernal_arbalest', 'frostspire_rod', 'aegis_greatshield', 'whispering_boots'],
 };
 
 const SHRINE_CATALOG: Array<{ kind: DungeonPropKind; label: string }> = [
@@ -125,16 +126,21 @@ export function tryBreakBarrelsInArea(
       broken += 1;
       sim.emit({ type: 'prop_destroyed', kind: 'barrel', x: prop.x, y: prop.y });
 
-      // Drop emergency Gold, Food, or Potion!
+      // Drop emergency Gold, Food, or Potion! (Respect Seal of Arcane Drought & Gold mult)
+      const sealMods = computeSealModifiers(sim.activeSeals);
       const roll = sim.rng.next();
       if (roll < 0.42) {
-        const gold = sim.rng.int(10, 26) + (sim.floor.floorNumber - 1) * 8;
+        const gold = Math.round((sim.rng.int(10, 26) + (sim.floor.floorNumber - 1) * 8) * sealMods.goldMult);
         sim.spawnLootDrop(prop.x, prop.y, 'gold', gold, true);
       } else if (roll < 0.74) {
         const foodId = sim.rng.chance(0.5) ? 'meat' : 'ham';
         sim.spawnLootDrop(prop.x, prop.y, foodId, 1, false);
       } else {
-        const potId = sim.rng.chance(0.55) ? 'health_potion' : 'mana_potion';
+        const potId = sealMods.blockManaPotDrops
+          ? 'health_potion'
+          : sim.rng.chance(0.55)
+            ? 'health_potion'
+            : 'mana_potion';
         sim.spawnLootDrop(prop.x, prop.y, potId, 1, false);
       }
     }
@@ -336,7 +342,8 @@ export function handleCursedGuardianKilled(sim: GameSimulation, chestId: number)
   const relicId = sim.rng.pick(relicPool);
   const relicDef = getItemDef(relicId);
 
-  const goldAmt = sim.rng.int(65, 115) + (floorIdx - 1) * 45;
+  const sealMods = computeSealModifiers(sim.activeSeals);
+  const goldAmt = Math.round((sim.rng.int(65, 115) + (floorIdx - 1) * 45) * sealMods.goldMult);
   sim.spawnLootDrop(chest.x - 16, chest.y + 8, 'gold', goldAmt, true);
 
   const runeId = sim.rng.pick(['rune_fireball', 'rune_frost_nova', 'rune_death', 'rune_vitality']);

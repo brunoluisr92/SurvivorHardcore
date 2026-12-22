@@ -145,4 +145,86 @@ export const UPGRADES: UpgradeDef[] = [
     maxStacks: 3,
     tag: 'defense',
   },
+
+  // --- MILESTONE 4.1: 8 BUILD-WARPING GOLDEN KEYSTONES (Guaranteed at Lv.3, 6, 10, 14+) ---
+  {
+    id: 'keystone_wallbreaker',
+    name: 'Wallbreaker Detonation',
+    description:
+      'Hitting your own Arcane Wall or Briar Wall with Fireball, Waves, or Cleave shatters it in a 110px shrapnel blast (2.2× power + Burn/Chill).',
+    vocation: 'shared',
+    maxStacks: 1,
+    tag: 'offense',
+    isKeystone: true,
+  },
+  {
+    id: 'keystone_diagonal_duelist',
+    name: 'Diagonal Duelist',
+    description:
+      'Striking an Elite Champion or Raid Boss from a diagonal angle grants +40% Crit Chance and trims 1.5s off Haste cooldown.',
+    vocation: 'shared',
+    maxStacks: 1,
+    tag: 'mastery',
+    isKeystone: true,
+  },
+  {
+    id: 'keystone_bastion_riposte',
+    name: 'Bastion Riposte',
+    description:
+      'Every Shield Block unleashes a 90px retaliatory steel shockwave dealing 1.6× Shield Defense as Physical damage.',
+    vocation: 'knight',
+    maxStacks: 1,
+    tag: 'defense',
+    isKeystone: true,
+  },
+  {
+    id: 'keystone_storm_conduit',
+    name: 'Storm Conduit',
+    description:
+      'Whenever Arcane Shield absorbs damage, discharge crackling Chain Lightning onto up to 3 nearby enemies.',
+    vocation: ['sorcerer', 'druid'],
+    maxStacks: 1,
+    tag: 'offense',
+    isKeystone: true,
+  },
+  {
+    id: 'keystone_frost_shatter',
+    name: 'Frost Shatter',
+    description:
+      'Slaying a Chilled enemy shatters them in a 95px ice nova dealing 55% of their max HP as Ice damage to nearby foes.',
+    vocation: 'druid',
+    maxStacks: 1,
+    tag: 'offense',
+    isKeystone: true,
+  },
+  {
+    id: 'keystone_sanctified_ricochet',
+    name: 'Sanctified Ricochet',
+    description:
+      'Critical hits with Arrows, Lances, or Holy Bolts ricochet onto a 2nd nearby enemy for 75% damage.',
+    vocation: 'paladin',
+    maxStacks: 1,
+    tag: 'offense',
+    isKeystone: true,
+  },
+  {
+    id: 'keystone_blood_pact',
+    name: 'Blood Pact Frenzy',
+    description:
+      'Below 40% HP, ignite Blood Frenzy (+35% attack speed & 20% life leech on hits) until healed above 65% HP.',
+    vocation: 'shared',
+    maxStacks: 1,
+    tag: 'mastery',
+    isKeystone: true,
+  },
+  {
+    id: 'keystone_executioner_momentum',
+    name: "Executioner's Momentum",
+    description:
+      'Slaying an Elite Champion or Cursed Guardian instantly resets all combat spell cooldowns and restores 35% Max Mana.',
+    vocation: ['knight', 'paladin'],
+    maxStacks: 1,
+    tag: 'utility',
+    isKeystone: true,
+  },
 ];

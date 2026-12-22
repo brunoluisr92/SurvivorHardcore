@@ -5,6 +5,7 @@ import {
   applyDamageToMonster,
   applyStatus,
   computePlayerStats,
+  evaluateDiagonalDuelist,
   hasStatus,
   removeStatus,
 } from './combat';
@@ -435,12 +436,25 @@ export function tryCastSpell(
   return 'executed';
 }
 
-function rollSpellPower(sim: GameSimulation, spell: SpellDef): { amount: number; crit: boolean } {
+function rollSpellPower(
+  sim: GameSimulation,
+  spell: SpellDef,
+  bonusCritChance = 0,
+): { amount: number; crit: boolean } {
   const player = sim.player;
   const stats = computePlayerStats(player);
   const base = sim.rng.range(spell.minPower, spell.maxPower);
   const weaponSkill = player.vocationId === 'paladin' ? stats.distanceSkill : stats.meleeSkill;
   let scaled = base + stats.magicLevel * spell.mlScaling + weaponSkill * spell.skillScaling;
+
+  // Tempest Archmage 2pc Set Bonus (+25% Energy / Ice damage)
+  if (
+    spell.group === 'attack' &&
+    (spell.element === 'energy' || spell.element === 'ice') &&
+    stats.energyIceDamageMult > 1
+  ) {
+    scaled *= stats.energyIceDamageMult;
+  }
 
   // Blood Rage bonus for physical melee spells; Iron Guard cuts attack spell power by 50% while tanking
   if (spell.element === 'physical' && hasStatus(player.statuses, 'blood_rage')) {
@@ -523,14 +537,68 @@ function rollSpellPower(sim: GameSimulation, spell: SpellDef): { amount: number;
     scaled *= 1.2;
   }
 
-  // Royal Paladin Promotion passive: +12% Critical Strike chance (1.6x damage)!
+  // Royal Paladin Promotion + Radiant Lantern + Windwalker Set + Diagonal Duelist Crit Chance (1.6x damage)!
+  const totalCrit = Math.min(0.95, stats.critChance + bonusCritChance);
   let crit = false;
-  if (spell.group === 'attack' && stats.critChance > 0 && sim.rng.chance(stats.critChance)) {
+  if (spell.group === 'attack' && totalCrit > 0 && sim.rng.chance(totalCrit)) {
     scaled *= 1.6;
     crit = true;
   }
 
   return { amount: Math.round(scaled), crit };
+}
+
+/**
+ * Wallbreaker Detonation Keystone:
+ * Hitting your own Arcane Wall or Briar Wall with Fireball, Waves, or Cleave detonates it
+ * in a 110px shrapnel explosion (2.2x spell power + Burn / Chill)!
+ */
+function tryDetonateWallbreaker(
+  sim: GameSimulation,
+  spell: SpellDef,
+  matcher: (wx: number, wy: number) => boolean,
+): void {
+  if ((sim.player.upgradeStacks['keystone_wallbreaker'] ?? 0) <= 0) return;
+  if (sim.map.tempWalls.length === 0) return;
+
+  const toDetonate = sim.map.tempWalls.filter((w) => matcher(w.x, w.y));
+  if (toDetonate.length === 0) return;
+
+  const blastRadius = 110;
+  for (const wall of toDetonate) {
+    const removed = sim.map.removeTempWall(wall.id);
+    if (!removed) continue;
+    const isBriar = removed.kind === 'wild_growth';
+    const blastElem = isBriar ? 'ice' : 'fire';
+    const { amount: baseDmg } = rollSpellPower(sim, spell);
+    const blastDmg = Math.max(55, Math.round(baseDmg * 2.2));
+
+    tryBreakBarrelsInArea(sim, removed.x, removed.y, blastRadius);
+    const hitMobs: MonsterEntity[] = [];
+    sim.spatialHash.queryRadius(removed.x, removed.y, blastRadius, hitMobs);
+    for (const m of hitMobs) {
+      if (m.hp <= 0) continue;
+      const ang = Math.atan2(m.y - removed.y, m.x - removed.x);
+      const dealt = applyDamageToMonster(sim, m, blastDmg, blastElem, ang, 170, true);
+      if (dealt > 0) {
+        if (isBriar) {
+          applyStatus(m.statuses, 'chill', 3.5, 0.42);
+        } else {
+          applyStatus(m.statuses, 'burn', 4.0, 18);
+        }
+      }
+    }
+
+    sim.emit({
+      type: 'keystone_proc',
+      keystoneId: 'keystone_wallbreaker',
+      name: 'WALLBREAKER BLAST!',
+      x: removed.x,
+      y: removed.y,
+      colorHex: isBriar ? '#38bdf8' : '#f97316',
+      range: blastRadius,
+    });
+  }
 }
 
 function executeSpellEffect(
@@ -642,10 +710,12 @@ function executeSpellEffect(
 
   if (spell.shape === 'radial') {
     tryBreakBarrelsInArea(sim, player.x, player.y, effRange);
+    tryDetonateWallbreaker(sim, spell, (wx, wy) => Math.hypot(wx - player.x, wy - player.y) <= effRange + 20);
     sim.spatialHash.queryRadius(player.x, player.y, effRange, nearby);
     for (const m of nearby) {
       const angle = Math.atan2(m.y - player.y, m.x - player.x);
-      const { amount: dmg, crit } = rollSpellPower(sim, spell);
+      const diagBonus = evaluateDiagonalDuelist(sim, m);
+      const { amount: dmg, crit } = rollSpellPower(sim, spell, diagBonus);
       const kb =
         spell.knockback ??
         (spell.id === 'fierce_cleave'
@@ -675,6 +745,12 @@ function executeSpellEffect(
       player.y + Math.sin(aimAngle) * (effRange * 0.55),
       effRange * 0.55,
     );
+    tryDetonateWallbreaker(sim, spell, (wx, wy) => {
+      const d = Math.hypot(wx - player.x, wy - player.y);
+      if (d > effRange + 24) return false;
+      const ang = Math.atan2(wy - player.y, wx - player.x);
+      return Math.abs(normalizeAngle(ang - aimAngle)) <= effSpread + 0.16;
+    });
     sim.spatialHash.queryRadius(player.x, player.y, effRange, nearby);
     for (const m of nearby) {
       const dx = m.x - player.x;
@@ -683,7 +759,8 @@ function executeSpellEffect(
       const delta = Math.abs(normalizeAngle(angleToM - aimAngle));
       if (delta <= effSpread) {
         if (!sim.map.hasLineOfSight(player.x, player.y, m.x, m.y)) continue;
-        const { amount: dmg, crit } = rollSpellPower(sim, spell);
+        const diagBonus = evaluateDiagonalDuelist(sim, m);
+        const { amount: dmg, crit } = rollSpellPower(sim, spell, diagBonus);
         const dealt = applyDamageToMonster(sim, m, dmg, spell.element, angleToM, 90, crit);
         if (dealt > 0 && spell.appliesStatus) {
           const mag =
@@ -711,7 +788,8 @@ function executeSpellEffect(
       const hitRad = effSpread + m.radius;
       if (distSq <= hitRad * hitRad) {
         if (!sim.map.hasLineOfSight(player.x, player.y, m.x, m.y)) continue;
-        const { amount: dmg, crit } = rollSpellPower(sim, spell);
+        const diagBonus = evaluateDiagonalDuelist(sim, m);
+        const { amount: dmg, crit } = rollSpellPower(sim, spell, diagBonus);
         applyDamageToMonster(sim, m, dmg, spell.element, aimAngle, 85, crit);
       }
     }
@@ -726,10 +804,12 @@ function executeSpellEffect(
     const cy = dist > effRange ? player.y + (dy / dist) * effRange : targetY;
 
     tryBreakBarrelsInArea(sim, cx, cy, effSpread);
+    tryDetonateWallbreaker(sim, spell, (wx, wy) => Math.hypot(wx - cx, wy - cy) <= effSpread + 24);
     sim.spatialHash.queryRadius(cx, cy, effSpread, nearby);
     for (const m of nearby) {
       const angle = Math.atan2(m.y - cy, m.x - cx);
-      const { amount: dmg, crit } = rollSpellPower(sim, spell);
+      const diagBonus = evaluateDiagonalDuelist(sim, m);
+      const { amount: dmg, crit } = rollSpellPower(sim, spell, diagBonus);
       const dealt = applyDamageToMonster(sim, m, dmg, spell.element, angle, spell.knockback ?? 110, crit);
       if (dealt > 0 && spell.appliesStatus) {
         applyStatus(

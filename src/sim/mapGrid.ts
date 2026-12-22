@@ -1,4 +1,5 @@
-import type { FloorDef, Vec2 } from '../data/types';
+import type { BiomeId, FloorDef, Vec2 } from '../data/types';
+import { SeededRng } from './rng';
 
 export const TILE_FLOOR = 0;
 export const TILE_WALL = 1;
@@ -29,6 +30,8 @@ export class DungeonMap {
   readonly tileSize: number;
   readonly widthPx: number;
   readonly heightPx: number;
+  readonly biome: BiomeId;
+  readonly seed: number;
   readonly tiles: Uint8Array;
   readonly tempWallGrid: Uint8Array;
   readonly torches: TorchLight[] = [];
@@ -36,36 +39,71 @@ export class DungeonMap {
   readonly tempWalls: TempWall[] = [];
   private nextWallId = 1;
 
-  constructor(floor: FloorDef) {
+  constructor(floor: FloorDef, seed?: number) {
     this.widthTiles = floor.widthTiles;
     this.heightTiles = floor.heightTiles;
     this.tileSize = floor.tileSize;
     this.widthPx = this.widthTiles * this.tileSize;
     this.heightPx = this.heightTiles * this.tileSize;
+    this.biome = floor.biome;
+    this.seed = (seed ?? floor.floorNumber * 2654435761) >>> 0;
     this.tiles = new Uint8Array(this.widthTiles * this.heightTiles);
     this.tempWallGrid = new Uint8Array(this.widthTiles * this.heightTiles);
-    this.generateCatacombsLayout();
+    this.generateBiomeLayout(floor.biome, this.seed);
   }
 
   private idx(tx: number, ty: number): number {
     return ty * this.widthTiles + tx;
   }
 
-  private generateCatacombsLayout(): void {
+  private placeBlock(bx: number, by: number, bw: number, bh: number): void {
     const w = this.widthTiles;
     const h = this.heightTiles;
+    for (let dy = 0; dy < bh; dy++) {
+      for (let dx = 0; dx < bw; dx++) {
+        const tx = bx + dx;
+        const ty = by + dy;
+        if (tx > 1 && ty > 1 && tx < w - 2 && ty < h - 2) {
+          this.tiles[this.idx(tx, ty)] = TILE_WALL;
+        }
+      }
+    }
+  }
 
-    // 1. Fill floor with subtle deterministic stone/moss/dirt variation
+  private clearRect(bx: number, by: number, bw: number, bh: number): void {
+    const w = this.widthTiles;
+    const h = this.heightTiles;
+    for (let dy = 0; dy < bh; dy++) {
+      for (let dx = 0; dx < bw; dx++) {
+        const tx = bx + dx;
+        const ty = by + dy;
+        if (tx > 0 && ty > 0 && tx < w - 1 && ty < h - 1) {
+          if (this.tiles[this.idx(tx, ty)] === TILE_WALL) {
+            this.tiles[this.idx(tx, ty)] = TILE_FLOOR;
+          }
+        }
+      }
+    }
+  }
+
+  private generateBiomeLayout(biome: BiomeId, seed: number): void {
+    const w = this.widthTiles;
+    const h = this.heightTiles;
+    const cx = Math.floor(w / 2);
+    const cy = Math.floor(h / 2);
+    const rng = new SeededRng(seed || 1337);
+
+    // 1. Seeded stone / moss / grate / dirt base flooring
     for (let y = 0; y < h; y++) {
       for (let x = 0; x < w; x++) {
-        const hash = ((x * 73856093) ^ (y * 19349663)) >>> 0;
+        const hash = (((x * 73856093) ^ (y * 19349663) ^ seed) >>> 0);
         if (x === 0 || y === 0 || x === w - 1 || y === h - 1) {
           this.tiles[this.idx(x, y)] = TILE_WALL;
-        } else if (hash % 17 === 0) {
+        } else if (hash % (biome === 'caldera' ? 23 : 17) === 0) {
           this.tiles[this.idx(x, y)] = TILE_MOSS;
         } else if (hash % 29 === 0) {
           this.tiles[this.idx(x, y)] = TILE_DIRT;
-        } else if (hash % 47 === 0) {
+        } else if (hash % (biome === 'catacombs' ? 37 : 53) === 0) {
           this.tiles[this.idx(x, y)] = TILE_GRATE;
         } else {
           this.tiles[this.idx(x, y)] = TILE_FLOOR;
@@ -73,73 +111,180 @@ export class DungeonMap {
       }
     }
 
-    // 2. Classic Tibia catacomb pillars (2x2 stone columns creating kiting lanes & choke points)
-    const cx = Math.floor(w / 2);
-    const cy = Math.floor(h / 2);
+    const torchCoords: Array<[number, number]> = [];
 
-    const placeBlock = (bx: number, by: number, bw: number, bh: number) => {
-      for (let dy = 0; dy < bh; dy++) {
-        for (let dx = 0; dx < bw; dx++) {
-          const tx = bx + dx;
-          const ty = by + dy;
-          if (tx > 1 && ty > 1 && tx < w - 2 && ty < h - 2) {
-            this.tiles[this.idx(tx, ty)] = TILE_WALL;
-          }
+    if (biome === 'catacombs') {
+      // Floor -1: Classic 2x2 kiting pillars + seed-varied choke L-walls & drainage grates
+      const innerX = rng.int(6, 8);
+      const innerY = rng.int(5, 7);
+      this.placeBlock(cx - innerX, cy - innerY, 2, 2);
+      this.placeBlock(cx + innerX - 2, cy - innerY, 2, 2);
+      this.placeBlock(cx - innerX, cy + innerY - 2, 2, 2);
+      this.placeBlock(cx + innerX - 2, cy + innerY - 2, 2, 2);
+
+      // Seed-varied corner L-walls (toggle horizontal vs vertical legs slightly for fresh kiting routes)
+      const flip = rng.chance(0.5);
+      const lwX = flip ? 4 : 3;
+      const lwY = flip ? 3 : 4;
+      this.placeBlock(7, 6, lwX, 2);
+      this.placeBlock(7, 8, 2, lwY);
+
+      this.placeBlock(w - 7 - lwX, 6, lwX, 2);
+      this.placeBlock(w - 9, 8, 2, lwY);
+
+      this.placeBlock(7, h - 8, lwX, 2);
+      this.placeBlock(7, h - 8 - lwY, 2, lwY);
+
+      this.placeBlock(w - 7 - lwX, h - 8, lwX, 2);
+      this.placeBlock(w - 9, h - 8 - lwY, 2, lwY);
+
+      // Mid-wing stone buttresses with seeded offset
+      const wingShift = rng.int(-1, 1);
+      this.placeBlock(cx - 1 + wingShift, 5, 2, 2);
+      this.placeBlock(cx - 1 - wingShift, h - 7, 2, 2);
+      this.placeBlock(5, cy - 1 + wingShift, 2, 2);
+      this.placeBlock(w - 7, cy - 1 - wingShift, 2, 2);
+
+      torchCoords.push(
+        [cx - innerX + 1, cy - innerY + 2],
+        [cx + innerX - 1, cy - innerY + 2],
+        [cx - innerX + 1, cy + innerY],
+        [cx + innerX - 1, cy + innerY],
+        [10, 8],
+        [w - 10, 8],
+        [10, h - 8],
+        [w - 10, h - 8],
+        [cx, 7],
+        [cx, h - 7],
+        [7, cy],
+        [w - 7, cy],
+      );
+    } else if (biome === 'necropolis') {
+      // Floor -2: Crypt Mausoleum with 4 corner sarcophagus chambers (2-tile archways!) & central ossuary ring
+      const chW = 8;
+      const chH = 6;
+      const buildChamber = (ox: number, oy: number, doorRight: boolean, doorBottom: boolean) => {
+        // Perimeter walls of sarcophagus chamber
+        this.placeBlock(ox, oy, chW, 1);
+        this.placeBlock(ox, oy + chH - 1, chW, 1);
+        this.placeBlock(ox, oy, 1, chH);
+        this.placeBlock(ox + chW - 1, oy, 1, chH);
+        // Carve generous 2-tile archways on both inner faces so hero can kite through cleanly!
+        const horizDoorY = oy + Math.floor(chH / 2) - 1;
+        const vertDoorX = ox + Math.floor(chW / 2) - 1;
+        this.clearRect(doorRight ? ox + chW - 1 : ox, horizDoorY, 1, 2);
+        this.clearRect(vertDoorX, doorBottom ? oy + chH - 1 : oy, 2, 1);
+        // Also open outer flank doorway so chambers are never dead-ends
+        this.clearRect(doorRight ? ox : ox + chW - 1, horizDoorY, 1, 2);
+        // Central stone sarcophagus plinth inside chamber
+        if (rng.chance(0.75)) {
+          this.placeBlock(ox + 3, oy + 2, 2, 2);
         }
+      };
+
+      buildChamber(5, 4, true, true);
+      buildChamber(w - 5 - chW, 4, false, true);
+      buildChamber(5, h - 4 - chH, true, false);
+      buildChamber(w - 5 - chW, h - 4 - chH, false, false);
+
+      // Central Ossuary octagonal pillar ring (leaves generous center arena)
+      const oxOff = rng.int(7, 9);
+      const oyOff = rng.int(5, 6);
+      this.placeBlock(cx - oxOff, cy - 2, 2, 4);
+      this.placeBlock(cx + oxOff - 2, cy - 2, 2, 4);
+      this.placeBlock(cx - 2, cy - oyOff - 1, 4, 2);
+      this.placeBlock(cx - 2, cy + oyOff - 1, 4, 2);
+
+      torchCoords.push(
+        [9, 7],
+        [w - 9, 7],
+        [9, h - 7],
+        [w - 9, h - 7],
+        [cx - oxOff + 2, cy],
+        [cx + oxOff - 3, cy],
+        [cx, cy - oyOff + 1],
+        [cx, cy + oyOff - 2],
+        [cx - 5, 4],
+        [cx + 5, h - 5],
+      );
+    } else if (biome === 'caldera') {
+      // Floor -3: Open Volcanic Amphitheater ringed by basalt buttresses & fast side ridge kiting lanes
+      const ringRx = Math.floor(w * 0.31);
+      const ringRy = Math.floor(h * 0.31);
+      const buttressCount = 10;
+      const phaseOffset = rng.range(0, (Math.PI * 2) / buttressCount);
+      for (let i = 0; i < buttressCount; i++) {
+        const a = (i * Math.PI * 2) / buttressCount + phaseOffset;
+        const bx = Math.round(cx + Math.cos(a) * ringRx) - 1;
+        const by = Math.round(cy + Math.sin(a) * ringRy) - 1;
+        const bw = i % 2 === 0 ? 3 : 2;
+        const bh = i % 2 === 0 ? 2 : 3;
+        this.placeBlock(bx, by, bw, bh);
+        torchCoords.push([
+          Math.max(2, Math.min(w - 3, Math.round(cx + Math.cos(a) * (ringRx - 2)))),
+          Math.max(2, Math.min(h - 3, Math.round(cy + Math.sin(a) * (ringRy - 2)))),
+        ]);
       }
-    };
 
-    // Inner sanctuary ring — 4 sturdy 2x2 pillars framing the center
-    placeBlock(cx - 7, cy - 6, 2, 2);
-    placeBlock(cx + 5, cy - 6, 2, 2);
-    placeBlock(cx - 7, cy + 4, 2, 2);
-    placeBlock(cx + 5, cy + 4, 2, 2);
+      // Twin inner obsidian cover spikes flanking the open volcanic pit (for diagonal Dragon wave dodging!)
+      const pitOff = rng.int(6, 8);
+      this.placeBlock(cx - pitOff, cy - 1, 2, 2);
+      this.placeBlock(cx + pitOff - 2, cy - 1, 2, 2);
 
-    // Outer choke-point L-walls (tactical Magic Wall & Dragon-dodge cover)
-    placeBlock(7, 6, 4, 2);
-    placeBlock(7, 8, 2, 3);
+      // Fast outer ridge stone baffles near top/bottom perimeter
+      this.placeBlock(cx - 2, 4, 4, 1);
+      this.placeBlock(cx - 2, h - 5, 4, 1);
 
-    placeBlock(w - 11, 6, 4, 2);
-    placeBlock(w - 9, 8, 2, 3);
+      torchCoords.push([cx - pitOff + 1, cy - 2], [cx + pitOff - 1, cy + 2]);
+    } else {
+      // Floor -4 (sanctum): Grand Gothic Nave with twin monumental colonnades framing a central blood-aisle & side chapels
+      const colTopY = cy - 6;
+      const colBotY = cy + 4;
+      const colStartX = 8;
+      const colEndX = w - 10;
+      const stepX = rng.int(5, 6);
 
-    placeBlock(7, h - 8, 4, 2);
-    placeBlock(7, h - 11, 2, 3);
+      for (let tx = colStartX; tx <= colEndX; tx += stepX) {
+        // Leave central transept crossing open!
+        if (Math.abs(tx - cx) <= 3) continue;
+        this.placeBlock(tx, colTopY, 2, 2);
+        this.placeBlock(tx, colBotY, 2, 2);
+        torchCoords.push([tx + 1, colTopY + 2], [tx + 1, colBotY - 1]);
+      }
 
-    placeBlock(w - 11, h - 8, 4, 2);
-    placeBlock(w - 9, h - 11, 2, 3);
+      // Side Chapel alcoves along north and south flanks
+      const chapelOffset = rng.int(10, 12);
+      this.placeBlock(cx - chapelOffset, 3, 2, 4);
+      this.placeBlock(cx + chapelOffset - 2, 3, 2, 4);
+      this.placeBlock(cx - chapelOffset, h - 7, 2, 4);
+      this.placeBlock(cx + chapelOffset - 2, h - 7, 2, 4);
 
-    // Mid-wing stone buttresses
-    placeBlock(cx - 1, 5, 2, 2);
-    placeBlock(cx - 1, h - 7, 2, 2);
-    placeBlock(5, cy - 1, 2, 2);
-    placeBlock(w - 7, cy - 1, 2, 2);
+      // West & East Gothic Altar screens with twin flanking doors
+      this.placeBlock(5, cy - 3, 2, 6);
+      this.placeBlock(w - 7, cy - 3, 2, 6);
+      torchCoords.push([7, cy], [w - 8, cy], [cx, 4], [cx, h - 5]);
+    }
 
-    // 3. Place warm flickering dungeon torches near pillars and walls
-    const torchCoords: Array<[number, number]> = [
-      [cx - 6, cy - 4],
-      [cx + 6, cy - 4],
-      [cx - 6, cy + 6],
-      [cx + 6, cy + 6],
-      [10, 8],
-      [w - 10, 8],
-      [10, h - 8],
-      [w - 10, h - 8],
-      [cx, 7],
-      [cx, h - 7],
-      [7, cy],
-      [w - 7, cy],
-    ];
+    // Always guarantee a spacious, walkable center spawn zone (±4 tiles around center)
+    this.clearRect(cx - 4, cy - 4, 9, 9);
 
+    // Register deduplicated warm torches
+    const seenTorch = new Set<string>();
     torchCoords.forEach(([tx, ty], i) => {
+      const clampedX = Math.max(2, Math.min(w - 3, tx));
+      const clampedY = Math.max(2, Math.min(h - 3, ty));
+      const key = `${clampedX},${clampedY}`;
+      if (seenTorch.has(key)) return;
+      seenTorch.add(key);
       this.torches.push({
-        x: (tx + 0.5) * this.tileSize,
-        y: (ty + 0.5) * this.tileSize,
-        radius: 170,
+        x: (clampedX + 0.5) * this.tileSize,
+        y: (clampedY + 0.5) * this.tileSize,
+        radius: biome === 'caldera' ? 190 : 170,
         flickerPhase: i * 1.37,
       });
     });
 
-    // 4. Perimeter monster spawn anchors (away from player start)
+    // Perimeter monster spawn anchors (always walkable & away from player start)
     const anchors: Array<[number, number]> = [
       [3, 3],
       [cx, 3],
@@ -153,6 +298,10 @@ export class DungeonMap {
       [w - 14, 3],
       [13, h - 4],
       [w - 14, h - 4],
+      [3, Math.floor(h * 0.25)],
+      [w - 4, Math.floor(h * 0.25)],
+      [3, Math.floor(h * 0.75)],
+      [w - 4, Math.floor(h * 0.75)],
     ];
     for (const [tx, ty] of anchors) {
       if (!this.isTileBlocked(tx, ty)) {
@@ -161,6 +310,10 @@ export class DungeonMap {
           y: (ty + 0.5) * this.tileSize,
         });
       }
+    }
+    // Safety fallback so spawnAnchors is never empty
+    if (this.spawnAnchors.length === 0) {
+      this.spawnAnchors.push({ x: 3.5 * this.tileSize, y: 3.5 * this.tileSize });
     }
   }
 
@@ -206,6 +359,15 @@ export class DungeonMap {
       kind,
     };
     this.tempWalls.push(wall);
+    return wall;
+  }
+
+  removeTempWall(wallId: number): TempWall | null {
+    const idx = this.tempWalls.findIndex((w) => w.id === wallId);
+    if (idx === -1) return null;
+    const wall = this.tempWalls[idx]!;
+    this.tempWallGrid[this.idx(wall.tx, wall.ty)] = 0;
+    this.tempWalls.splice(idx, 1);
     return wall;
   }
 

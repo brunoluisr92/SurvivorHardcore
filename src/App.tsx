@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { DarkMedievalMusicEngine, type MusicTheme } from './audio/music';
 import { RetroSfxEngine } from './audio/sfx';
 import { getFloorDef } from './data/floors';
-import type { BlessingId, EquipmentSlot, VocationId } from './data/types';
+import type { AbyssalSealId, BlessingId, EquipmentSlot, VocationId } from './data/types';
 import { InputManager } from './input/inputManager';
 import { GameRenderer } from './render/gameRenderer';
 import { computePlayerStats } from './sim/combat';
@@ -48,6 +48,7 @@ interface ActiveRunConfig {
   floorNumber: number;
   isPromoted: boolean;
   activeBlessings: BlessingId[];
+  activeSeals: AbyssalSealId[];
   runId: number;
 }
 
@@ -191,6 +192,7 @@ export function App() {
       startingSkills: activeRun.startingSkills,
       isPromoted: activeRun.isPromoted,
       activeBlessings: activeRun.activeBlessings,
+      activeSeals: activeRun.activeSeals,
       bestiaryKills: depot.bestiaryKills,
     });
     sim.autoLockTarget = settingsRef.current.autoLockTarget;
@@ -362,6 +364,7 @@ export function App() {
     carriedEquipment: Partial<Record<EquipmentSlot, string>>,
     carriedBackpack: InventoryStack[],
     floorNumber: number,
+    activeSeals: AbyssalSealId[] = [],
   ) => {
     const ch = getActiveCharacter(depot);
     const vocToUse = ch ? ch.vocationId : vocationId;
@@ -384,6 +387,7 @@ export function App() {
       floorNumber,
       isPromoted: vocToUse !== 'adventurer' && depot.promotedVocations.includes(vocToUse),
       activeBlessings: [...depot.activeBlessings],
+      activeSeals,
       runId: Date.now(),
     });
   };
@@ -424,8 +428,8 @@ export function App() {
         onBackToTitle={() => setScreen('landing')}
         onOpenHeroes={() => setScreen('characters')}
         onUpdateDepot={setDepot}
-        onStartRun={(vocationId, carriedEquipment, carriedBackpack, floorNumber) =>
-          launchActiveRun(vocationId, carriedEquipment, carriedBackpack, floorNumber)
+        onStartRun={(vocationId, carriedEquipment, carriedBackpack, floorNumber, activeSeals) =>
+          launchActiveRun(vocationId, carriedEquipment, carriedBackpack, floorNumber, activeSeals)
         }
       />
     );
@@ -563,9 +567,9 @@ export function App() {
               setHud(buildHudSnapshot(simRef.current));
             }
           }}
-          onDescend={() => {
+          onDescend={(extraSeals) => {
             if (simRef.current) {
-              simRef.current.descendDeeper();
+              simRef.current.descendDeeper(extraSeals);
               setHud(buildHudSnapshot(simRef.current));
             }
           }}

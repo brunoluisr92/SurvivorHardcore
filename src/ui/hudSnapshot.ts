@@ -1,5 +1,13 @@
 import { getMonsterDef } from '../data/monsters';
-import type { BlessingId, EquipmentSlot, StatusEffectType, UpgradeDef, VocationId } from '../data/types';
+import type {
+  AbyssalSealId,
+  BlessingId,
+  EquipmentSlot,
+  RelicSetId,
+  StatusEffectType,
+  UpgradeDef,
+  VocationId,
+} from '../data/types';
 import { computePlayerStats, type DerivedPlayerStats } from '../sim/combat';
 import type { GameSimulation } from '../sim/engine';
 import { findNearestInteractableProp } from '../sim/props';
@@ -64,6 +72,9 @@ export interface HudSnapshot {
   protectedByAoL: boolean;
   isPromoted: boolean;
   activeBlessings: BlessingId[];
+  activeSeals: AbyssalSealId[];
+  activeSets: RelicSetId[];
+  bloodPactActive: boolean;
   phoenixSparkAvailable: boolean;
   nearestPropLabel?: string;
   nearestPropKind?: DungeonPropKind;
@@ -73,6 +84,7 @@ export function buildHudSnapshot(sim: GameSimulation): HudSnapshot {
   const p = sim.player;
   const boss = sim.monsters.find((m) => m.isBoss && m.hp > 0);
   const nearestProp = findNearestInteractableProp(sim, 88);
+  const stats = computePlayerStats(p);
 
   return {
     phase: sim.phase,
@@ -105,7 +117,7 @@ export function buildHudSnapshot(sim: GameSimulation): HudSnapshot {
     equipment: { ...p.equipment },
     backpack: p.backpack.map((s) => ({ ...s })),
     statuses: p.statuses.map((s) => ({ type: s.type, remaining: s.remaining })),
-    stats: computePlayerStats(p),
+    stats,
     skillProgress: {
       melee: p.meleeSkill - Math.floor(p.meleeSkill),
       distance: p.distanceSkill - Math.floor(p.distanceSkill),
@@ -121,6 +133,9 @@ export function buildHudSnapshot(sim: GameSimulation): HudSnapshot {
     protectedByAoL: sim.protectedByAoL,
     isPromoted: p.isPromoted,
     activeBlessings: [...p.activeBlessings],
+    activeSeals: [...sim.activeSeals],
+    activeSets: [...stats.activeSets],
+    bloodPactActive: p.bloodPactActive,
     phoenixSparkAvailable: p.phoenixSparkAvailable,
     nearestPropLabel: nearestProp?.label,
     nearestPropKind: nearestProp?.kind,

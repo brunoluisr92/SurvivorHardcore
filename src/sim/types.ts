@@ -1,4 +1,5 @@
 import type {
+  AbyssalSealId,
   BlessingId,
   CooldownGroup,
   Direction4,
@@ -78,6 +79,10 @@ export interface PlayerState {
   isPromoted: boolean;
   /** Active Temple Blessings carried into this expedition */
   activeBlessings: BlessingId[];
+  /** Active stackable Abyssal Seal Contracts for this run */
+  activeSeals: AbyssalSealId[];
+  /** True when Blood Pact Frenzy Keystone is active (<40% HP trigger, >65% HP release) */
+  bloodPactActive: boolean;
   /** 1-time Cheat-Death Spark granted by Blessing of the Phoenix */
   phoenixSparkAvailable: boolean;
   /** Brief post-Phoenix invulnerability timer */
@@ -195,6 +200,8 @@ export interface ProjectileEntity {
   hybridElement?: ElementType;
   /** True when rolled as a critical strike (e.g. Royal Paladin passive) */
   crit?: boolean;
+  /** True when this projectile was already spawned by Sanctified Ricochet */
+  ricochetDone?: boolean;
   /** Exact attacker label for clear death attribution (e.g. "Dragon's Fireball") */
   sourceName?: string;
   appliesStatus?: { type: StatusEffectType; duration: number; magnitude: number };
@@ -363,6 +370,15 @@ export type SimEvent =
   | { type: 'prop_destroyed'; kind: DungeonPropKind; x: number; y: number }
   | { type: 'prop_activated'; kind: DungeonPropKind; x: number; y: number; label: string }
   | { type: 'cursed_chest_unlocked'; x: number; y: number }
+  | {
+      type: 'keystone_proc';
+      keystoneId: string;
+      name: string;
+      x: number;
+      y: number;
+      colorHex: string;
+      range?: number;
+    }
   | {
       type: 'cast_failed';
       reason: 'no_mana' | 'exhausted' | 'no_rune' | 'guarded' | 'blocked';

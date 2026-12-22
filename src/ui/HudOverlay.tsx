@@ -1,6 +1,8 @@
 import { useEffect, useRef, useState } from 'react';
 import { BLESSINGS } from '../data/blessings';
 import { getItemDef } from '../data/items';
+import { ABYSSAL_SEALS } from '../data/seals';
+import { countEquippedSetPieces, getItemRelicSet, RELIC_SET_LIST, RELIC_SETS } from '../data/sets';
 import type { EquipmentSlot, ItemDef } from '../data/types';
 import { UPGRADES } from '../data/upgrades';
 import { getVocationDef } from '../data/vocations';
@@ -382,11 +384,28 @@ export function HudOverlay({
               </div>
             </div>
 
-            {/* Active Status Pills, Blessings & Prominent Shield-Break Alert */}
+            {/* Active Status Pills, Blessings, Blood Frenzy & Prominent Shield-Break Alert */}
             {(hud.statuses.length > 0 ||
               hud.activeBlessings.length > 0 ||
+              hud.bloodPactActive ||
               hud.shieldedHitsThisCycle > hud.stats.maxShieldTargets) && (
               <div style={{ display: 'flex', flexWrap: 'wrap', gap: '4px', maxWidth: '300px', paddingLeft: '4px' }}>
+                {hud.bloodPactActive && (
+                  <span
+                    style={{
+                      fontSize: '9px',
+                      padding: '2px 7px',
+                      background: 'rgba(127, 29, 29, 0.94)',
+                      border: '1px solid #facc15',
+                      color: '#fef08a',
+                      fontWeight: 700,
+                      boxShadow: '0 0 10px rgba(239,68,68,0.65)',
+                    }}
+                    title="Blood Pact Frenzy active: +35% attack speed & 20% life leech until healed above 65% HP"
+                  >
+                    ✦ BLOOD FRENZY
+                  </span>
+                )}
                 {hud.shieldedHitsThisCycle > hud.stats.maxShieldTargets && (
                   <span
                     style={{
@@ -497,6 +516,35 @@ export function HudOverlay({
                 </div>
               )}
             </div>
+
+            {/* Active Abyssal Seal Crimson Wax-Seal Pills */}
+            {hud.activeSeals.length > 0 && (
+              <div style={{ display: 'flex', flexWrap: 'wrap', justifyContent: 'center', gap: '5px' }}>
+                {hud.activeSeals.map((sid) => {
+                  const seal = ABYSSAL_SEALS[sid];
+                  return (
+                    <span
+                      key={sid}
+                      title={`${seal.name}: ${seal.penalty} | Twist: ${seal.twist} (+${Math.round(seal.goldBonus * 100)}% Gold, +${Math.round(seal.xpBonus * 100)}% XP, +${Math.round(seal.rareLootBonus * 100)}% Relics)`}
+                      style={{
+                        fontSize: '9px',
+                        fontWeight: 700,
+                        letterSpacing: '0.7px',
+                        padding: '2px 8px',
+                        borderRadius: '99px',
+                        background: 'linear-gradient(180deg, rgba(127,29,29,0.92) 0%, rgba(55,12,18,0.96) 100%)',
+                        border: `1px solid ${seal.accentColor}`,
+                        color: '#fef08a',
+                        boxShadow: '0 2px 8px rgba(0,0,0,0.7)',
+                        cursor: 'help',
+                      }}
+                    >
+                      ✦ {seal.shortLabel}
+                    </span>
+                  );
+                })}
+              </div>
+            )}
 
             {hud.bossSpawned && !hud.bossDefeated && hud.bossMaxHp > 0 && (
               <div
@@ -819,6 +867,33 @@ export function HudOverlay({
                         {item.description}
                       </div>
 
+                      {(() => {
+                        const rset = getItemRelicSet(item.id);
+                        if (!rset) return null;
+                        const worn = countEquippedSetPieces(hud.equipment, rset.id);
+                        const isActive = worn >= 2;
+                        return (
+                          <div
+                            style={{
+                              borderTop: '1px solid rgba(200,155,60,0.28)',
+                              paddingTop: '5px',
+                              marginTop: '6px',
+                              fontSize: '9.5px',
+                            }}
+                          >
+                            <div style={{ display: 'flex', justifyContent: 'space-between', color: rset.accentColor, fontWeight: 700 }}>
+                              <span>SET: {rset.name.toUpperCase()}</span>
+                              <span style={{ color: isActive ? '#4ade80' : '#9c92aa' }}>
+                                {worn}/2 {isActive ? '✦ ACTIVE' : ''}
+                              </span>
+                            </div>
+                            <div style={{ color: isActive ? '#86efac' : '#9c92aa', marginTop: '2px', lineHeight: 1.25 }}>
+                              (2pc) {rset.bonus2pcLabel}
+                            </div>
+                          </div>
+                        );
+                      })()}
+
                       {hoveredItem.isFromBag && item.category === 'equipment' && item.slot && (
                         <div style={{ borderTop: '1px solid rgba(200,155,60,0.28)', paddingTop: '5px', marginTop: '6px', display: 'flex', flexWrap: 'wrap', gap: '6px', fontSize: '9px' }}>
                           {diffs.map((d) => (
@@ -1112,15 +1187,54 @@ export function HudOverlay({
                       </div>
                     </div>
 
+                    {(() => {
+                      const wornSets = RELIC_SET_LIST.map((s) => ({
+                        def: s,
+                        count: countEquippedSetPieces(hud.equipment, s.id),
+                      })).filter((entry) => entry.count > 0);
+                      if (wornSets.length === 0) return null;
+                      return (
+                        <div className="rpg-well" style={{ padding: '6px', fontSize: '9px', display: 'flex', flexDirection: 'column', gap: '4px' }}>
+                          <div style={{ color: 'var(--ui-gold-bright)' }}>RELIC SETS</div>
+                          {wornSets.map(({ def, count }) => {
+                            const active = count >= 2;
+                            return (
+                              <div key={def.id} style={{ lineHeight: 1.25 }}>
+                                <div style={{ display: 'flex', justifyContent: 'space-between', color: def.accentColor, fontWeight: 700 }}>
+                                  <span>{def.name}</span>
+                                  <span style={{ color: active ? '#4ade80' : '#9c92aa' }}>
+                                    {count}/2{active ? ' ✦' : ''}
+                                  </span>
+                                </div>
+                                <div style={{ color: active ? '#86efac' : '#8a809c', fontSize: '8.5px' }}>
+                                  {RELIC_SETS[def.id].bonus2pcLabel}
+                                </div>
+                              </div>
+                            );
+                          })}
+                        </div>
+                      );
+                    })()}
+
                     {activeUpgrades.length > 0 && (
                       <div className="rpg-well" style={{ padding: '6px', maxHeight: '86px', overflowY: 'auto', fontSize: '9px' }}>
                         <div style={{ color: 'var(--ui-gold-bright)', marginBottom: '3px' }}>ACTIVE MASTERIES</div>
                         {activeUpgrades.map(([uid, count]) => {
                           const def = UPGRADES.find((u) => u.id === uid);
+                          const isKs = Boolean(def?.isKeystone);
                           return (
-                            <div key={uid} style={{ display: 'flex', justifyContent: 'space-between', color: '#d4cedb', marginBottom: '2px' }}>
-                              <span>{def?.name ?? uid}</span>
-                              <span style={{ color: '#f0c75e' }}>{'★'.repeat(count)}</span>
+                            <div
+                              key={uid}
+                              style={{
+                                display: 'flex',
+                                justifyContent: 'space-between',
+                                color: isKs ? '#fef08a' : '#d4cedb',
+                                fontWeight: isKs ? 700 : 400,
+                                marginBottom: '2px',
+                              }}
+                            >
+                              <span>{isKs ? `✦ ${def?.name ?? uid}` : (def?.name ?? uid)}</span>
+                              <span style={{ color: '#f0c75e' }}>{isKs ? 'KEYSTONE' : '★'.repeat(count)}</span>
                             </div>
                           );
                         })}

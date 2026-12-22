@@ -1,7 +1,9 @@
 import { getBestiaryDamageMult } from '../data/bestiary';
 import { getItemDef } from '../data/items';
 import { getMonsterDef } from '../data/monsters';
-import type { ElementType, StatusEffectType } from '../data/types';
+import { computeSealModifiers } from '../data/seals';
+import { getActiveRelicSets } from '../data/sets';
+import type { ElementType, RelicSetId, StatusEffectType } from '../data/types';
 import { getVocationDef } from '../data/vocations';
 import type { GameSimulation } from './engine';
 import type { MonsterEntity, PlayerState } from './types';
@@ -30,6 +32,11 @@ export interface DerivedPlayerStats {
   maxShieldTargets: number;
   critChance: number;
   weaponRangeMult: number;
+  energyIceDamageMult: number;
+  critLifeLeechPct: number;
+  hitLifeLeechPct: number;
+  meleeIgniteBurn: boolean;
+  activeSets: RelicSetId[];
   elementalOverride?: ElementType;
   hybridElement?: ElementType;
   wandManaCost: number;
@@ -141,6 +148,32 @@ export function computePlayerStats(player: PlayerState): DerivedPlayerStats {
   const hasRadiantLantern = hasStatus(player.statuses, 'light');
   const hasShrineFury = hasStatus(player.statuses, 'shrine_fury');
   const hasShrineMana = hasStatus(player.statuses, 'shrine_mana');
+
+  // 2-Piece Relic Set Bonuses
+  const activeSets = getActiveRelicSets(player.equipment);
+  const hasDragonscaleSet = activeSets.includes('dragonscale_vanguard');
+  const hasSovereignSet = activeSets.includes('sovereign_of_night');
+  const hasTempestSet = activeSets.includes('tempest_archmage');
+  const hasWindwalkerSet = activeSets.includes('windwalker_ranger');
+
+  if (hasDragonscaleSet) fireResist += 0.2;
+  if (hasSovereignSet) speedBonus += 18;
+
+  // Stackable Abyssal Seal Contracts
+  const sealMods = computeSealModifiers(player.activeSeals ?? []);
+  const baseMaxShield = isEliteKnight ? 3 : 2;
+  const maxShieldTargets =
+    sealMods.maxShieldOverride !== null
+      ? Math.min(baseMaxShield, sealMods.maxShieldOverride)
+      : baseMaxShield;
+
+  const baseManaCostMult = (1 - manaConsUp * 0.12) * heavyPenaltyMana * (hasTempestSet ? 0.85 : 1.0);
+  const baseCrit =
+    (isRoyalPaladin ? 0.12 : 0) +
+    (hasRadiantLantern ? 0.08 + sealMods.lanternCritBonus : 0) +
+    (hasShrineFury ? 0.2 : 0) +
+    (hasWindwalkerSet ? 0.15 : 0);
+
   return {
     maxHp: Math.round(baseMaxHp * phoenixMult),
     maxMana: voc.baseMana + lvlBonus * voc.manaPerLevel + maxManaBonus,
@@ -158,13 +191,18 @@ export function computePlayerStats(player: PlayerState): DerivedPlayerStats {
     energyResist: Math.min(0.85, energyResist),
     physicalResist: Math.min(0.75, physicalResist),
     manaRegenBonus: manaRegenBonus + (hasShrineMana ? 18 : 0),
-    attackSpeedMult: 1 + meleeUp * 0.08 + distUp * 0.09,
+    attackSpeedMult: 1 + meleeUp * 0.08 + distUp * 0.09 + (player.bloodPactActive ? 0.35 : 0),
     cooldownMult,
-    manaCostMult: Math.max(0.6, (1 - manaConsUp * 0.12) * heavyPenaltyMana),
+    manaCostMult: Math.max(0.5, baseManaCostMult),
     potionMult: 1 + discUp * 0.15,
-    maxShieldTargets: isEliteKnight ? 3 : 2,
-    critChance: (isRoyalPaladin ? 0.12 : 0) + (hasRadiantLantern ? 0.08 : 0) + (hasShrineFury ? 0.2 : 0),
-    weaponRangeMult: isRoyalPaladin ? 1.2 : 1.0,
+    maxShieldTargets,
+    critChance: Math.min(0.95, baseCrit),
+    weaponRangeMult: (isRoyalPaladin ? 1.2 : 1.0) * (hasWindwalkerSet ? 1.2 : 1.0),
+    energyIceDamageMult: hasTempestSet ? 1.25 : 1.0,
+    critLifeLeechPct: hasSovereignSet ? 0.12 : 0,
+    hitLifeLeechPct: player.bloodPactActive ? 0.2 : 0,
+    meleeIgniteBurn: hasDragonscaleSet,
+    activeSets,
     elementalOverride,
     hybridElement,
     wandManaCost,
@@ -173,6 +211,47 @@ export function computePlayerStats(player: PlayerState): DerivedPlayerStats {
     protectsLootOnDeath,
     hasEquipmentMagicShield,
   };
+}
+
+/**
+ * Returns true when the player is positioned diagonally relative to a monster's facing
+ * (rewarding classic Tibia diagonal Dragon-kiting for the Diagonal Duelist Keystone).
+ */
+export function isPlayerDiagonalToMonster(player: PlayerState, m: MonsterEntity): boolean {
+  const dx = Math.abs(player.x - m.x);
+  const dy = Math.abs(player.y - m.y);
+  if (dx < 10 || dy < 10) return false;
+  const ratio = Math.min(dx, dy) / Math.max(dx, dy);
+  return ratio >= 0.42;
+}
+
+/**
+ * Evaluates the Diagonal Duelist Keystone when targeting an Elite Champion or Raid Boss.
+ * Returns extra crit chance (+0.40) and trims 1.5s off Haste cooldown on proc!
+ */
+export function evaluateDiagonalDuelist(sim: GameSimulation, target: MonsterEntity): number {
+  const p = sim.player;
+  if ((p.upgradeStacks['keystone_diagonal_duelist'] ?? 0) <= 0) return 0;
+  if (!target.isBoss && !target.eliteAffix) return 0;
+  if (!isPlayerDiagonalToMonster(p, target)) return 0;
+
+  if ((p.spellCooldowns['haste'] ?? 0) > 0) {
+    p.spellCooldowns['haste'] = Math.max(0, p.spellCooldowns['haste']! - 1.5);
+    if (p.spellCooldowns['haste'] <= 0) delete p.spellCooldowns['haste'];
+  }
+  if (sim.diagonalDuelistCooldown <= 0) {
+    sim.diagonalDuelistCooldown = 1.6;
+    sim.emit({
+      type: 'keystone_proc',
+      keystoneId: 'keystone_diagonal_duelist',
+      name: 'DIAGONAL DUELIST!',
+      x: p.x,
+      y: p.y,
+      colorHex: '#facc15',
+      range: 54,
+    });
+  }
+  return 0.4;
 }
 
 export function hasStatus(
@@ -249,6 +328,26 @@ export function applyDamageToPlayer(
 
       if (blockRoll >= remaining) {
         sim.emit({ type: 'shield_blocked', x: player.x, y: player.y });
+        // Bastion Riposte Keystone: every Shield Block unleashes a 90px retaliatory steel shockwave!
+        if ((player.upgradeStacks['keystone_bastion_riposte'] ?? 0) > 0) {
+          const riposteDmg = Math.max(16, Math.round(stats.shieldDef * 1.6));
+          const nearby: MonsterEntity[] = [];
+          sim.spatialHash.queryRadius(player.x, player.y, 90, nearby);
+          for (const m of nearby) {
+            if (m.hp <= 0) continue;
+            const ang = Math.atan2(m.y - player.y, m.x - player.x);
+            applyDamageToMonster(sim, m, riposteDmg, 'physical', ang, 115, false);
+          }
+          sim.emit({
+            type: 'keystone_proc',
+            keystoneId: 'keystone_bastion_riposte',
+            name: 'BASTION RIPOSTE!',
+            x: player.x,
+            y: player.y,
+            colorHex: '#93c5fd',
+            range: 90,
+          });
+        }
         return 0;
       }
       remaining = Math.max(0, remaining - blockRoll * 0.65);
@@ -309,6 +408,40 @@ export function applyDamageToPlayer(
       element,
       manaAbsorbed: true,
     });
+
+    // Storm Conduit Keystone: whenever Arcane Shield absorbs damage, discharge Chain Lightning onto up to 3 nearby foes!
+    if (
+      manaDrained > 0 &&
+      (player.upgradeStacks['keystone_storm_conduit'] ?? 0) > 0 &&
+      sim.stormConduitCooldown <= 0
+    ) {
+      sim.stormConduitCooldown = 0.45;
+      const nearby: MonsterEntity[] = [];
+      sim.spatialHash.queryRadius(player.x, player.y, 185, nearby);
+      const targets = nearby
+        .filter((m) => m.hp > 0 && !hasStatus(m.statuses, 'invisible'))
+        .sort(
+          (a, b) =>
+            Math.hypot(a.x - player.x, a.y - player.y) - Math.hypot(b.x - player.x, b.y - player.y),
+        )
+        .slice(0, 3);
+      if (targets.length > 0) {
+        const arcDmg = Math.max(24, Math.round(manaDrained * 0.85 + stats.magicLevel * 2.2));
+        for (const t of targets) {
+          const ang = Math.atan2(t.y - player.y, t.x - player.x);
+          applyDamageToMonster(sim, t, arcDmg, 'energy', ang, 60, false);
+        }
+        sim.emit({
+          type: 'keystone_proc',
+          keystoneId: 'keystone_storm_conduit',
+          name: 'STORM CONDUIT!',
+          x: player.x,
+          y: player.y,
+          colorHex: '#38bdf8',
+          range: 155,
+        });
+      }
+    }
 
     const overflow = Math.max(0, finalDamage - damageBlocked);
     if (player.mana <= 0) {
@@ -485,6 +618,20 @@ export function applyDamageToMonster(
       element,
       crit: isCrit,
     });
+
+    // Blood Pact Frenzy (20% hit leech) & Sovereign of Night 2pc (+12% crit leech)
+    const pStats = computePlayerStats(sim.player);
+    let leechTotal = 0;
+    if (pStats.hitLifeLeechPct > 0) {
+      leechTotal += Math.max(1, Math.round(hpDamage * pStats.hitLifeLeechPct));
+    }
+    if (isCrit && pStats.critLifeLeechPct > 0) {
+      leechTotal += Math.max(1, Math.round(hpDamage * pStats.critLifeLeechPct));
+    }
+    if (leechTotal > 0 && sim.player.hp > 0 && sim.player.hp < sim.player.maxHp) {
+      sim.player.hp = Math.min(sim.player.maxHp, sim.player.hp + leechTotal);
+      sim.emit({ type: 'heal', target: 'player', x: sim.player.x, y: sim.player.y, amount: leechTotal });
+    }
   }
 
   // Raid Boss 50% HP Phase II Enrage transition!

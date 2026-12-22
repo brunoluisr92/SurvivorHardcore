@@ -2,8 +2,9 @@ import { useEffect, useState } from 'react';
 import { BLESSINGS } from '../data/blessings';
 import { getFloorDef } from '../data/floors';
 import { getItemDef } from '../data/items';
+import { ABYSSAL_SEAL_LIST, MAX_ACTIVE_SEALS } from '../data/seals';
 import { getSpellDef } from '../data/spells';
-import type { ChosenVocationId, EquipmentSlot, SpellDef, UpgradeDef } from '../data/types';
+import type { AbyssalSealId, ChosenVocationId, EquipmentSlot, SpellDef, UpgradeDef } from '../data/types';
 import { UPGRADES } from '../data/upgrades';
 import { VOCATIONS } from '../data/vocations';
 import { getSpellHotkeyLabel } from '../input/inputManager';
@@ -24,13 +25,6 @@ const SHRINE_ITEMS = [
   'rune_frost_nova',
   'rune_vitality',
   'rune_barrier',
-  'stealth_ring',
-  'serpent_sword',
-  'wand_of_inferno',
-  'elven_crossbow',
-  'glacial_rod',
-  'dragon_shield',
-  'boots_of_haste',
   'amulet_of_loss',
 ];
 
@@ -261,10 +255,13 @@ export function LevelUpModal({
           }}
         >
           {choices.map((u, idx) => {
-            const color = TAG_COLOR[u.tag] ?? '#f0c75e';
+            const isKeystone = Boolean(u.isKeystone);
+            const color = isKeystone ? '#facc15' : (TAG_COLOR[u.tag] ?? '#f0c75e');
             const currentStacks = hud.upgradeStacks[u.id] ?? 0;
             const roman = ['I', 'II', 'III'][idx] ?? `${idx + 1}`;
-            const pips = `${'★'.repeat(currentStacks + 1)}${'☆'.repeat(Math.max(0, u.maxStacks - currentStacks - 1))}`;
+            const pips = isKeystone
+              ? '✦ KEYSTONE'
+              : `${'★'.repeat(currentStacks + 1)}${'☆'.repeat(Math.max(0, u.maxStacks - currentStacks - 1))}`;
             return (
               <button
                 key={u.id}
@@ -280,7 +277,13 @@ export function LevelUpModal({
                   gap: '10px',
                   color: '#ede7f3',
                   minHeight: '220px',
-                  borderColor: `${color}88`,
+                  borderColor: isKeystone ? '#facc15' : `${color}88`,
+                  background: isKeystone
+                    ? 'radial-gradient(ellipse at 50% 0%, rgba(250, 204, 21, 0.24) 0%, rgba(28, 20, 12, 0.96) 58%, rgba(14, 10, 18, 0.99) 100%)'
+                    : undefined,
+                  boxShadow: isKeystone
+                    ? '0 0 26px rgba(250, 204, 21, 0.35), inset 0 0 18px rgba(250, 204, 21, 0.14)'
+                    : undefined,
                 }}
               >
                 {/* Tarot Top Crest */}
@@ -290,11 +293,11 @@ export function LevelUpModal({
                       fontFamily: 'var(--font-title)',
                       fontSize: '11px',
                       fontWeight: 700,
-                      color: '#f3d078',
+                      color: isKeystone ? '#fef08a' : '#f3d078',
                       letterSpacing: '1.5px',
                     }}
                   >
-                    ARCANA {roman}
+                    {isKeystone ? '✦ GOLDEN KEYSTONE' : `ARCANA ${roman}`}
                   </span>
                   <span
                     style={{
@@ -303,7 +306,7 @@ export function LevelUpModal({
                       padding: '2px 8px',
                       borderRadius: '99px',
                       border: `1px solid ${color}`,
-                      background: `${color}1e`,
+                      background: isKeystone ? 'rgba(250, 204, 21, 0.22)' : `${color}1e`,
                       color,
                       display: 'inline-flex',
                       alignItems: 'center',
@@ -311,8 +314,8 @@ export function LevelUpModal({
                       letterSpacing: '0.8px',
                     }}
                   >
-                    {renderTagIcon(u.tag, color)}
-                    {u.tag.toUpperCase()}
+                    {renderTagIcon(isKeystone ? 'mastery' : u.tag, color)}
+                    {isKeystone ? 'KEYSTONE' : u.tag.toUpperCase()}
                   </span>
                 </div>
 
@@ -668,8 +671,20 @@ export function ShrineModal({
   onClose: () => void;
   onBuy: (itemId: string) => void;
   onExtract: () => void;
-  onDescend: () => void;
+  onDescend: (extraSeals?: AbyssalSealId[]) => void;
 }) {
+  const [extraSeals, setExtraSeals] = useState<AbyssalSealId[]>([]);
+  const totalSelectedSeals = hud.activeSeals.length + extraSeals.length;
+
+  const toggleExtraSeal = (sealId: AbyssalSealId) => {
+    if (hud.activeSeals.includes(sealId)) return;
+    setExtraSeals((prev) => {
+      if (prev.includes(sealId)) return prev.filter((id) => id !== sealId);
+      if (hud.activeSeals.length + prev.length >= MAX_ACTIVE_SEALS) return prev;
+      return [...prev, sealId];
+    });
+  };
+
   const getOwnedCount = (itemId: string) => {
     const inBag = hud.backpack.filter((s) => s.itemId === itemId).reduce((a, s) => a + s.count, 0);
     const equipped = Object.values(hud.equipment).includes(itemId);
@@ -758,7 +773,56 @@ export function ShrineModal({
           })}
         </div>
 
-        <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '12px', marginTop: '14px' }}>
+        <div style={{ fontSize: '11px', color: '#b5acc2', marginTop: '6px' }}>
+          Sanctuary Shrines stock potions, runes, food &amp; Amulet of Loss only — chase Relics drop from Raid Bosses, Elites &amp; Cursed Strongboxes.
+        </div>
+
+        {/* Optional Mid-Run Seal Cracking before Descending Deeper */}
+        <div className="rpg-well" style={{ padding: '8px 10px', marginTop: '10px', borderColor: 'rgba(239, 68, 68, 0.45)' }}>
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '6px' }}>
+            <span style={{ fontSize: '10px', fontWeight: 700, color: '#fca5a5', letterSpacing: '0.8px' }}>
+              CRACK ABYSSAL SEALS FOR FLOOR -{hud.floorNumber + 1} ({totalSelectedSeals}/{MAX_ACTIVE_SEALS})
+            </span>
+            <span style={{ fontSize: '10px', color: '#f0c75e' }}>Optional +Gold / +XP / +Relic Odds</span>
+          </div>
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: '6px' }}>
+            {ABYSSAL_SEAL_LIST.map((seal) => {
+              const alreadyActive = hud.activeSeals.includes(seal.id);
+              const pending = extraSeals.includes(seal.id);
+              const maxed = !alreadyActive && !pending && totalSelectedSeals >= MAX_ACTIVE_SEALS;
+              return (
+                <button
+                  key={seal.id}
+                  type="button"
+                  disabled={alreadyActive || maxed}
+                  onClick={() => toggleExtraSeal(seal.id)}
+                  title={`${seal.name}: ${seal.penalty} | Twist: ${seal.twist}`}
+                  className={alreadyActive || pending ? 'rpg-gold-frame' : 'rpg-frame'}
+                  style={{
+                    padding: '6px 7px',
+                    textAlign: 'left',
+                    cursor: alreadyActive || maxed ? 'default' : 'pointer',
+                    opacity: maxed ? 0.42 : 1,
+                    borderColor: alreadyActive || pending ? seal.accentColor : undefined,
+                    background:
+                      alreadyActive || pending
+                        ? 'rgba(127, 29, 29, 0.35)'
+                        : 'rgba(16, 12, 22, 0.9)',
+                  }}
+                >
+                  <div style={{ fontSize: '9.5px', fontWeight: 700, color: alreadyActive || pending ? '#fef08a' : seal.accentColor }}>
+                    {alreadyActive ? '✓ ' : pending ? '+ ' : ''}{seal.shortLabel}
+                  </div>
+                  <div style={{ fontSize: '9px', color: '#f0c75e', marginTop: '2px' }}>
+                    +{Math.round(seal.goldBonus * 100)}% GP • +{Math.round(seal.rareLootBonus * 100)}% Relics
+                  </div>
+                </button>
+              );
+            })}
+          </div>
+        </div>
+
+        <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '12px', marginTop: '12px' }}>
           <button
             type="button"
             onClick={onExtract}
@@ -782,7 +846,7 @@ export function ShrineModal({
 
           <button
             type="button"
-            onClick={onDescend}
+            onClick={() => onDescend(extraSeals.length > 0 ? extraSeals : undefined)}
             className="rpg-gold-frame rpg-cta"
             style={{
               padding: '14px',

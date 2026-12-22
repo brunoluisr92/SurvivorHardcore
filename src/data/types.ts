@@ -12,6 +12,34 @@ export type ChosenVocationId = 'knight' | 'sorcerer' | 'paladin' | 'druid';
 
 export type BlessingId = 'preservation' | 'phoenix' | 'wisdom';
 
+export type AbyssalSealId = 'tight_box' | 'arcane_drought' | 'pitch_black' | 'blood_moon';
+
+export interface AbyssalSealDef {
+  id: AbyssalSealId;
+  name: string;
+  shortLabel: string;
+  accentColor: string;
+  penalty: string;
+  twist: string;
+  goldBonus: number;
+  xpBonus: number;
+  rareLootBonus: number;
+}
+
+export type RelicSetId =
+  | 'dragonscale_vanguard'
+  | 'sovereign_of_night'
+  | 'tempest_archmage'
+  | 'windwalker_ranger';
+
+export interface RelicSetDef {
+  id: RelicSetId;
+  name: string;
+  accentColor: string;
+  pieceIds: string[];
+  bonus2pcLabel: string;
+}
+
 export type BiomeId = 'catacombs' | 'necropolis' | 'caldera' | 'sanctum';
 
 export type CooldownGroup = 'attack' | 'healing' | 'support' | 'potion';
@@ -266,6 +294,8 @@ export interface UpgradeDef {
   vocation: VocationId | 'shared' | VocationId[];
   maxStacks: number;
   tag: 'offense' | 'defense' | 'utility' | 'mastery';
+  /** Build-warping Golden Keystone Arcana (guaranteed at milestone levels 3, 6, 10, 14+) */
+  isKeystone?: boolean;
 }
 
 export interface WavePhase {

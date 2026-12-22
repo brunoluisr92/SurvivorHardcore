@@ -9,6 +9,7 @@ import {
   TilingSprite,
 } from 'pixi.js';
 import { getItemDef } from '../data/items';
+import { computeSealModifiers } from '../data/seals';
 import type { ElementType, VocationId } from '../data/types';
 import { computePlayerStats, hasStatus } from '../sim/combat';
 import type { GameSimulation } from '../sim/engine';
@@ -1276,6 +1277,26 @@ export class GameRenderer {
           });
           this.spawnParticles(ev.x, ev.y - 6, 26, 0xf0c75e, 0xfef9c3, 155, 'spark');
           if (this.enableShake) this.triggerShake(4.2, 0.2);
+          break;
+        }
+
+        case 'keystone_proc': {
+          const col = Number.parseInt(ev.colorHex.replace('#', ''), 16) || 0xf0c75e;
+          this.spawnFloatingText(`✦ ${ev.name}`, ev.x, ev.y - 42, ev.colorHex, 12, 1.15, 1.4);
+          this.bursts.push({
+            kind: 'radial',
+            x: ev.x,
+            y: ev.y,
+            angle: 0,
+            range: ev.range ?? 80,
+            spread: 0,
+            color: col,
+            glow: 0xfef08a,
+            age: 0,
+            maxAge: 0.42,
+          });
+          this.spawnParticles(ev.x, ev.y - 6, 18, col, 0xfef08a, 145, 'spark');
+          if (this.enableShake) this.triggerShake(3.6, 0.14);
           break;
         }
 
@@ -2839,8 +2860,10 @@ export class GameRenderer {
     ctx.globalCompositeOperation = 'source-over';
     ctx.clearRect(0, 0, lw, lh);
 
-    // Base ambient dungeon darkness
-    ctx.fillStyle = `rgba(9, 7, 13, ${sim.floor.ambientDarkness})`;
+    // Base ambient dungeon darkness (+ Seal of Pitch Black deep cathedral darkness!)
+    const sealMods = computeSealModifiers(sim.activeSeals);
+    const effectiveDarkness = Math.min(0.92, sim.floor.ambientDarkness + sealMods.darknessBonus);
+    ctx.fillStyle = `rgba(9, 7, 13, ${effectiveDarkness})`;
     ctx.fillRect(0, 0, lw, lh);
 
     // Cut soft warm radial pools for player lantern (+ utevo lux!) and wall torches
