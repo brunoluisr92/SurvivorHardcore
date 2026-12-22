@@ -117,6 +117,7 @@ export function computePlayerStats(player: PlayerState): DerivedPlayerStats {
   let speedMult = 1;
   for (const st of player.statuses) {
     if (st.type === 'haste') speedMult += st.magnitude;
+    if (st.type === 'shrine_fury') speedMult += 0.25;
     if (st.type === 'paralyze') speedMult -= st.magnitude;
     if (st.type === 'eagle_eye') speedMult -= 0.22;
   }
@@ -138,6 +139,8 @@ export function computePlayerStats(player: PlayerState): DerivedPlayerStats {
   const heavyPenaltyMana = isMage && heavyArmorCount > 0 ? 1 + heavyArmorCount * 0.15 : 1;
 
   const hasRadiantLantern = hasStatus(player.statuses, 'light');
+  const hasShrineFury = hasStatus(player.statuses, 'shrine_fury');
+  const hasShrineMana = hasStatus(player.statuses, 'shrine_mana');
   return {
     maxHp: Math.round(baseMaxHp * phoenixMult),
     maxMana: voc.baseMana + lvlBonus * voc.manaPerLevel + maxManaBonus,
@@ -154,13 +157,13 @@ export function computePlayerStats(player: PlayerState): DerivedPlayerStats {
     deathResist: Math.min(0.85, deathResist),
     energyResist: Math.min(0.85, energyResist),
     physicalResist: Math.min(0.75, physicalResist),
-    manaRegenBonus,
+    manaRegenBonus: manaRegenBonus + (hasShrineMana ? 18 : 0),
     attackSpeedMult: 1 + meleeUp * 0.08 + distUp * 0.09,
     cooldownMult,
     manaCostMult: Math.max(0.6, (1 - manaConsUp * 0.12) * heavyPenaltyMana),
     potionMult: 1 + discUp * 0.15,
     maxShieldTargets: isEliteKnight ? 3 : 2,
-    critChance: (isRoyalPaladin ? 0.12 : 0) + (hasRadiantLantern ? 0.08 : 0),
+    critChance: (isRoyalPaladin ? 0.12 : 0) + (hasRadiantLantern ? 0.08 : 0) + (hasShrineFury ? 0.2 : 0),
     weaponRangeMult: isRoyalPaladin ? 1.2 : 1.0,
     elementalOverride,
     hybridElement,

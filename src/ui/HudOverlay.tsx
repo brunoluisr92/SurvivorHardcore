@@ -65,6 +65,8 @@ const STATUS_LABELS: Record<string, { label: string; color: string }> = {
   regen: { label: 'REGEN', color: '#34d399' },
   light: { label: 'LANTERN +8% CRIT', color: '#facc15' },
   purify_ward: { label: 'PURIFIED', color: '#4ade80' },
+  shrine_fury: { label: 'FURY +20% CRIT', color: '#f97316' },
+  shrine_mana: { label: 'MANA WELL', color: '#38bdf8' },
   paralyze: { label: 'PARALYZED', color: '#a855f7' },
   poison: { label: 'POISONED', color: '#4ade80' },
   burn: { label: 'BURNING', color: '#f97316' },
@@ -215,6 +217,22 @@ export function HudOverlay({
     for (const w of map.tempWalls) {
       ctx.fillStyle = w.kind === 'wild_growth' ? '#4ade80' : '#38bdf8';
       ctx.fillRect(w.tx * scaleX, w.ty * scaleY, Math.ceil(scaleX), Math.ceil(scaleY));
+    }
+
+    // Plot intact Cursed Chests & Buff Shrines on the minimap
+    for (const prop of sim.props) {
+      if (prop.kind === 'barrel' || prop.state === 'used' || prop.state === 'destroyed') continue;
+      const rx = (prop.x / map.widthPx) * canvas.width;
+      const ry = (prop.y / map.heightPx) * canvas.height;
+      ctx.fillStyle =
+        prop.kind === 'cursed_chest'
+          ? '#f97316'
+          : prop.kind === 'shrine_heal'
+            ? '#4ade80'
+            : prop.kind === 'shrine_mana'
+              ? '#38bdf8'
+              : '#facc15';
+      ctx.fillRect(rx - 2, ry - 2, 4, 4);
     }
 
     // Plot rare floor loot as gleaming golden pips
@@ -969,6 +987,38 @@ export function HudOverlay({
           </div>
         )}
       </div>
+
+      {/* Proximity Interact Banner for Cursed Strongboxes & Dungeon Buff Shrines */}
+      {hud.nearestPropLabel && hud.phase === 'playing' && (
+        <div
+          style={{
+            position: 'fixed',
+            left: '50%',
+            bottom: touchControlsActive ? '94px' : '126px',
+            transform: 'translateX(-50%)',
+            zIndex: 18,
+            pointerEvents: 'none',
+          }}
+        >
+          <div
+            className="rpg-cathedral-bar"
+            style={{
+              padding: '6px 14px',
+              fontSize: '11.5px',
+              fontWeight: 700,
+              color: hud.nearestPropKind === 'cursed_chest' ? '#fca5a5' : '#fef08a',
+              borderColor: hud.nearestPropKind === 'cursed_chest' ? '#ef4444' : '#f0c75e',
+              letterSpacing: '0.6px',
+              whiteSpace: 'nowrap',
+            }}
+          >
+            [T] OR CLICK —{' '}
+            {hud.nearestPropKind === 'cursed_chest'
+              ? `UNSEAL ${hud.nearestPropLabel.toUpperCase()} (AMBUSH!)`
+              : `ACTIVATE ${hud.nearestPropLabel.toUpperCase()}`}
+          </div>
+        </div>
+      )}
 
       {/* BOTTOM CONTROLS: Desktop Baroque Action Bar OR Landscape Mobile Twin-Thumb Touch HUD */}
       {touchControlsActive ? (

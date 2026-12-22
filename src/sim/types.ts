@@ -119,9 +119,34 @@ export interface MonsterEntity {
   isBoss: boolean;
   hitFlashTimer: number;
   animTimer: number;
+  /** Brief attack/cast pose timer for Boss dual-pose sprites & monster forward lunge! */
+  attackAnimTimer?: number;
+  attackAngle?: number;
+  /** Non-null when this monster is a Cursed Chest Strongbox guardian tethered to prop.id */
+  cursedChestId?: number;
   attackCooldowns: Record<string, number>;
   telegraph: TelegraphState | null;
   statuses: ActiveStatusEffect[];
+}
+
+export type DungeonPropKind =
+  | 'barrel'
+  | 'cursed_chest'
+  | 'shrine_heal'
+  | 'shrine_mana'
+  | 'shrine_fury';
+
+export interface DungeonPropEntity {
+  id: number;
+  kind: DungeonPropKind;
+  x: number;
+  y: number;
+  radius: number;
+  /** Barrels break in 1 hit; chests/shrines track state */
+  state: 'intact' | 'active_ambush' | 'used' | 'destroyed';
+  /** Number of living ambush guardians remaining for an active Cursed Chest */
+  guardiansRemaining: number;
+  label: string;
 }
 
 export interface ProjectileEntity {
@@ -200,6 +225,8 @@ export interface InputFrame {
   clickTarget?: Vec2;
   /** Cycle locked target (TAB key / Mobile Cycle button) */
   cycleTarget?: boolean;
+  /** Interact with nearest Cursed Chest or Buff Shrine ([T] key) */
+  interactProp?: boolean;
   /** When true (e.g. mobile press-and-drag skill aim), bypass locked-target snapping and honor aimWorldX/Y strictly */
   manualAimOverride?: boolean;
   /** Optional per-action aim override when released from mobile drag-aim */
@@ -306,6 +333,9 @@ export type SimEvent =
   | { type: 'level_up'; level: number; choices: UpgradeDef[] }
   | { type: 'boss_spawned'; monsterId: string; name: string; announcement: string }
   | { type: 'floor_cleared'; floorNumber: number }
+  | { type: 'prop_destroyed'; kind: DungeonPropKind; x: number; y: number }
+  | { type: 'prop_activated'; kind: DungeonPropKind; x: number; y: number; label: string }
+  | { type: 'cursed_chest_unlocked'; x: number; y: number }
   | {
       type: 'cast_failed';
       reason: 'no_mana' | 'exhausted' | 'no_rune' | 'guarded' | 'blocked';

@@ -1,0 +1,303 @@
+import { getItemDef } from '../data/items';
+import { removeStatus, applyStatus } from './combat';
+import type { GameSimulation } from './engine';
+import type { DungeonPropEntity, DungeonPropKind } from './types';
+
+const FLOOR_CURSED_GUARDIANS: Record<number, string[]> = {
+  1: ['skeleton', 'minotaur_archer', 'cyclops', 'dread_eye'],
+  2: ['vampire', 'necromancer', 'banshee', 'skeleton'],
+  3: ['magma_elemental', 'venom_wyvern', 'dragon', 'cyclops'],
+  4: ['hellhound', 'shadow_warlock', 'vampire', 'dragon'],
+};
+
+const FLOOR_CURSED_RELICS: Record<number, string[]> = {
+  1: ['serpent_sword', 'dragon_shield', 'boots_of_haste', 'wand_of_inferno', 'elven_crossbow', 'glacial_rod', 'dwarven_ring'],
+  2: ['vampire_shield', 'crown_armor', 'boots_of_haste', 'shadow_spellbook', 'time_ring', 'stealth_ring'],
+  3: ['fire_axe', 'dragon_scale_mail', 'wand_of_starstorm', 'mastermind_shield', 'might_ring'],
+  4: ['demon_armor', 'magic_plate_armor', 'golden_boots', 'whispering_boots', 'solar_bow', 'mastermind_shield'],
+};
+
+const SHRINE_CATALOG: Array<{ kind: DungeonPropKind; label: string }> = [
+  { kind: 'shrine_heal', label: 'Healing Fountain' },
+  { kind: 'shrine_mana', label: 'Arcane Mana Well' },
+  { kind: 'shrine_fury', label: 'Shrine of Fury' },
+];
+
+export function spawnFloorProps(sim: GameSimulation): void {
+  sim.props = [];
+  const map = sim.map;
+  const ts = map.tileSize;
+  const center = map.getCenterPx();
+
+  const placed: Array<{ x: number; y: number }> = [{ x: center.x, y: center.y }];
+
+  const pickSpot = (minDistCenter: number, minDistProp: number): { x: number; y: number } | null => {
+    for (let attempt = 0; attempt < 90; attempt++) {
+      const tx = sim.rng.int(3, map.widthTiles - 4);
+      const ty = sim.rng.int(3, map.heightTiles - 4);
+      if (map.isTileBlocked(tx, ty)) continue;
+      // Keep 1-tile breathing room from wall corners so chests/shrines are always reachable
+      if (
+        map.isTileBlocked(tx - 1, ty) &&
+        map.isTileBlocked(tx + 1, ty) &&
+        map.isTileBlocked(tx, ty - 1) &&
+        map.isTileBlocked(tx, ty + 1)
+      ) {
+        continue;
+      }
+      const x = tx * ts + ts * 0.5;
+      const y = ty * ts + ts * 0.5;
+      if (Math.hypot(x - center.x, y - center.y) < minDistCenter) continue;
+      if (placed.some((p) => Math.hypot(x - p.x, y - p.y) < minDistProp)) continue;
+      placed.push({ x, y });
+      return { x, y };
+    }
+    return null;
+  };
+
+  // 1. Spawn 2 Cursed Strongboxes (Hardcore Strongbox ambush chests)
+  for (let i = 0; i < 2; i++) {
+    const pos = pickSpot(150, 180);
+    if (!pos) continue;
+    sim.props.push({
+      id: sim.allocateEntityId(),
+      kind: 'cursed_chest',
+      x: pos.x,
+      y: pos.y,
+      radius: 18,
+      state: 'intact',
+      guardiansRemaining: 0,
+      label: 'Cursed Strongbox',
+    });
+  }
+
+  // 2. Spawn 2 distinct 1-Time Dungeon Buff Shrines
+  const shuffledShrines = [...SHRINE_CATALOG];
+  for (let i = shuffledShrines.length - 1; i > 0; i--) {
+    const j = sim.rng.int(0, i);
+    [shuffledShrines[i], shuffledShrines[j]] = [shuffledShrines[j]!, shuffledShrines[i]!];
+  }
+  for (let i = 0; i < 2; i++) {
+    const pick = shuffledShrines[i]!;
+    const pos = pickSpot(135, 165);
+    if (!pos) continue;
+    sim.props.push({
+      id: sim.allocateEntityId(),
+      kind: pick.kind,
+      x: pos.x,
+      y: pos.y,
+      radius: 18,
+      state: 'intact',
+      guardiansRemaining: 0,
+      label: pick.label,
+    });
+  }
+
+  // 3. Spawn 8 Destructible Barrels / Crypt Urns across dungeon corridors
+  for (let i = 0; i < 8; i++) {
+    const pos = pickSpot(95, 92);
+    if (!pos) continue;
+    sim.props.push({
+      id: sim.allocateEntityId(),
+      kind: 'barrel',
+      x: pos.x,
+      y: pos.y,
+      radius: 15,
+      state: 'intact',
+      guardiansRemaining: 0,
+      label: 'Supply Barrel',
+    });
+  }
+}
+
+export function tryBreakBarrelsInArea(
+  sim: GameSimulation,
+  cx: number,
+  cy: number,
+  radius: number,
+): number {
+  let broken = 0;
+  for (const prop of sim.props) {
+    if (prop.kind !== 'barrel' || prop.state !== 'intact') continue;
+    const dist = Math.hypot(prop.x - cx, prop.y - cy);
+    if (dist <= radius + prop.radius) {
+      prop.state = 'destroyed';
+      broken += 1;
+      sim.emit({ type: 'prop_destroyed', kind: 'barrel', x: prop.x, y: prop.y });
+
+      // Drop emergency Gold, Food, or Potion!
+      const roll = sim.rng.next();
+      if (roll < 0.42) {
+        const gold = sim.rng.int(10, 26) + (sim.floor.floorNumber - 1) * 8;
+        sim.spawnLootDrop(prop.x, prop.y, 'gold', gold, true);
+      } else if (roll < 0.74) {
+        const foodId = sim.rng.chance(0.5) ? 'meat' : 'ham';
+        sim.spawnLootDrop(prop.x, prop.y, foodId, 1, false);
+      } else {
+        const potId = sim.rng.chance(0.55) ? 'health_potion' : 'mana_potion';
+        sim.spawnLootDrop(prop.x, prop.y, potId, 1, false);
+      }
+    }
+  }
+  return broken;
+}
+
+export function findNearestInteractableProp(
+  sim: GameSimulation,
+  maxDist = 82,
+): DungeonPropEntity | null {
+  let best: DungeonPropEntity | null = null;
+  let bestDist = maxDist;
+  for (const prop of sim.props) {
+    if (prop.kind === 'barrel' || prop.state !== 'intact') continue;
+    const d = Math.hypot(prop.x - sim.player.x, prop.y - sim.player.y);
+    if (d <= bestDist) {
+      bestDist = d;
+      best = prop;
+    }
+  }
+  return best;
+}
+
+export function tryInteractPropAtWorld(
+  sim: GameSimulation,
+  worldX: number,
+  worldY: number,
+): boolean {
+  for (const prop of sim.props) {
+    if (prop.kind === 'barrel' || prop.state !== 'intact') continue;
+    const clickDist = Math.hypot(prop.x - worldX, prop.y - worldY);
+    if (clickDist <= prop.radius + 20) {
+      const playerDist = Math.hypot(prop.x - sim.player.x, prop.y - sim.player.y);
+      if (playerDist <= 115) {
+        return activateProp(sim, prop);
+      }
+      sim.emit({
+        type: 'cast_failed',
+        reason: 'blocked',
+        x: prop.x,
+        y: prop.y,
+        label: 'MOVE CLOSER!',
+      });
+      return true;
+    }
+  }
+  return false;
+}
+
+export function tryInteractNearestProp(sim: GameSimulation): boolean {
+  const nearest = findNearestInteractableProp(sim, 88);
+  if (!nearest) return false;
+  return activateProp(sim, nearest);
+}
+
+export function activateProp(sim: GameSimulation, prop: DungeonPropEntity): boolean {
+  if (prop.state !== 'intact' || prop.kind === 'barrel') return false;
+  const p = sim.player;
+
+  if (prop.kind === 'shrine_heal') {
+    prop.state = 'used';
+    const healAmt = Math.round(p.maxHp * 0.7);
+    p.hp = Math.min(p.maxHp, p.hp + healAmt);
+    removeStatus(p.statuses, 'poison');
+    removeStatus(p.statuses, 'burn');
+    removeStatus(p.statuses, 'drunk');
+    removeStatus(p.statuses, 'paralyze');
+    sim.emit({ type: 'heal', target: 'player', x: p.x, y: p.y, amount: healAmt });
+    sim.emit({ type: 'prop_activated', kind: prop.kind, x: prop.x, y: prop.y, label: 'HEALING FOUNTAIN!' });
+    sim.emit({
+      type: 'server_log',
+      tone: 'system',
+      text: `Healing Fountain restores +${healAmt} HP and cleanses all afflictions!`,
+    });
+    return true;
+  }
+
+  if (prop.kind === 'shrine_mana') {
+    prop.state = 'used';
+    const mpAmt = Math.round(p.maxMana * 0.75);
+    p.mana = Math.min(p.maxMana, p.mana + mpAmt);
+    applyStatus(p.statuses, 'shrine_mana', 12.0, 18);
+    sim.emit({ type: 'potion_used', kind: 'mp', x: p.x, y: p.y, amount: mpAmt });
+    sim.emit({ type: 'prop_activated', kind: prop.kind, x: prop.x, y: prop.y, label: 'ARCANE MANA WELL!' });
+    sim.emit({
+      type: 'server_log',
+      tone: 'system',
+      text: `Arcane Mana Well restores +${mpAmt} MP and surges Mana Regen for 12s!`,
+    });
+    return true;
+  }
+
+  if (prop.kind === 'shrine_fury') {
+    prop.state = 'used';
+    applyStatus(p.statuses, 'shrine_fury', 20.0, 0.2);
+    sim.emit({ type: 'prop_activated', kind: prop.kind, x: prop.x, y: prop.y, label: 'SHRINE OF FURY!' });
+    sim.emit({
+      type: 'server_log',
+      tone: 'raid',
+      text: 'Shrine of Fury ignites! +25% Movement Speed & +20% Critical Strike chance for 20s!',
+    });
+    return true;
+  }
+
+  if (prop.kind === 'cursed_chest') {
+    prop.state = 'active_ambush';
+    const floorIdx = Math.max(1, Math.min(4, sim.floor.floorNumber));
+    const pool = FLOOR_CURSED_GUARDIANS[floorIdx] ?? FLOOR_CURSED_GUARDIANS[1]!;
+    const count = floorIdx >= 3 ? 4 : 3;
+    prop.guardiansRemaining = count;
+
+    for (let i = 0; i < count; i++) {
+      const a = (i * Math.PI * 2) / count + sim.rng.range(-0.25, 0.25);
+      const gx = prop.x + Math.cos(a) * 62;
+      const gy = prop.y + Math.sin(a) * 62;
+      const defId = sim.rng.pick(pool);
+      const m = sim.spawnMonster(defId, gx, gy);
+      m.cursedChestId = prop.id;
+    }
+
+    sim.emit({ type: 'prop_activated', kind: prop.kind, x: prop.x, y: prop.y, label: 'CURSED AMBUSH!' });
+    sim.emit({
+      type: 'server_log',
+      tone: 'raid',
+      text: `CURSED STRONGBOX UNSEALED! Slay all ${count} Cursed Guardians to unlock its Relic!`,
+    });
+    return true;
+  }
+
+  return false;
+}
+
+export function handleCursedGuardianKilled(sim: GameSimulation, chestId: number): void {
+  const chest = sim.props.find((p) => p.id === chestId && p.kind === 'cursed_chest');
+  if (!chest || chest.state !== 'active_ambush') return;
+
+  chest.guardiansRemaining = Math.max(0, chest.guardiansRemaining - 1);
+  if (chest.guardiansRemaining > 0) return;
+
+  // All Cursed Guardians slain — unlock the Strongbox & burst out guaranteed Relic + Gold + Runes!
+  chest.state = 'used';
+  sim.emit({ type: 'cursed_chest_unlocked', x: chest.x, y: chest.y });
+
+  const floorIdx = Math.max(1, Math.min(4, sim.floor.floorNumber));
+  const relicPool = FLOOR_CURSED_RELICS[floorIdx] ?? FLOOR_CURSED_RELICS[1]!;
+  const relicId = sim.rng.pick(relicPool);
+  const relicDef = getItemDef(relicId);
+
+  const goldAmt = sim.rng.int(65, 115) + (floorIdx - 1) * 45;
+  sim.spawnLootDrop(chest.x - 16, chest.y + 8, 'gold', goldAmt, true);
+
+  const runeId = sim.rng.pick(['rune_fireball', 'rune_frost_nova', 'rune_death', 'rune_vitality']);
+  sim.spawnLootDrop(chest.x + 16, chest.y + 8, runeId, 2, false);
+
+  if (relicDef) {
+    sim.spawnLootDrop(chest.x, chest.y - 10, relicDef.id, 1, false);
+    sim.emit({ type: 'loot_dropped', itemId: relicDef.id, isRare: true, x: chest.x, y: chest.y - 10 });
+  }
+
+  sim.emit({
+    type: 'server_log',
+    tone: 'loot',
+    text: `CURSED STRONGBOX UNLOCKED! Claim your ${relicDef?.name ?? 'Relic'}, ${goldAmt} gp, and runes!`,
+  });
+}

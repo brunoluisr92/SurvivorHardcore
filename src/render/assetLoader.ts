@@ -28,16 +28,24 @@ export interface SpriteBundle {
   giant_spider: Texture;
   dragon: Texture;
   cinderlord: Texture;
+  cinderlord_attack: Texture;
   vampire: Texture;
   necromancer: Texture;
   banshee: Texture;
   arch_lich: Texture;
+  arch_lich_attack: Texture;
   magma_elemental: Texture;
   venom_wyvern: Texture;
   pyre_wyrm: Texture;
+  pyre_wyrm_attack: Texture;
   hellhound: Texture;
   shadow_warlock: Texture;
   abyssal_overlord: Texture;
+  abyssal_overlord_attack: Texture;
+  propBarrel: Texture | null;
+  propCursedChest: Texture | null;
+  propShrineHeal: Texture | null;
+  propShrineFury: Texture | null;
   priestess_lyssa: Texture;
   merchant_aldric: Texture;
   cathedralBg: Texture | null;
@@ -525,6 +533,19 @@ export async function loadSpriteBundle(): Promise<SpriteBundle> {
   const druid =
     (await tryLoadManifestTexture(manifest.sprites['druid'], 'linear')) ?? createSorcererSprite();
 
+  const cinderlord =
+    (await tryLoadManifestTexture(manifest.sprites['cinderlord'], 'linear')) ??
+    createDragonSprite(true);
+  const archLich =
+    (await tryLoadManifestTexture(manifest.sprites['arch_lich'], 'linear')) ??
+    createDragonSprite(true);
+  const pyreWyrm =
+    (await tryLoadManifestTexture(manifest.sprites['pyre_wyrm'], 'linear')) ??
+    createDragonSprite(true);
+  const abyssalOverlord =
+    (await tryLoadManifestTexture(manifest.sprites['abyssal_overlord'], 'linear')) ??
+    createDragonSprite(true);
+
   return {
     adventurer,
     adventurer_attack:
@@ -576,9 +597,10 @@ export async function loadSpriteBundle(): Promise<SpriteBundle> {
       createGiantSpiderSprite(),
     dragon:
       (await tryLoadManifestTexture(manifest.sprites['dragon'], 'linear')) ?? createDragonSprite(false),
-    cinderlord:
-      (await tryLoadManifestTexture(manifest.sprites['cinderlord'], 'linear')) ??
-      createDragonSprite(true),
+    cinderlord,
+    cinderlord_attack:
+      (await tryLoadManifestTexture('/assets/sprites/cinderlord_attack.png', 'linear')) ??
+      cinderlord,
     vampire:
       (await tryLoadManifestTexture(manifest.sprites['vampire'], 'linear')) ?? createSkeletonSprite(),
     necromancer:
@@ -586,24 +608,31 @@ export async function loadSpriteBundle(): Promise<SpriteBundle> {
       createSorcererSprite(),
     banshee:
       (await tryLoadManifestTexture(manifest.sprites['banshee'], 'linear')) ?? createSkeletonSprite(),
-    arch_lich:
-      (await tryLoadManifestTexture(manifest.sprites['arch_lich'], 'linear')) ?? createDragonSprite(true),
+    arch_lich: archLich,
+    arch_lich_attack:
+      (await tryLoadManifestTexture('/assets/sprites/arch_lich_attack.png', 'linear')) ?? archLich,
     magma_elemental:
       (await tryLoadManifestTexture(manifest.sprites['magma_elemental'], 'linear')) ??
       createCyclopsSprite(),
     venom_wyvern:
       (await tryLoadManifestTexture(manifest.sprites['venom_wyvern'], 'linear')) ??
       createDragonSprite(false),
-    pyre_wyrm:
-      (await tryLoadManifestTexture(manifest.sprites['pyre_wyrm'], 'linear')) ?? createDragonSprite(true),
+    pyre_wyrm: pyreWyrm,
+    pyre_wyrm_attack:
+      (await tryLoadManifestTexture('/assets/sprites/pyre_wyrm_attack.png', 'linear')) ?? pyreWyrm,
     hellhound:
       (await tryLoadManifestTexture(manifest.sprites['hellhound'], 'linear')) ?? createRatSprite(),
     shadow_warlock:
       (await tryLoadManifestTexture(manifest.sprites['shadow_warlock'], 'linear')) ??
       createSorcererSprite(),
-    abyssal_overlord:
-      (await tryLoadManifestTexture(manifest.sprites['abyssal_overlord'], 'linear')) ??
-      createDragonSprite(true),
+    abyssal_overlord: abyssalOverlord,
+    abyssal_overlord_attack:
+      (await tryLoadManifestTexture('/assets/sprites/abyssal_overlord_attack.png', 'linear')) ??
+      abyssalOverlord,
+    propBarrel: await tryLoadManifestTexture('/assets/sprites/prop_barrel.png', 'linear'),
+    propCursedChest: await tryLoadManifestTexture('/assets/sprites/prop_cursed_chest.png', 'linear'),
+    propShrineHeal: await tryLoadManifestTexture('/assets/sprites/prop_shrine_heal.png', 'linear'),
+    propShrineFury: await tryLoadManifestTexture('/assets/sprites/prop_shrine_fury.png', 'linear'),
     priestess_lyssa:
       (await tryLoadManifestTexture(manifest.sprites['priestess_lyssa'], 'linear')) ??
       createSorcererSprite(),

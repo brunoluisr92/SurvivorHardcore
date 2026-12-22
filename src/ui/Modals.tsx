@@ -1172,6 +1172,7 @@ export function PauseModal({
                 ['V • F • SHIFT', 'Purify • Radiant Lantern (+8% Crit) • Haste'],
                 ['Q / E', 'Health & Mana Potions'],
                 ['Z X C G B • R', 'Runes (Walls aim at cursor) • Ring Swap'],
+                ['T / Click', 'Unseal Cursed Strongboxes & Buff Shrines'],
                 ['ENTER', 'Toggle Catacombs Chat on / off'],
               ].map(([k, desc]) => (
                 <div key={k} className="rpg-well" style={{ padding: '5px 8px', display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '8px', fontSize: '11px' }}>

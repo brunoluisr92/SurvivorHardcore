@@ -9,6 +9,7 @@ import {
   removeStatus,
 } from './combat';
 import type { GameSimulation } from './engine';
+import { tryBreakBarrelsInArea } from './props';
 import type { MonsterEntity } from './types';
 
 export type ActionResult = 'executed' | 'on_cooldown' | 'unavailable';
@@ -616,6 +617,7 @@ function executeSpellEffect(
   const frostUp = player.upgradeStacks['frost_mastery'] ?? 0;
 
   if (spell.shape === 'radial') {
+    tryBreakBarrelsInArea(sim, player.x, player.y, effRange);
     sim.spatialHash.queryRadius(player.x, player.y, effRange, nearby);
     for (const m of nearby) {
       const angle = Math.atan2(m.y - player.y, m.x - player.x);
@@ -643,6 +645,12 @@ function executeSpellEffect(
   }
 
   if (spell.shape === 'cone') {
+    tryBreakBarrelsInArea(
+      sim,
+      player.x + Math.cos(aimAngle) * (effRange * 0.55),
+      player.y + Math.sin(aimAngle) * (effRange * 0.55),
+      effRange * 0.55,
+    );
     sim.spatialHash.queryRadius(player.x, player.y, effRange, nearby);
     for (const m of nearby) {
       const dx = m.x - player.x;
@@ -693,6 +701,7 @@ function executeSpellEffect(
     const cx = dist > effRange ? player.x + (dx / dist) * effRange : targetX;
     const cy = dist > effRange ? player.y + (dy / dist) * effRange : targetY;
 
+    tryBreakBarrelsInArea(sim, cx, cy, effSpread);
     sim.spatialHash.queryRadius(cx, cy, effSpread, nearby);
     for (const m of nearby) {
       const angle = Math.atan2(m.y - cy, m.x - cx);

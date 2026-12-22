@@ -148,9 +148,8 @@ export function BestiaryDrawer({ depot, onUpdateProfile, onInspectItem, onTabCha
                           src={`/assets/sprites/${mid}.png`}
                           alt={def.name}
                           style={{
-                            width: '44px',
-                            height: '44px',
-                            imageRendering: 'pixelated',
+                            width: '48px',
+                            height: '48px',
                             objectFit: 'contain',
                             filter: kills === 0 ? 'brightness(0.18) contrast(1.4)' : 'none',
                           }}

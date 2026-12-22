@@ -32,11 +32,19 @@ import {
   removeStatus,
 } from './combat';
 import { DungeonMap } from './mapGrid';
+import {
+  handleCursedGuardianKilled,
+  spawnFloorProps,
+  tryBreakBarrelsInArea,
+  tryInteractNearestProp,
+  tryInteractPropAtWorld,
+} from './props';
 import { SeededRng } from './rng';
 import { SpatialHash } from './spatialHash';
 import type {
   BufferedAction,
   CorpseEntity,
+  DungeonPropEntity,
   GroundFieldEntity,
   InputFrame,
   InventoryStack,
@@ -120,6 +128,7 @@ export class GameSimulation {
   groundFields: GroundFieldEntity[] = [];
   corpses: CorpseEntity[] = [];
   lootDrops: LootDropEntity[] = [];
+  props: DungeonPropEntity[] = [];
 
   phase: RunPhase = 'playing';
   elapsedTime = 0;
@@ -287,6 +296,52 @@ export class GameSimulation {
     this.player.hp = initialStats.maxHp;
     this.player.maxMana = initialStats.maxMana;
     this.player.mana = initialStats.maxMana;
+
+    spawnFloorProps(this);
+  }
+
+  allocateEntityId(): number {
+    return this.nextEntityId++;
+  }
+
+  spawnLootDrop(x: number, y: number, itemId: string, count: number, isGold: boolean): void {
+    if (isGold) {
+      const nearbyGold = this.lootDrops.find((d) => d.isGold && Math.hypot(d.x - x, d.y - y) <= 28);
+      if (nearbyGold) {
+        nearbyGold.count += count;
+        nearbyGold.label = `${nearbyGold.count} gp`;
+        nearbyGold.age = 0;
+        return;
+      }
+      this.lootDrops.push({
+        id: this.nextEntityId++,
+        x,
+        y,
+        itemId: 'gold',
+        count,
+        isGold: true,
+        isRare: false,
+        age: 0,
+        colorHex: '#F0C75E',
+        label: `${count} gp`,
+      });
+      return;
+    }
+    const def = getItemDef(itemId);
+    if (!def) return;
+    const isRare = def.rarity === 'rare' || def.rarity === 'epic' || def.rarity === 'legendary';
+    this.lootDrops.push({
+      id: this.nextEntityId++,
+      x,
+      y,
+      itemId: def.id,
+      count,
+      isGold: false,
+      isRare,
+      age: 0,
+      colorHex: def.colorHex,
+      label: def.name,
+    });
   }
 
   emit(event: SimEvent): void {
@@ -361,9 +416,15 @@ export class GameSimulation {
     this.tickTimers(dt);
     this.map.tickTempWalls(dt);
 
-    // 2. Smart Target-Lock (TAB cycle, LMB/Tap override, Auto-Lock Nearest) & Aim Angle
+    // 2. Interactive Props ([T] / direct click on Chests & Shrines) & Smart Target-Lock
+    if (input.interactProp) {
+      tryInteractNearestProp(this);
+    }
     if (input.clickTarget) {
-      this.tryLockTargetAt(input.clickTarget.x, input.clickTarget.y);
+      const handledProp = tryInteractPropAtWorld(this, input.clickTarget.x, input.clickTarget.y);
+      if (!handledProp) {
+        this.tryLockTargetAt(input.clickTarget.x, input.clickTarget.y);
+      }
     }
     if (input.cycleTarget) {
       this.cycleLockedTarget();
@@ -851,6 +912,7 @@ export class GameSimulation {
       };
 
       dealMelee(target, Math.round(dmg), angle, 60);
+      tryBreakBarrelsInArea(this, p.x + Math.cos(angle) * 28, p.y + Math.sin(angle) * 28, effAttackRange * 0.75);
 
       // Knight 2-target frontal sword cleave!
       if (extraTargets > 0) {
@@ -881,6 +943,9 @@ export class GameSimulation {
 
       const def = getMonsterDef(m.defId);
       if (m.hitFlashTimer > 0) m.hitFlashTimer = Math.max(0, m.hitFlashTimer - dt);
+      if (m.attackAnimTimer && m.attackAnimTimer > 0) {
+        m.attackAnimTimer = Math.max(0, m.attackAnimTimer - dt);
+      }
 
       // Tick attack cooldowns
       for (const atkId of Object.keys(m.attackCooldowns)) {
@@ -1016,6 +1081,8 @@ export class GameSimulation {
 
       if (atk.kind === 'melee') {
         m.attackCooldowns[atk.id] = atk.cooldown;
+        m.attackAnimTimer = m.isBoss ? 0.42 : 0.24;
+        m.attackAngle = angleToPlayer;
         const dmgScale = this.floor.floorNumber <= 4 ? 1.0 : 1 + (this.floor.floorNumber - 4) * 0.15;
         const raw = Math.round(this.rng.range(atk.minDamage, atk.maxDamage) * dmgScale);
         const dealt = applyDamageToPlayer(this, raw, atk.element, true, def.name);
@@ -1065,6 +1132,8 @@ export class GameSimulation {
     const def = getMonsterDef(m.defId);
     const atk = def.attacks.find((a) => a.id === telegraph.attackId);
     if (!atk) return;
+    m.attackAnimTimer = m.isBoss ? 0.55 : 0.3;
+    m.attackAngle = telegraph.angle;
     const p = this.player;
 
     if (atk.kind === 'fire_wave') {
@@ -1183,6 +1252,10 @@ export class GameSimulation {
       m.x = targetPos.x;
       m.y = targetPos.y;
       if (p.lockedTargetId === m.id) p.lockedTargetId = null;
+
+    if (m.cursedChestId !== undefined) {
+      handleCursedGuardianKilled(this, m.cursedChestId);
+    }
       this.emit({ type: 'monster_vanished', x: fromX, y: fromY, toX: m.x, toY: m.y });
       return;
     }
@@ -1317,6 +1390,7 @@ export class GameSimulation {
       }
 
       if (proj.owner === 'player') {
+        tryBreakBarrelsInArea(this, proj.x, proj.y, proj.radius + 6);
         const hits = this.spatialHash.queryRadius(proj.x, proj.y, proj.radius, this.queryScratch);
         if (hits.length > 0) {
           const angle = Math.atan2(proj.vy, proj.vx);
@@ -1446,6 +1520,10 @@ export class GameSimulation {
     const rareLootMult = getBestiaryRareLootMult(m.defId, this.getSpeciesKills(m.defId));
 
     if (p.lockedTargetId === m.id) p.lockedTargetId = null;
+
+    if (m.cursedChestId !== undefined) {
+      handleCursedGuardianKilled(this, m.cursedChestId);
+    }
 
     // Kill leech upgrades
     const manaLeech = p.upgradeStacks['mana_leech'] ?? 0;
@@ -1981,6 +2059,7 @@ export class GameSimulation {
     this.groundFields = [];
     this.corpses = [];
     this.lootDrops = [];
+    spawnFloorProps(this);
     this.floorTime = 0;
     this.bossSpawned = false;
     this.bossDefeated = false;

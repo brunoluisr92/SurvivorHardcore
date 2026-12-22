@@ -2,7 +2,8 @@ import { getMonsterDef } from '../data/monsters';
 import type { BlessingId, EquipmentSlot, StatusEffectType, UpgradeDef, VocationId } from '../data/types';
 import { computePlayerStats, type DerivedPlayerStats } from '../sim/combat';
 import type { GameSimulation } from '../sim/engine';
-import type { InventoryStack, RunPhase } from '../sim/types';
+import { findNearestInteractableProp } from '../sim/props';
+import type { DungeonPropKind, InventoryStack, RunPhase } from '../sim/types';
 
 export interface ServerLogLine {
   id: number;
@@ -62,11 +63,14 @@ export interface HudSnapshot {
   isPromoted: boolean;
   activeBlessings: BlessingId[];
   phoenixSparkAvailable: boolean;
+  nearestPropLabel?: string;
+  nearestPropKind?: DungeonPropKind;
 }
 
 export function buildHudSnapshot(sim: GameSimulation): HudSnapshot {
   const p = sim.player;
   const boss = sim.monsters.find((m) => m.isBoss && m.hp > 0);
+  const nearestProp = findNearestInteractableProp(sim, 88);
 
   return {
     phase: sim.phase,
@@ -114,5 +118,7 @@ export function buildHudSnapshot(sim: GameSimulation): HudSnapshot {
     isPromoted: p.isPromoted,
     activeBlessings: [...p.activeBlessings],
     phoenixSparkAvailable: p.phoenixSparkAvailable,
+    nearestPropLabel: nearestProp?.label,
+    nearestPropKind: nearestProp?.kind,
   };
 }

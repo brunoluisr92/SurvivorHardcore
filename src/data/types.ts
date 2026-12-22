@@ -40,7 +40,9 @@ export type StatusEffectType =
   | 'burn'
   | 'drunk'
   | 'invisible'
-  | 'purify_ward';
+  | 'purify_ward'
+  | 'shrine_fury'
+  | 'shrine_mana';
 
 export type EquipmentSlot =
   | 'helmet'

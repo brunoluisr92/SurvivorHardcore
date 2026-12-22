@@ -142,6 +142,7 @@ export class GameRenderer {
   private playerSprite!: Sprite;
   private playerAuraGraphics = new Graphics();
   private monsterSprites = new Map<number, { container: Container; sprite: Sprite; hpBar: Graphics }>();
+  private propSprites = new Map<number, { container: Container; sprite: Sprite; aura: Graphics }>();
   private wallSprites: Sprite[] = [];
   private corpseSprites = new Map<number, { sprite: Sprite; stage: 'fresh' | 'bones' }>();
   private lootSprites = new Map<number, Sprite>();
@@ -455,7 +456,13 @@ export class GameRenderer {
     this.currentFloorKey = `${sim.floor.id}_${sim.floor.floorNumber}`;
   }
 
-  private getMonsterTexture(defId: string): Texture {
+  private getMonsterTexture(defId: string, attacking = false): Texture {
+    if (attacking) {
+      if (defId === 'cinderlord') return this.sprites.cinderlord_attack;
+      if (defId === 'arch_lich') return this.sprites.arch_lich_attack;
+      if (defId === 'pyre_wyrm') return this.sprites.pyre_wyrm_attack;
+      if (defId === 'abyssal_overlord') return this.sprites.abyssal_overlord_attack;
+    }
     switch (defId) {
       case 'rat':
         return this.sprites.rat;
@@ -1182,6 +1189,53 @@ export class GameRenderer {
           );
           break;
 
+        case 'prop_destroyed': {
+          this.spawnParticles(ev.x, ev.y - 4, 14, 0x8b5a2b, 0xd97706, 120, 'dot');
+          this.spawnParticles(ev.x, ev.y - 4, 6, 0x475569, 0xe2e8f0, 95, 'spark');
+          break;
+        }
+
+        case 'prop_activated': {
+          const isCurse = ev.kind === 'cursed_chest';
+          const col = isCurse ? 0xef4444 : ev.kind === 'shrine_mana' ? 0x38bdf8 : ev.kind === 'shrine_fury' ? 0xf97316 : 0x4ade80;
+          const hex = isCurse ? '#FCA5A5' : ev.kind === 'shrine_mana' ? '#7DD3FC' : ev.kind === 'shrine_fury' ? '#FDBA74' : '#86EFAC';
+          this.spawnFloatingText(ev.label, ev.x, ev.y - 34, hex, 12, 1.3, 1.28);
+          this.bursts.push({
+            kind: 'radial',
+            x: ev.x,
+            y: ev.y,
+            angle: 0,
+            range: isCurse ? 72 : 58,
+            spread: 0,
+            color: col,
+            glow: 0xfef08a,
+            age: 0,
+            maxAge: 0.5,
+          });
+          this.spawnParticles(ev.x, ev.y - 6, 16, col, 0xfef08a, 120, 'spark');
+          if (isCurse && this.enableShake) this.triggerShake(4.5, 0.22);
+          break;
+        }
+
+        case 'cursed_chest_unlocked': {
+          this.spawnFloatingText('★ STRONGBOX UNLOCKED! ★', ev.x, ev.y - 42, '#FEF08A', 13, 1.5, 1.35);
+          this.bursts.push({
+            kind: 'radial',
+            x: ev.x,
+            y: ev.y,
+            angle: 0,
+            range: 96,
+            spread: 0,
+            color: 0xf0c75e,
+            glow: 0xfef9c3,
+            age: 0,
+            maxAge: 0.65,
+          });
+          this.spawnParticles(ev.x, ev.y - 6, 26, 0xf0c75e, 0xfef9c3, 155, 'spark');
+          if (this.enableShake) this.triggerShake(4.2, 0.2);
+          break;
+        }
+
         case 'level_up': {
           const px = this.playerSprite?.x ?? this.cameraX;
           const py = this.playerSprite?.y ?? this.cameraY;
@@ -1735,6 +1789,77 @@ export class GameRenderer {
 
     const cursorWorld = this.screenToWorld(this.cursorScreenX, this.cursorScreenY);
 
+    // Sync interactive HD-2D dungeon props (Barrels, Cursed Strongboxes, Buff Shrines)
+    const activePropIds = new Set<number>();
+    for (const prop of sim.props) {
+      if (prop.state === 'destroyed') continue;
+      activePropIds.add(prop.id);
+
+      let entry = this.propSprites.get(prop.id);
+      if (!entry) {
+        const container = new Container();
+        const aura = new Graphics();
+        const propTex =
+          prop.kind === 'barrel'
+            ? (this.sprites.propBarrel ?? this.sprites.lootBag ?? this.sprites.tileFloor)
+            : prop.kind === 'cursed_chest'
+              ? (this.sprites.propCursedChest ?? this.sprites.lootBag ?? this.sprites.tileFloor)
+              : prop.kind === 'shrine_fury'
+                ? (this.sprites.propShrineFury ?? this.sprites.tileBlessingShrine ?? this.sprites.tileFloor)
+                : (this.sprites.propShrineHeal ?? this.sprites.tileBlessingShrine ?? this.sprites.tileFloor);
+        const sprite = new Sprite(propTex);
+        sprite.anchor.set(0.5, 0.78);
+        container.addChild(aura);
+        container.addChild(sprite);
+        this.ySortedLayer.addChild(container);
+        entry = { container, sprite, aura };
+        this.propSprites.set(prop.id, entry);
+      }
+
+      const targetH = prop.kind === 'barrel' ? 38 : prop.kind === 'cursed_chest' ? 46 : 56;
+      const sc = targetH / Math.max(1, entry.sprite.texture.height);
+      entry.sprite.scale.set(sc);
+      entry.container.x = prop.x;
+      entry.container.y = prop.y;
+      entry.container.zIndex = prop.y;
+      entry.sprite.alpha = prop.state === 'used' ? 0.45 : 1;
+      entry.sprite.tint =
+        prop.state === 'used'
+          ? 0x7c728d
+          : prop.kind === 'shrine_mana'
+            ? 0x93c5fd
+            : 0xffffff;
+
+      const ag = entry.aura;
+      ag.clear();
+      ag.ellipse(0, 5, prop.kind === 'barrel' ? 14 : 19, prop.kind === 'barrel' ? 6 : 8);
+      ag.fill({ color: 0x07050a, alpha: 0.52 });
+
+      if (prop.kind !== 'barrel' && prop.state !== 'used') {
+        const pulse = 0.65 + Math.sin(sim.elapsedTime * 4.5 + prop.id) * 0.25;
+        const near = Math.hypot(prop.x - p.x, prop.y - p.y) <= 88;
+        const col =
+          prop.kind === 'cursed_chest'
+            ? 0xef4444
+            : prop.kind === 'shrine_heal'
+              ? 0x4ade80
+              : prop.kind === 'shrine_mana'
+                ? 0x38bdf8
+                : 0xf97316;
+        ag.ellipse(0, 5, near ? 27 : 22, near ? 11 : 9);
+        ag.fill({ color: col, alpha: (near ? 0.22 : 0.1) * pulse });
+        ag.stroke({ color: col, width: near ? 2.2 : 1.3, alpha: (near ? 0.95 : 0.55) * pulse });
+      }
+    }
+
+    for (const [id, entry] of this.propSprites) {
+      if (!activePropIds.has(id)) {
+        this.ySortedLayer.removeChild(entry.container);
+        entry.container.destroy({ children: true });
+        this.propSprites.delete(id);
+      }
+    }
+
     // Sync active monsters
     const activeIds = new Set<number>();
     for (const m of sim.monsters) {
@@ -1742,27 +1867,49 @@ export class GameRenderer {
       let entry = this.monsterSprites.get(m.id);
       if (!entry) {
         const container = new Container();
-        const sprite = new Sprite(this.getMonsterTexture(m.defId));
+        const sprite = new Sprite(this.getMonsterTexture(m.defId, false));
         sprite.anchor.set(0.5, 0.72);
         const hpBar = new Graphics();
         container.addChild(hpBar);
         container.addChild(sprite);
-        // Add overlay graphics on top of sprite? Keep hpBar after sprite so brackets/bars sit cleanly on top,
-        // and draw shadow inside hpBar? No — draw shadow on aura or floor, keep hpBar on top!
         container.setChildIndex(hpBar, 1);
         this.ySortedLayer.addChild(container);
         entry = { container, sprite, hpBar };
         this.monsterSprites.set(m.id, entry);
       }
 
+      // Dual-pose Boss Idle <-> Attack texture swapping + monster forward attack lunge!
+      const isAttacking = Boolean(m.telegraph) || (m.attackAnimTimer ?? 0) > 0;
+      const wantedTex = this.getMonsterTexture(m.defId, isAttacking);
+      if (entry.sprite.texture !== wantedTex) {
+        entry.sprite.texture = wantedTex;
+      }
+
       const mbob = Math.abs(Math.sin(m.animTimer * 8)) * (m.isBoss ? 3.5 : 2.2);
       const mtilt = Math.sin(m.animTimer * 8) * (m.isBoss ? 0.03 : 0.045);
-      const targetHeight = m.isBoss ? 112 : m.radius >= 23 ? 76 : m.radius >= 18 ? 56 : 44;
+      const mLunge =
+        m.attackAnimTimer && m.attackAnimTimer > 0 && m.attackAngle !== undefined
+          ? Math.sin(Math.min(1, m.attackAnimTimer / (m.isBoss ? 0.45 : 0.25)) * Math.PI) *
+            (m.isBoss ? 10 : 6)
+          : 0;
+      const lungeX = mLunge > 0 && m.attackAngle !== undefined ? Math.cos(m.attackAngle) * mLunge : 0;
+      const lungeY = mLunge > 0 && m.attackAngle !== undefined ? Math.sin(m.attackAngle) * mLunge : 0;
+      const targetHeight = m.isBoss ? 118 : m.radius >= 23 ? 78 : m.radius >= 18 ? 58 : 46;
       const mScale = targetHeight / Math.max(1, entry.sprite.texture.height);
-      const hitPunch = m.hitFlashTimer > 0 ? 1.13 : 1.0;
-      entry.container.x = m.x;
-      entry.container.y = m.y;
+      const hitPunch = m.hitFlashTimer > 0 ? 1.13 : m.telegraph ? 1.05 : 1.0;
+      entry.container.x = m.x + lungeX;
+      entry.container.y = m.y + lungeY;
       entry.container.zIndex = m.y;
+
+      // Draw crimson arcane tether chain linking active Cursed Chest Guardians to their Strongbox!
+      if (m.cursedChestId !== undefined) {
+        const chest = sim.props.find((pr) => pr.id === m.cursedChestId && pr.state === 'active_ambush');
+        if (chest) {
+          this.telegraphGraphics.moveTo(chest.x, chest.y - 10);
+          this.telegraphGraphics.lineTo(m.x, m.y - 12);
+          this.telegraphGraphics.stroke({ color: 0xef4444, width: 1.6, alpha: 0.48 });
+        }
+      }
 
       entry.sprite.y = -mbob;
       entry.sprite.scale.set(

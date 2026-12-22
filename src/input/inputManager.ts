@@ -120,6 +120,7 @@ export class InputManager {
   private queuedActionAimOverrides: Record<string, { x: number; y: number; manual: boolean }> = {};
   private queuedClickScreen: { x: number; y: number } | null = null;
   private queuedCycleTarget = false;
+  private queuedInteractProp = false;
   private virtualMoveX = 0;
   private virtualMoveY = 0;
   private virtualAimWorld: { x: number; y: number } | null = null;
@@ -150,6 +151,7 @@ export class InputManager {
     this.queuedActionAimOverrides = {};
     this.queuedClickScreen = null;
     this.queuedCycleTarget = false;
+    this.queuedInteractProp = false;
     this.virtualMoveX = 0;
     this.virtualMoveY = 0;
     this.virtualAimWorld = null;
@@ -176,6 +178,12 @@ export class InputManager {
       if (e.code === 'Tab') {
         e.preventDefault();
         this.queuedCycleTarget = true;
+        return;
+      }
+
+      if (e.code === 'KeyT') {
+        e.preventDefault();
+        this.queuedInteractProp = true;
         return;
       }
 
@@ -364,6 +372,9 @@ export class InputManager {
     const cycleTarget = this.queuedCycleTarget;
     this.queuedCycleTarget = false;
 
+    const interactProp = this.queuedInteractProp;
+    this.queuedInteractProp = false;
+
     return {
       moveX,
       moveY,
@@ -372,6 +383,7 @@ export class InputManager {
       actions,
       clickTarget,
       cycleTarget: cycleTarget || undefined,
+      interactProp: interactProp || undefined,
       manualAimOverride: this.virtualAimWorld !== null || undefined,
       actionAimOverrides,
     };
