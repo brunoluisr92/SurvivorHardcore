@@ -146,7 +146,10 @@ export class GameRenderer {
     number,
     { container: Container; sprite: Sprite; hpBar: Graphics; eliteLabel?: Text }
   >();
-  private propSprites = new Map<number, { container: Container; sprite: Sprite; aura: Graphics }>();
+  private propSprites = new Map<
+    number,
+    { container: Container; sprite: Sprite; aura: Graphics; promptText?: Text }
+  >();
   private wallSprites: Sprite[] = [];
   private corpseSprites = new Map<number, { sprite: Sprite; stage: 'fresh' | 'bones' }>();
   private lootSprites = new Map<number, Sprite>();
@@ -1938,8 +1941,25 @@ export class GameRenderer {
         sprite.anchor.set(0.5, 0.78);
         container.addChild(aura);
         container.addChild(sprite);
+        let promptText: Text | undefined;
+        if (prop.kind !== 'barrel') {
+          promptText = new Text({
+            text: prop.kind === 'cursed_chest' ? 'STAND OR [E] • UNSEAL' : 'WALK ON OR [E]',
+            style: new TextStyle({
+              fontFamily: 'Almendra, Georgia, serif',
+              fontSize: 10,
+              fontWeight: '700',
+              fill: prop.kind === 'cursed_chest' ? '#FCA5A5' : '#FEF08A',
+              stroke: { color: '#09070c', width: 3.2 },
+            }),
+          });
+          promptText.anchor.set(0.5);
+          promptText.y = -48;
+          promptText.visible = false;
+          container.addChild(promptText);
+        }
         this.ySortedLayer.addChild(container);
-        entry = { container, sprite, aura };
+        entry = { container, sprite, aura, promptText };
         this.propSprites.set(prop.id, entry);
       }
 
@@ -1964,7 +1984,8 @@ export class GameRenderer {
 
       if (prop.kind !== 'barrel' && prop.state !== 'used') {
         const pulse = 0.65 + Math.sin(sim.elapsedTime * 4.5 + prop.id) * 0.25;
-        const near = Math.hypot(prop.x - p.x, prop.y - p.y) <= 88;
+        const dist = Math.hypot(prop.x - p.x, prop.y - p.y);
+        const near = dist <= 110;
         const col =
           prop.kind === 'cursed_chest'
             ? 0xef4444
@@ -1973,9 +1994,40 @@ export class GameRenderer {
               : prop.kind === 'shrine_mana'
                 ? 0x38bdf8
                 : 0xf97316;
-        ag.ellipse(0, 5, near ? 27 : 22, near ? 11 : 9);
-        ag.fill({ color: col, alpha: (near ? 0.22 : 0.1) * pulse });
+        ag.ellipse(0, 5, near ? 28 : 22, near ? 12 : 9);
+        ag.fill({ color: col, alpha: (near ? 0.24 : 0.1) * pulse });
         ag.stroke({ color: col, width: near ? 2.2 : 1.3, alpha: (near ? 0.95 : 0.55) * pulse });
+
+        // Crisp 0.65s Stand-to-Unseal circular progress ring on Cursed Strongboxes!
+        const ch = prop.channelProgress ?? 0;
+        if (prop.kind === 'cursed_chest' && prop.state === 'intact' && ch > 0.01) {
+          const r = 34;
+          const startA = -Math.PI / 2;
+          const endA = startA + Math.PI * 2 * ch;
+          ag.circle(0, -10, r);
+          ag.stroke({ color: 0x09070c, width: 5, alpha: 0.78 });
+          ag.moveTo(Math.cos(startA) * r, -10 + Math.sin(startA) * r);
+          ag.arc(0, -10, r, startA, endA);
+          ag.stroke({ color: 0xfef08a, width: 3.2, alpha: 0.98 });
+        }
+
+        if (entry.promptText) {
+          if (prop.state === 'active_ambush') {
+            entry.promptText.visible = true;
+            entry.promptText.text = `SLAY GUARDIANS (${prop.guardiansRemaining})`;
+          } else {
+            entry.promptText.visible = near;
+            if (prop.kind === 'cursed_chest') {
+              entry.promptText.text =
+                ch > 0.05 ? `UNSEALING... ${Math.round(ch * 100)}%` : 'STAND OR [E] • UNSEAL';
+            } else {
+              entry.promptText.text = `WALK ON OR [E] • ${prop.label.toUpperCase()}`;
+            }
+          }
+          entry.promptText.y = -50 + Math.sin(sim.elapsedTime * 4 + prop.id) * 2;
+        }
+      } else if (entry.promptText) {
+        entry.promptText.visible = false;
       }
     }
 

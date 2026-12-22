@@ -1,5 +1,5 @@
 import { getItemDef } from '../data/items';
-import { removeStatus, applyStatus } from './combat';
+import { applyStatus, hasStatus, removeStatus } from './combat';
 import type { GameSimulation } from './engine';
 import type { DungeonPropEntity, DungeonPropKind } from './types';
 
@@ -189,6 +189,58 @@ export function tryInteractNearestProp(sim: GameSimulation): boolean {
   const nearest = findNearestInteractableProp(sim, 88);
   if (!nearest) return false;
   return activateProp(sim, nearest);
+}
+
+/**
+ * Zero-click laptop/trackpad-friendly dungeon prop interaction:
+ * - Buff Shrines (Healing Fountain, Arcane Mana Well, Shrine of Fury) activate smoothly on walk-over
+ *   (skipping auto-trigger only if already at full HP/MP so you never waste a Fountain accidentally).
+ * - Cursed Strongboxes unseal automatically after standing inside their ring for 0.65s
+ *   (brushing past while kiting drains progress back to 0 so you never trigger an accidental ambush).
+ */
+export function updatePropProximityInteractions(sim: GameSimulation, dt: number): void {
+  const p = sim.player;
+  for (const prop of sim.props) {
+    if (prop.kind === 'barrel' || prop.state !== 'intact') {
+      prop.channelProgress = 0;
+      continue;
+    }
+
+    const dist = Math.hypot(prop.x - p.x, prop.y - p.y);
+    if (prop.kind === 'cursed_chest') {
+      if (dist <= 54) {
+        const next = Math.min(1, (prop.channelProgress ?? 0) + dt / 0.65);
+        prop.channelProgress = next;
+        if (next >= 1) {
+          prop.channelProgress = 0;
+          activateProp(sim, prop);
+        }
+      } else if ((prop.channelProgress ?? 0) > 0) {
+        prop.channelProgress = Math.max(0, prop.channelProgress! - dt * 2.6);
+      }
+      continue;
+    }
+
+    // Buff Shrines: walk directly onto the basin (dist <= 40px) for zero-click activation
+    if (dist <= 40) {
+      if (prop.kind === 'shrine_fury') {
+        activateProp(sim, prop);
+      } else if (prop.kind === 'shrine_heal') {
+        const hasAilment =
+          hasStatus(p.statuses, 'poison') ||
+          hasStatus(p.statuses, 'burn') ||
+          hasStatus(p.statuses, 'drunk') ||
+          hasStatus(p.statuses, 'paralyze');
+        if (p.hp < p.maxHp || hasAilment) {
+          activateProp(sim, prop);
+        }
+      } else if (prop.kind === 'shrine_mana') {
+        if (p.mana < p.maxMana * 0.96) {
+          activateProp(sim, prop);
+        }
+      }
+    }
+  }
 }
 
 export function activateProp(sim: GameSimulation, prop: DungeonPropEntity): boolean {

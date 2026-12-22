@@ -664,10 +664,9 @@ function SupplyIconSlot({
         alt={title}
         style={{
           position: 'absolute',
-          inset: '2px',
-          width: 'calc(100% - 4px)',
-          height: 'calc(100% - 4px)',
-          imageRendering: 'pixelated',
+          inset: '3px',
+          width: 'calc(100% - 6px)',
+          height: 'calc(100% - 6px)',
           objectFit: 'contain',
           filter: count <= 0 ? 'grayscale(1) brightness(0.32)' : 'none',
           pointerEvents: 'none',

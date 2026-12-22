@@ -311,9 +311,8 @@ export function BestiaryDrawer({ depot, onUpdateProfile, onInspectItem, onTabCha
                       src={getItemIconUrl(rid)}
                       alt={def.name}
                       style={{
-                        width: '32px',
-                        height: '32px',
-                        imageRendering: 'pixelated',
+                        width: '36px',
+                        height: '36px',
                         objectFit: 'contain',
                         filter: found ? 'none' : 'brightness(0.18)',
                       }}

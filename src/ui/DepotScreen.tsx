@@ -515,7 +515,7 @@ export function DepotScreen({ depot, onBackToTitle, onUpdateDepot, onStartRun }:
                         <img
                           src={getItemIconUrl(def.id)}
                           alt={def.name}
-                          style={{ width: '34px', height: '34px', imageRendering: 'pixelated' }}
+                          style={{ width: '36px', height: '36px', objectFit: 'contain' }}
                         />
                       ) : (
                         <span style={{ fontSize: '9px', color: '#7c728d' }}>
@@ -599,7 +599,7 @@ export function DepotScreen({ depot, onBackToTitle, onUpdateDepot, onStartRun }:
                             <img
                               src={getItemIconUrl(stack.itemId)}
                               alt={def.name}
-                              style={{ width: '34px', height: '34px', imageRendering: 'pixelated' }}
+                              style={{ width: '36px', height: '36px', objectFit: 'contain' }}
                             />
                             <span
                               style={{
@@ -661,7 +661,7 @@ export function DepotScreen({ depot, onBackToTitle, onUpdateDepot, onStartRun }:
                             <img
                               src={getItemIconUrl(stack.itemId)}
                               alt={def.name}
-                              style={{ width: '34px', height: '34px', imageRendering: 'pixelated' }}
+                              style={{ width: '36px', height: '36px', objectFit: 'contain' }}
                             />
                             <span
                               style={{
@@ -731,7 +731,7 @@ export function DepotScreen({ depot, onBackToTitle, onUpdateDepot, onStartRun }:
                         <img
                           src={getItemIconUrl(id)}
                           alt={def.name}
-                          style={{ width: '32px', height: '32px', imageRendering: 'pixelated' }}
+                          style={{ width: '36px', height: '36px', objectFit: 'contain' }}
                         />
                         <span style={{ fontSize: '9px', color: canAfford ? '#f0c75e' : '#9c92aa' }}>
                           {def.shopPrice}g
@@ -787,7 +787,7 @@ export function DepotScreen({ depot, onBackToTitle, onUpdateDepot, onStartRun }:
                     <img
                       src={getItemIconUrl(inspected.def.id)}
                       alt={inspected.def.name}
-                      style={{ width: '32px', height: '32px', imageRendering: 'pixelated' }}
+                      style={{ width: '34px', height: '34px', objectFit: 'contain' }}
                     />
                   </div>
                   <div>

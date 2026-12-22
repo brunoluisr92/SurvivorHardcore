@@ -909,7 +909,7 @@ export function HudOverlay({
                                 <img
                                   src={getItemIconUrl(def.id)}
                                   alt={def.name}
-                                  style={{ width: '32px', height: '32px', imageRendering: 'pixelated', objectFit: 'contain' }}
+                                  style={{ width: '34px', height: '34px', objectFit: 'contain' }}
                                 />
                               ) : (
                                 <span style={{ fontSize: '9px', color: '#7c728d' }}>
@@ -955,7 +955,7 @@ export function HudOverlay({
                                 <img
                                   src={getItemIconUrl(stack.itemId)}
                                   alt={def.name}
-                                  style={{ width: '16px', height: '16px', imageRendering: 'pixelated', flexShrink: 0 }}
+                                  style={{ width: '18px', height: '18px', objectFit: 'contain', flexShrink: 0 }}
                                 />
                                 <span style={{ whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
                                   {def.name}
@@ -1160,10 +1160,9 @@ export function HudOverlay({
               whiteSpace: 'nowrap',
             }}
           >
-            [T] OR CLICK —{' '}
             {hud.nearestPropKind === 'cursed_chest'
-              ? `UNSEAL ${hud.nearestPropLabel.toUpperCase()} (AMBUSH!)`
-              : `ACTIVATE ${hud.nearestPropLabel.toUpperCase()}`}
+              ? `STAND INSIDE RING (0.6s) OR PRESS [E] — UNSEAL ${hud.nearestPropLabel.toUpperCase()} (AMBUSH!)`
+              : `WALK ONTO BASIN OR PRESS [E] — ACTIVATE ${hud.nearestPropLabel.toUpperCase()}`}
           </div>
         </div>
       )}

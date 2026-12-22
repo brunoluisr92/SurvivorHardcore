@@ -730,7 +730,7 @@ export function ShrineModal({
                 <img
                   src={getItemIconUrl(id)}
                   alt={def.name}
-                  style={{ width: '28px', height: '28px', imageRendering: 'pixelated', flexShrink: 0 }}
+                  style={{ width: '32px', height: '32px', objectFit: 'contain', flexShrink: 0 }}
                 />
                 <div style={{ flex: 1 }}>
                   <div style={{ fontSize: '10px', color: def.colorHex, display: 'flex', alignItems: 'center', gap: '6px', flexWrap: 'wrap' }}>
@@ -1172,7 +1172,7 @@ export function PauseModal({
                 ['V • F • SHIFT', 'Purify • Radiant Lantern (+8% Crit) • Haste'],
                 ['Q / E', 'Health & Mana Potions'],
                 ['Z X C G B • R', 'Runes (Walls aim at cursor) • Ring Swap'],
-                ['T / Click', 'Unseal Cursed Strongboxes & Buff Shrines'],
+                ['Walk / E / T', 'Walk onto Buff Shrines; stand 0.6s or press [E] on Cursed Chests'],
                 ['ENTER', 'Toggle Catacombs Chat on / off'],
               ].map(([k, desc]) => (
                 <div key={k} className="rpg-well" style={{ padding: '5px 8px', display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '8px', fontSize: '11px' }}>
@@ -1351,7 +1351,7 @@ export function RunEndModal({
                       filter: savedItems ? 'none' : 'grayscale(0.7)',
                     }}
                   >
-                    <img src={getItemIconUrl(s.itemId)} alt={def.name} style={{ width: '28px', height: '28px', imageRendering: 'pixelated' }} />
+                    <img src={getItemIconUrl(s.itemId)} alt={def.name} style={{ width: '32px', height: '32px', objectFit: 'contain' }} />
                     {s.count > 1 && (
                       <span style={{ position: 'absolute', bottom: '1px', right: '2px', fontSize: '8px', color: '#fef08a', textShadow: '1px 1px 0 #000' }}>
                         {s.count}

@@ -33,11 +33,13 @@ import {
 } from './combat';
 import { DungeonMap } from './mapGrid';
 import {
+  findNearestInteractableProp,
   handleCursedGuardianKilled,
   spawnFloorProps,
   tryBreakBarrelsInArea,
   tryInteractNearestProp,
   tryInteractPropAtWorld,
+  updatePropProximityInteractions,
 } from './props';
 import { SeededRng } from './rng';
 import { SpatialHash } from './spatialHash';
@@ -420,7 +422,8 @@ export class GameSimulation {
     this.tickTimers(dt);
     this.map.tickTempWalls(dt);
 
-    // 2. Interactive Props ([T] / direct click on Chests & Shrines) & Smart Target-Lock
+    // 2. Interactive Props (Walk-Over Shrines, 0.65s Stand-to-Unseal Strongboxes, Contextual [E]/[T]/Click) & Target-Lock
+    updatePropProximityInteractions(this, dt);
     if (input.interactProp) {
       tryInteractNearestProp(this);
     }
@@ -448,8 +451,15 @@ export class GameSimulation {
       }
     }
 
-    // 3. Process incoming actions & 100ms input buffer
+    // 3. Process incoming actions & 100ms input buffer (Contextual [E] opens nearby Chest/Shrine cleanly!)
+    let consumedContextualE = false;
     for (const actionId of input.actions) {
+      if (actionId === 'use_mp_potion' && !consumedContextualE && findNearestInteractableProp(this, 88)) {
+        if (tryInteractNearestProp(this)) {
+          consumedContextualE = true;
+          continue;
+        }
+      }
       const overrideAim = input.actionAimOverrides?.[actionId];
       this.actionBuffer.push({ actionId, remaining: INPUT_BUFFER_WINDOW, overrideAim });
     }

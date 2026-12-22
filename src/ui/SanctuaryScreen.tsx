@@ -789,7 +789,7 @@ export function SanctuaryScreen({
               <img
                 src="/assets/loot/loot_gold.png"
                 alt="Gold"
-                style={{ width: '16px', height: '16px', imageRendering: 'pixelated', objectFit: 'contain' }}
+                style={{ width: '18px', height: '18px', objectFit: 'contain' }}
               />
               <span style={{ fontSize: '11px', color: 'var(--ui-gold-bright)' }}>{depot.gold} gp</span>
             </div>
@@ -1226,7 +1226,7 @@ export function SanctuaryScreen({
                               <img
                                 src={getItemIconUrl(stack.itemId)}
                                 alt={def.name}
-                                style={{ width: '32px', height: '32px', imageRendering: 'pixelated' }}
+                                style={{ width: '36px', height: '36px', objectFit: 'contain' }}
                               />
                               <span
                                 style={{
@@ -1286,7 +1286,7 @@ export function SanctuaryScreen({
                               <img
                                 src={getItemIconUrl(stack.itemId)}
                                 alt={def.name}
-                                style={{ width: '32px', height: '32px', imageRendering: 'pixelated' }}
+                                style={{ width: '36px', height: '36px', objectFit: 'contain' }}
                               />
                               <span
                                 style={{
@@ -1352,7 +1352,7 @@ export function SanctuaryScreen({
                             <img
                               src={getItemIconUrl(def.id)}
                               alt={def.name}
-                              style={{ width: '34px', height: '34px', imageRendering: 'pixelated' }}
+                              style={{ width: '38px', height: '38px', objectFit: 'contain' }}
                             />
                           ) : (
                             <span style={{ fontSize: '9px', color: '#7c728d' }}>
@@ -1415,7 +1415,7 @@ export function SanctuaryScreen({
                     </div>
                   </div>
                   <div className="rpg-well" style={{ padding: '6px 12px', borderColor: '#c89b3c', display: 'flex', alignItems: 'center', gap: '7px' }}>
-                    <img src="/assets/loot/loot_gold.png" alt="Gold" style={{ width: '18px', height: '18px', imageRendering: 'pixelated' }} />
+                    <img src="/assets/loot/loot_gold.png" alt="Gold" style={{ width: '20px', height: '20px', objectFit: 'contain' }} />
                     <span style={{ fontSize: '13px', color: 'var(--ui-gold-bright)' }}>{depot.gold} gp</span>
                   </div>
                 </div>
@@ -1452,7 +1452,7 @@ export function SanctuaryScreen({
                         <img
                           src={getItemIconUrl(id)}
                           alt={def.name}
-                          style={{ width: '34px', height: '34px', imageRendering: 'pixelated', objectFit: 'contain' }}
+                          style={{ width: '38px', height: '38px', objectFit: 'contain' }}
                         />
                         <span style={{ fontSize: '9px', color: def.colorHex, textAlign: 'center', lineHeight: 1.15 }}>
                           {def.name}
@@ -1728,7 +1728,7 @@ export function SanctuaryScreen({
                     </div>
                   </div>
                   <div className="rpg-well" style={{ padding: '6px 12px', borderColor: '#c89b3c', display: 'flex', alignItems: 'center', gap: '7px' }}>
-                    <img src="/assets/loot/loot_gold.png" alt="Gold" style={{ width: '18px', height: '18px', imageRendering: 'pixelated' }} />
+                    <img src="/assets/loot/loot_gold.png" alt="Gold" style={{ width: '20px', height: '20px', objectFit: 'contain' }} />
                     <span style={{ fontSize: '13px', color: 'var(--ui-gold-bright)' }}>{depot.gold} gp</span>
                   </div>
                 </div>
@@ -1883,7 +1883,7 @@ export function SanctuaryScreen({
                       flexShrink: 0,
                     }}
                   >
-                    <img src={getItemIconUrl(inspected.def.id)} alt={inspected.def.name} style={{ width: '30px', height: '30px', imageRendering: 'pixelated', objectFit: 'contain' }} />
+                    <img src={getItemIconUrl(inspected.def.id)} alt={inspected.def.name} style={{ width: '34px', height: '34px', objectFit: 'contain' }} />
                   </div>
                   <div>
                     <div style={{ fontSize: '10px', color: inspected.def.colorHex, display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>

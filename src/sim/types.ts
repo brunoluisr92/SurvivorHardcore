@@ -168,6 +168,8 @@ export interface DungeonPropEntity {
   state: 'intact' | 'active_ambush' | 'used' | 'destroyed';
   /** Number of living ambush guardians remaining for an active Cursed Chest */
   guardiansRemaining: number;
+  /** Stand-to-unseal channel progress [0..1] for laptop zero-click Cursed Chest opening */
+  channelProgress?: number;
   label: string;
 }
 

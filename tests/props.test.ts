@@ -92,4 +92,46 @@ describe('Milestone 3.2 — Interactive Dungeon Props, Cursed Strongboxes & Boss
     const events = sim.drainEvents();
     expect(events.some((e) => e.type === 'cursed_chest_unlocked')).toBe(true);
   });
+
+  it('auto-activates Buff Shrines on walk-over (skipping Healing Fountain when already at 100% HP)', () => {
+    const sim = new GameSimulation({ vocationId: 'knight', seed: 505 });
+    const shrine = sim.props.find((p) => p.kind.startsWith('shrine_'))!;
+    shrine.kind = 'shrine_heal';
+    sim.player.x = shrine.x;
+    sim.player.y = shrine.y;
+
+    // At 100% HP & no ailments, walking over does NOT waste the Healing Fountain
+    sim.step({ moveX: 0, moveY: 0, aimWorldX: 0, aimWorldY: 0, actions: [] }, FIXED_DT);
+    expect(shrine.state).toBe('intact');
+
+    // Once injured, walking onto it activates immediately with zero clicks/keys
+    sim.player.hp = Math.round(sim.player.maxHp * 0.4);
+    sim.step({ moveX: 0, moveY: 0, aimWorldX: 0, aimWorldY: 0, actions: [] }, FIXED_DT);
+    expect(shrine.state).toBe('used');
+    expect(sim.player.hp).toBeGreaterThan(sim.player.maxHp * 0.9);
+  });
+
+  it('unseals a Cursed Strongbox automatically after 0.65s standing inside its ring, or immediately via contextual [E]', () => {
+    const sim = new GameSimulation({ vocationId: 'knight', seed: 506 });
+    const chests = sim.props.filter((p) => p.kind === 'cursed_chest');
+    const c1 = chests[0]!;
+    const c2 = chests[1]!;
+
+    // Test 1: Stand inside c1's ring for 0.7s -> channels and unseals automatically
+    sim.player.x = c1.x - 20;
+    sim.player.y = c1.y;
+    for (let i = 0; i < 45; i++) {
+      sim.step({ moveX: 0, moveY: 0, aimWorldX: 0, aimWorldY: 0, actions: [] }, FIXED_DT);
+    }
+    expect(c1.state).toBe('active_ambush');
+
+    // Test 2: Press contextual [E] ('use_mp_potion') near c2 -> opens c2 instead of drinking Mana Potion!
+    sim.player.x = c2.x - 30;
+    sim.player.y = c2.y;
+    const mpPotBefore = sim.player.backpack.find((s) => s.itemId === 'mana_potion')?.count ?? 0;
+    sim.step({ moveX: 0, moveY: 0, aimWorldX: 0, aimWorldY: 0, actions: ['use_mp_potion'] }, FIXED_DT);
+    const mpPotAfter = sim.player.backpack.find((s) => s.itemId === 'mana_potion')?.count ?? 0;
+    expect(c2.state).toBe('active_ambush');
+    expect(mpPotAfter).toBe(mpPotBefore);
+  });
 });

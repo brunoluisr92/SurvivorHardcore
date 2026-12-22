@@ -110,11 +110,11 @@ export function App() {
     }
   }, [depot.settings]);
 
-  // Adaptive Dark-Medieval Soundtrack theme switcher (Sanctuary -> Biome -1..-4 -> Raid Boss!)
+  // Adaptive Dark-Medieval Soundtrack theme switcher (Silent on Title/Temple -> Biome -1..-4 -> Raid Boss!)
   useEffect(() => {
-    let desired: MusicTheme = 'sanctuary';
+    let desired: MusicTheme = 'silent';
     if (!activeRun) {
-      desired = 'sanctuary';
+      desired = 'silent';
     } else if (hud?.phase === 'dead' || hud?.phase === 'extracted') {
       desired = 'silent';
     } else if (hud?.bossSpawned && !hud?.bossDefeated) {
