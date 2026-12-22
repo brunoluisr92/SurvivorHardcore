@@ -44,7 +44,9 @@ import { SpatialHash } from './spatialHash';
 import type {
   BufferedAction,
   CorpseEntity,
+  DelayedHazardEntity,
   DungeonPropEntity,
+  EliteAffix,
   GroundFieldEntity,
   InputFrame,
   InventoryStack,
@@ -126,6 +128,7 @@ export class GameSimulation {
   monsters: MonsterEntity[] = [];
   projectiles: ProjectileEntity[] = [];
   groundFields: GroundFieldEntity[] = [];
+  delayedHazards: DelayedHazardEntity[] = [];
   corpses: CorpseEntity[] = [];
   lootDrops: LootDropEntity[] = [];
   props: DungeonPropEntity[] = [];
@@ -144,6 +147,7 @@ export class GameSimulation {
   protectedByAoL = false;
 
   private waveSpawnTimer = 0.6;
+  private eliteSpawnTimer = 32;
   private lastWavePhaseIdx = -1;
   private actionBuffer: BufferedAction[] = [];
   private events: SimEvent[] = [];
@@ -464,9 +468,10 @@ export class GameSimulation {
     this.updateMonsters(dt);
     this.resolveHardBodyBlocking();
 
-    // 8. Projectiles & Ground Fields
+    // 8. Projectiles, Ground Fields & Delayed Molten Hazards
     this.updateProjectiles(dt);
     this.updateGroundFields(dt);
+    this.updateDelayedHazards(dt);
 
     // 9. Corpses & tight-proximity loot pickup
     this.updateCorpsesAndLoot(dt);
@@ -947,13 +952,45 @@ export class GameSimulation {
         m.attackAnimTimer = Math.max(0, m.attackAnimTimer - dt);
       }
 
-      // Tick attack cooldowns
+      // Tick attack cooldowns (Hasted elites & Phase II Raid Bosses recover faster!)
+      const cdRate = m.eliteAffix === 'hasted' ? 1.32 : m.isBoss && m.bossPhase === 2 ? 1.35 : 1.0;
       for (const atkId of Object.keys(m.attackCooldowns)) {
-        m.attackCooldowns[atkId] = Math.max(0, (m.attackCooldowns[atkId] ?? 0) - dt);
+        m.attackCooldowns[atkId] = Math.max(0, (m.attackCooldowns[atkId] ?? 0) - dt * cdRate);
+      }
+
+      // Arcane-Warded Elite barrier regeneration after 3.5s out of combat
+      if (m.eliteAffix === 'arcane_ward' && (m.eliteShieldMax ?? 0) > 0) {
+        if ((m.eliteShieldDelay ?? 0) > 0) {
+          m.eliteShieldDelay = Math.max(0, m.eliteShieldDelay! - dt);
+        } else if ((m.eliteShield ?? 0) < m.eliteShieldMax!) {
+          m.eliteShield = Math.min(m.eliteShieldMax!, (m.eliteShield ?? 0) + m.eliteShieldMax! * 0.12 * dt);
+        }
+      }
+
+      // Molten Elite burning trail ember pools
+      if (m.eliteAffix === 'molten') {
+        m.moltenTrailTimer = (m.moltenTrailTimer ?? 1.4) - dt;
+        if (m.moltenTrailTimer <= 0) {
+          m.moltenTrailTimer = 1.45;
+          this.groundFields.push({
+            id: this.nextEntityId++,
+            owner: 'monster',
+            x: m.x,
+            y: m.y,
+            radius: 26,
+            element: 'fire',
+            damagePerTick: 8 + this.floor.floorNumber * 4,
+            tickInterval: 0.7,
+            tickTimer: 0.25,
+            remaining: 3.2,
+          });
+        }
       }
 
       // Tick monster statuses (Burn, Poison, Haste, Chill, etc.)
       let speedMult = 1;
+      if (m.eliteAffix === 'hasted') speedMult += 0.3;
+      if (m.isBoss && m.bossPhase === 2) speedMult += 0.18;
       for (let s = m.statuses.length - 1; s >= 0; s--) {
         const st = m.statuses[s]!;
         st.remaining -= dt;
@@ -1083,9 +1120,17 @@ export class GameSimulation {
         m.attackCooldowns[atk.id] = atk.cooldown;
         m.attackAnimTimer = m.isBoss ? 0.42 : 0.24;
         m.attackAngle = angleToPlayer;
-        const dmgScale = this.floor.floorNumber <= 4 ? 1.0 : 1 + (this.floor.floorNumber - 4) * 0.15;
+        const dmgScale =
+          (this.floor.floorNumber <= 4 ? 1.0 : 1 + (this.floor.floorNumber - 4) * 0.15) *
+          (m.eliteAffix ? 1.18 : 1.0) *
+          (m.isBoss && m.bossPhase === 2 ? 1.16 : 1.0);
         const raw = Math.round(this.rng.range(atk.minDamage, atk.maxDamage) * dmgScale);
         const dealt = applyDamageToPlayer(this, raw, atk.element, true, def.name);
+        if (dealt > 0 && m.eliteAffix === 'vampiric') {
+          const leech = Math.max(4, Math.round(dealt * 0.35));
+          m.hp = Math.min(m.maxHp, m.hp + leech);
+          this.emit({ type: 'heal', target: 'monster', x: m.x, y: m.y, amount: leech });
+        }
         if (dealt > 0 && atk.appliesStatus) {
           applyStatus(
             p.statuses,
@@ -1101,11 +1146,13 @@ export class GameSimulation {
       if (!this.map.hasLineOfSight(m.x, m.y, p.x, p.y)) continue;
 
       m.attackCooldowns[atk.id] = atk.cooldown;
+      const teleDur =
+        m.isBoss && m.bossPhase === 2 ? Math.max(0.42, atk.telegraphDuration * 0.84) : atk.telegraphDuration;
       m.telegraph = {
         attackId: atk.id,
         kind: atk.kind,
-        remaining: atk.telegraphDuration,
-        duration: atk.telegraphDuration,
+        remaining: teleDur,
+        duration: teleDur,
         angle: angleToPlayer,
         targetX: p.x,
         targetY: p.y,
@@ -1252,10 +1299,6 @@ export class GameSimulation {
       m.x = targetPos.x;
       m.y = targetPos.y;
       if (p.lockedTargetId === m.id) p.lockedTargetId = null;
-
-    if (m.cursedChestId !== undefined) {
-      handleCursedGuardianKilled(this, m.cursedChestId);
-    }
       this.emit({ type: 'monster_vanished', x: fromX, y: fromY, toX: m.x, toY: m.y });
       return;
     }
@@ -1512,6 +1555,65 @@ export class GameSimulation {
     }
   }
 
+  private updateDelayedHazards(dt: number): void {
+    const p = this.player;
+    for (let i = this.delayedHazards.length - 1; i >= 0; i--) {
+      const h = this.delayedHazards[i]!;
+      h.remaining -= dt;
+      if (h.remaining <= 0) {
+        const dist = Math.hypot(p.x - h.x, p.y - h.y);
+        if (dist <= h.radius + p.radius) {
+          applyDamageToPlayer(this, h.damage, h.element, false, h.label);
+        }
+        this.emit({ type: 'molten_explosion', x: h.x, y: h.y, radius: h.radius });
+        this.delayedHazards.splice(i, 1);
+      }
+    }
+  }
+
+  triggerBossPhase2(boss: MonsterEntity): void {
+    if (!boss.isBoss || boss.bossPhase === 2) return;
+    boss.bossPhase = 2;
+    const def = getMonsterDef(boss.defId);
+    for (const k of Object.keys(boss.attackCooldowns)) {
+      boss.attackCooldowns[k] = (boss.attackCooldowns[k] ?? 0) * 0.45;
+    }
+    this.emit({ type: 'boss_phase2', monsterId: boss.defId, name: def.name, x: boss.x, y: boss.y });
+    this.emit({
+      type: 'server_log',
+      tone: 'raid',
+      text: `${def.name.toUpperCase()} ENRAGES (PHASE II)! Attack speed & fury intensified!`,
+    });
+
+    // Phase II signature surge: bosses summon reinforcements or unleash a telegraphed flame blast!
+    const minionId =
+      boss.defId === 'arch_lich'
+        ? 'skeleton'
+        : boss.defId === 'abyssal_overlord'
+          ? 'hellhound'
+          : null;
+    if (minionId) {
+      for (let i = 0; i < 2; i++) {
+        if (this.monsters.length >= 65) break;
+        const a = this.rng.range(0, Math.PI * 2);
+        this.spawnMonster(minionId, boss.x + Math.cos(a) * 56, boss.y + Math.sin(a) * 56);
+      }
+    } else {
+      // Cinderlord / Pyre Wyrm unleash a telegraphed Molten Shockwave around themselves!
+      this.delayedHazards.push({
+        id: this.nextEntityId++,
+        x: boss.x,
+        y: boss.y,
+        radius: 108,
+        remaining: 1.15,
+        duration: 1.15,
+        damage: 44 + this.floor.floorNumber * 12,
+        element: 'fire',
+        label: `${def.name}'s Enrage Nova`,
+      });
+    }
+  }
+
   handleMonsterKilled(m: MonsterEntity): void {
     const def = getMonsterDef(m.defId);
     const p = this.player;
@@ -1552,9 +1654,24 @@ export class GameSimulation {
     });
     if (this.corpses.length > 90) this.corpses.shift();
 
-    // Roll Gold & Tibia Loot (auto-merge nearby gold piles within 28px; scales on Floor -2+!)
+    // Molten Elite telegraphed 1.2s death explosion!
+    if (m.eliteAffix === 'molten') {
+      this.delayedHazards.push({
+        id: this.nextEntityId++,
+        x: m.x,
+        y: m.y,
+        radius: 76,
+        remaining: 1.2,
+        duration: 1.2,
+        damage: 34 + this.floor.floorNumber * 12,
+        element: 'fire',
+        label: `Molten ${def.name}'s Death Nova`,
+      });
+    }
+
+    // Roll Gold & Tibia Loot (auto-merge nearby gold piles within 28px; Elites drop 3x gold & guaranteed Runes!)
     const lootSummary: string[] = [];
-    const goldScale = 1 + Math.max(0, this.floor.floorNumber - 1) * 0.2;
+    const goldScale = (1 + Math.max(0, this.floor.floorNumber - 1) * 0.2) * (m.eliteAffix ? 3.0 : 1.0);
     const gold = Math.round(this.rng.int(def.goldMin, def.goldMax) * goldScale);
     if (gold > 0) {
       lootSummary.push(`${gold} gold coins`);
@@ -1615,17 +1732,51 @@ export class GameSimulation {
       }
     }
 
+    // Elite Champion guaranteed Rune + boosted Rare/Epic Relic roll!
+    if (m.eliteAffix) {
+      const runePool =
+        this.floor.floorNumber >= 3
+          ? ['rune_death', 'rune_frost_nova', 'rune_vitality']
+          : ['rune_fireball', 'rune_frost_nova', 'rune_death'];
+      const guaranteedRune = this.rng.pick(runePool);
+      const runeDef = getItemDef(guaranteedRune);
+      if (runeDef) {
+        const rx = m.x + this.rng.range(-18, 18);
+        const ry = m.y + this.rng.range(-18, 18);
+        this.spawnLootDrop(rx, ry, runeDef.id, 2, false);
+        lootSummary.push(`2x ${runeDef.name.toLowerCase()}`);
+      }
+      if (this.rng.chance(0.4)) {
+        const relicPool =
+          this.floor.floorNumber >= 3
+            ? ['runed_plate_armor', 'vampire_shield', 'scepter_of_storms', 'infernal_arbalest', 'frostspire_rod']
+            : ['fire_sword', 'plate_armor', 'boots_of_haste', 'time_ring', 'amulet_of_loss', 'stealth_ring'];
+        const relicId = this.rng.pick(relicPool);
+        const relicDef = getItemDef(relicId);
+        if (relicDef) {
+          const rx = m.x + this.rng.range(-20, 20);
+          const ry = m.y + this.rng.range(-20, 20);
+          this.spawnLootDrop(rx, ry, relicDef.id, 1, false);
+          this.emit({ type: 'loot_dropped', itemId: relicDef.id, isRare: true, x: rx, y: ry });
+          lootSummary.push(`a ${relicDef.name.toLowerCase()}`);
+        }
+      }
+    }
+
     // Classic green Tibia Loot Server Log
-    if (lootSummary.length > 0 && (def.tier >= 2 || lootSummary.length > 1 || def.isBoss)) {
+    if (lootSummary.length > 0 && (def.tier >= 2 || lootSummary.length > 1 || def.isBoss || m.eliteAffix)) {
+      const affixPrefix = m.eliteAffix
+        ? `${m.eliteAffix === 'arcane_ward' ? 'arcane-warded' : m.eliteAffix} `
+        : '';
       this.emit({
         type: 'server_log',
         tone: 'loot',
-        text: `Loot of ${def.isBoss ? '' : 'a '}${def.name.toLowerCase()}: ${lootSummary.join(', ')}.`,
+        text: `Loot of ${def.isBoss ? '' : 'a '}${affixPrefix}${def.name.toLowerCase()}: ${lootSummary.join(', ')}.`,
       });
     }
 
-    // Grant XP & check level-up
-    this.grantXp(def.xp);
+    // Grant XP & check level-up (Elites award 2.4x XP!)
+    this.grantXp(Math.round(def.xp * (m.eliteAffix ? 2.4 : 1.0)));
 
     // Check Boss victory -> open Shrine / Extract vs. Descend!
     if (def.isBoss) {
@@ -1936,6 +2087,21 @@ export class GameSimulation {
     // Stop regular wave spawns once the floor boss is defeated so player can grab loot & enter Shrine
     if (this.bossDefeated) return;
 
+    // Periodic Elite Affix Champion spawns (every 34s on Floors -1/-2, 28s on Floors -3/-4)!
+    this.eliteSpawnTimer -= dt;
+    if (this.eliteSpawnTimer <= 0 && this.monsters.length < wave.maxAlive + 4) {
+      this.eliteSpawnTimer = this.floor.floorNumber >= 3 ? 28 : 34;
+      const eliteCandidates = wave.weights.filter((w) => getMonsterDef(w.monsterId).tier >= 2);
+      const chosenId =
+        eliteCandidates.length > 0
+          ? this.rollWeightedMonster(eliteCandidates)
+          : this.rollWeightedMonster(wave.weights);
+      const affixes: EliteAffix[] = ['vampiric', 'molten', 'hasted', 'arcane_ward'];
+      const affix = this.rng.pick(affixes);
+      const anchor = this.pickFarSpawnAnchor();
+      this.spawnEliteMonster(chosenId, anchor.x, anchor.y, affix);
+    }
+
     this.waveSpawnTimer -= dt;
     if (this.waveSpawnTimer <= 0 && this.monsters.length < wave.maxAlive) {
       this.waveSpawnTimer = wave.spawnInterval;
@@ -1986,6 +2152,7 @@ export class GameSimulation {
       hp: scaledMaxHp,
       maxHp: scaledMaxHp,
       isBoss: Boolean(def.isBoss),
+      bossPhase: def.isBoss ? 1 : undefined,
       hitFlashTimer: 0,
       animTimer: this.rng.range(0, 4),
       attackCooldowns: {},
@@ -1994,6 +2161,44 @@ export class GameSimulation {
     };
     this.monsters.push(entity);
     this.spatialHash.insert(entity);
+    return entity;
+  }
+
+  spawnEliteMonster(defId: string, x: number, y: number, affix: EliteAffix): MonsterEntity {
+    const entity = this.spawnMonster(defId, x, y);
+    const def = getMonsterDef(defId);
+    entity.eliteAffix = affix;
+    entity.maxHp = Math.round(entity.maxHp * 1.85);
+    entity.hp = entity.maxHp;
+    entity.radius = Math.min(26, Math.round(entity.radius * 1.15));
+    if (affix === 'arcane_ward') {
+      entity.eliteShieldMax = Math.round(entity.maxHp * 0.45);
+      entity.eliteShield = entity.eliteShieldMax;
+      entity.eliteShieldDelay = 0;
+    } else if (affix === 'molten') {
+      entity.moltenTrailTimer = 1.2;
+    }
+    const affixLabel =
+      affix === 'vampiric'
+        ? 'VAMPIRIC'
+        : affix === 'molten'
+          ? 'MOLTEN'
+          : affix === 'hasted'
+            ? 'HASTED'
+            : 'ARCANE-WARDED';
+    this.emit({
+      type: 'elite_spawned',
+      monsterId: entity.id,
+      name: `${affixLabel} ${def.name.toUpperCase()}`,
+      affix,
+      x: entity.x,
+      y: entity.y,
+    });
+    this.emit({
+      type: 'server_log',
+      tone: 'danger',
+      text: `ELITE CHAMPION: A ${affixLabel} ${def.name} enters the chamber!`,
+    });
     return entity;
   }
 
@@ -2057,10 +2262,12 @@ export class GameSimulation {
     this.monsters = [];
     this.projectiles = [];
     this.groundFields = [];
+    this.delayedHazards = [];
     this.corpses = [];
     this.lootDrops = [];
     spawnFloorProps(this);
     this.floorTime = 0;
+    this.eliteSpawnTimer = this.floor.floorNumber >= 3 ? 28 : 34;
     this.bossSpawned = false;
     this.bossDefeated = false;
     this.lastWavePhaseIdx = -1;

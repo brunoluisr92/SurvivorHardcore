@@ -433,7 +433,33 @@ export function applyDamageToMonster(
 
   const charmMult = getBestiaryDamageMult(monster.defId, sim.getSpeciesKills(monster.defId));
   const finalDamage = Math.max(1, Math.round(rawDamage * (1 - resist) * charmMult));
-  monster.hp -= finalDamage;
+
+  // Arcane-Warded Elite barrier absorbs incoming damage before HP!
+  let hpDamage = finalDamage;
+  if (monster.eliteAffix === 'arcane_ward' && (monster.eliteShield ?? 0) > 0) {
+    monster.eliteShieldDelay = 3.5;
+    const absorbed = Math.min(monster.eliteShield!, hpDamage);
+    monster.eliteShield = Math.max(0, monster.eliteShield! - absorbed);
+    hpDamage -= absorbed;
+    if (absorbed > 0) {
+      sim.emit({
+        type: 'damage_dealt',
+        target: 'monster',
+        targetId: monster.id,
+        x: monster.x,
+        y: monster.y,
+        amount: absorbed,
+        element,
+        manaAbsorbed: true,
+      });
+    }
+  } else if (monster.eliteAffix === 'arcane_ward') {
+    monster.eliteShieldDelay = 3.5;
+  }
+
+  if (hpDamage > 0) {
+    monster.hp -= hpDamage;
+  }
   monster.hitFlashTimer = 0.09;
 
   // AoE / direct spell hits reveal invisible Shadow Warlocks cleanly!
@@ -441,23 +467,35 @@ export function applyDamageToMonster(
     removeStatus(monster.statuses, 'invisible');
   }
 
-  // Apply crisp knockback (bosses strongly resist knockback)
-  const kbMult = monster.isBoss ? 0.18 : 1.0;
+  // Apply crisp knockback (bosses & elites resist knockback)
+  const kbMult = monster.isBoss ? 0.18 : monster.eliteAffix ? 0.45 : 1.0;
   if (knockbackForce > 0) {
     monster.vx += Math.cos(knockbackAngle) * knockbackForce * kbMult;
     monster.vy += Math.sin(knockbackAngle) * knockbackForce * kbMult;
   }
 
-  sim.emit({
-    type: 'damage_dealt',
-    target: 'monster',
-    targetId: monster.id,
-    x: monster.x,
-    y: monster.y,
-    amount: finalDamage,
-    element,
-    crit: isCrit,
-  });
+  if (hpDamage > 0) {
+    sim.emit({
+      type: 'damage_dealt',
+      target: 'monster',
+      targetId: monster.id,
+      x: monster.x,
+      y: monster.y,
+      amount: hpDamage,
+      element,
+      crit: isCrit,
+    });
+  }
+
+  // Raid Boss 50% HP Phase II Enrage transition!
+  if (
+    monster.isBoss &&
+    monster.hp > 0 &&
+    (monster.bossPhase ?? 1) === 1 &&
+    monster.hp <= monster.maxHp * 0.5
+  ) {
+    sim.triggerBossPhase2(monster);
+  }
 
   if (monster.hp <= 0) {
     sim.handleMonsterKilled(monster);

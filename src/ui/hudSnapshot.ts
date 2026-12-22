@@ -33,6 +33,8 @@ export interface HudSnapshot {
   bossHp: number;
   bossMaxHp: number;
   bossName: string;
+  bossDefId: string;
+  bossPhase: 1 | 2;
   shieldedHitsThisCycle: number;
   unlockedSpells: string[];
   groupCooldowns: {
@@ -94,6 +96,8 @@ export function buildHudSnapshot(sim: GameSimulation): HudSnapshot {
     bossHp: boss ? Math.ceil(boss.hp) : 0,
     bossMaxHp: boss ? Math.ceil(boss.maxHp) : 0,
     bossName: boss ? getMonsterDef(boss.defId).name.toUpperCase() : '',
+    bossDefId: boss ? boss.defId : '',
+    bossPhase: boss?.bossPhase ?? 1,
     shieldedHitsThisCycle: p.shieldedHitsThisCycle,
     unlockedSpells: [...p.unlockedSpells],
     groupCooldowns: { ...p.groupCooldowns },

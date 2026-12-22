@@ -247,8 +247,8 @@ export function HudOverlay({
     for (const m of sim.monsters) {
       const mx = (m.x / map.widthPx) * canvas.width;
       const my = (m.y / map.heightPx) * canvas.height;
-      ctx.fillStyle = m.isBoss ? '#facc15' : '#ef4444';
-      const sz = m.isBoss ? 5 : 2.5;
+      ctx.fillStyle = m.isBoss ? '#facc15' : m.eliteAffix ? '#c084fc' : '#ef4444';
+      const sz = m.isBoss ? 5.5 : m.eliteAffix ? 4 : 2.5;
       ctx.fillRect(mx - sz / 2, my - sz / 2, sz, sz);
     }
 
@@ -357,7 +357,7 @@ export function HudOverlay({
                 {/* Compact Icon Stat Strip */}
                 <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '12px', fontSize: '9px' }}>
                   <span style={{ color: '#f0c75e', display: 'flex', alignItems: 'center', gap: '4px' }} title="Gold carried this run">
-                    <img src="/assets/loot/loot_gold.png" alt="gp" style={{ width: '12px', height: '12px', imageRendering: 'pixelated' }} />
+                    <img src="/assets/loot/loot_gold.png" alt="gp" style={{ width: '15px', height: '15px', objectFit: 'contain' }} />
                     {hud.gold}
                   </span>
                   <span style={{ color: '#d4cedb', display: 'flex', alignItems: 'center', gap: '4px' }} title="Monsters slain this run">
@@ -368,7 +368,7 @@ export function HudOverlay({
                     style={{ color: hud.foodTimer > 0 ? '#4ade80' : '#f87171', display: 'flex', alignItems: 'center', gap: '4px' }}
                     title="Food regeneration timer — collect dropped Cheese/Meat/Ham to sustain HP & Mana regen!"
                   >
-                    <img src="/assets/loot/loot_meat.png" alt="food" style={{ width: '12px', height: '12px', imageRendering: 'pixelated' }} />
+                    <img src="/assets/loot/loot_meat.png" alt="food" style={{ width: '15px', height: '15px', objectFit: 'contain' }} />
                     {hud.foodTimer > 0 ? `${Math.ceil(hud.foodTimer)}s` : 'HUNGRY'}
                   </span>
                 </div>
@@ -492,24 +492,105 @@ export function HudOverlay({
             </div>
 
             {hud.bossSpawned && !hud.bossDefeated && hud.bossMaxHp > 0 && (
-              <div className="rpg-gold-frame" style={{ padding: '7px 14px', width: '350px', backgroundColor: 'rgba(20, 12, 16, 0.94)' }}>
-                <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '10px', color: '#ff4d4d', marginBottom: '4px' }}>
-                  <span style={{ display: 'inline-flex', alignItems: 'center', gap: '5px' }}>
-                    <SkullIcon size={11} color="#ff4d4d" />
-                    {hud.bossName}
-                  </span>
-                  <span>
-                    {hud.bossHp} / {hud.bossMaxHp}
-                  </span>
-                </div>
-                <div className="rpg-bar-track" style={{ height: '11px' }}>
+              <div
+                className="rpg-gold-frame"
+                style={{
+                  padding: '8px 14px',
+                  width: '420px',
+                  maxWidth: 'calc(100vw - 44px)',
+                  backgroundColor: hud.bossPhase === 2 ? 'rgba(34, 10, 14, 0.96)' : 'rgba(20, 12, 16, 0.95)',
+                  boxShadow:
+                    hud.bossPhase === 2
+                      ? '0 0 24px rgba(239, 68, 68, 0.55)'
+                      : '0 6px 20px rgba(0, 0, 0, 0.72)',
+                  position: 'relative',
+                  display: 'flex',
+                  alignItems: 'center',
+                  gap: '12px',
+                }}
+              >
+                <BaroqueCorners size={9} />
+                {hud.bossDefId && (
                   <div
+                    className="rpg-well"
                     style={{
-                      width: `${Math.max(0, (hud.bossHp / hud.bossMaxHp) * 100)}%`,
-                      height: '100%',
-                      background: 'linear-gradient(90deg, #7f1d1d, #dc2626, #f97316)',
+                      width: '48px',
+                      height: '48px',
+                      flexShrink: 0,
+                      display: 'grid',
+                      placeItems: 'center',
+                      borderColor: hud.bossPhase === 2 ? '#ef4444' : '#c89b3c',
+                      background: 'radial-gradient(circle, rgba(127,29,29,0.55) 0%, #0d0911 85%)',
                     }}
-                  />
+                  >
+                    <img
+                      src={`/assets/sprites/${hud.bossDefId}.png`}
+                      alt={hud.bossName}
+                      style={{ width: '42px', height: '42px', objectFit: 'contain' }}
+                    />
+                  </div>
+                )}
+                <div style={{ flex: 1, minWidth: 0 }}>
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '5px', gap: '8px' }}>
+                    <span
+                      style={{
+                        display: 'inline-flex',
+                        alignItems: 'center',
+                        gap: '6px',
+                        fontFamily: 'var(--font-title)',
+                        fontSize: '13px',
+                        fontWeight: 700,
+                        letterSpacing: '0.8px',
+                        color: hud.bossPhase === 2 ? '#fca5a5' : '#ff6b6b',
+                      }}
+                    >
+                      <SkullIcon size={12} color="#ff4d4d" />
+                      {hud.bossName}
+                      {hud.bossPhase === 2 && (
+                        <span
+                          style={{
+                            fontFamily: 'var(--font-ui)',
+                            fontSize: '9px',
+                            padding: '1px 5px',
+                            background: '#991b1b',
+                            border: '1px solid #f87171',
+                            color: '#fef08a',
+                            letterSpacing: '0.5px',
+                          }}
+                        >
+                          PHASE II • ENRAGED
+                        </span>
+                      )}
+                    </span>
+                    <span style={{ fontSize: '10px', color: '#f5efe6', fontWeight: 700 }}>
+                      {hud.bossHp} / {hud.bossMaxHp}
+                    </span>
+                  </div>
+                  <div className="rpg-bar-track" style={{ height: '12px', position: 'relative' }}>
+                    <div
+                      style={{
+                        width: `${Math.max(0, (hud.bossHp / hud.bossMaxHp) * 100)}%`,
+                        height: '100%',
+                        background:
+                          hud.bossPhase === 2
+                            ? 'linear-gradient(90deg, #7f1d1d, #ef4444, #facc15)'
+                            : 'linear-gradient(90deg, #7f1d1d, #dc2626, #f97316)',
+                        transition: 'width 120ms linear',
+                      }}
+                    />
+                    {/* 50% Phase II Enrage threshold notch */}
+                    <div
+                      style={{
+                        position: 'absolute',
+                        left: '50%',
+                        top: 0,
+                        bottom: 0,
+                        width: '2px',
+                        background: '#f0c75e',
+                        opacity: 0.85,
+                      }}
+                    />
+                  </div>
                 </div>
               </div>
             )}
@@ -618,44 +699,111 @@ export function HudOverlay({
                 }}
               >
                 <BaroqueCorners size={8} />
-                {/* Instant Themed Stat-Diff Tooltip for Hovered Equipment / Backpack Items */}
-                {hoveredItem && (
-                  <div
-                    className="rpg-gold-frame"
-                    style={{
-                      position: 'absolute',
-                      right: '222px',
-                      top: '130px',
-                      width: '240px',
-                      padding: '8px 10px',
-                      backgroundColor: 'rgba(18, 15, 23, 0.97)',
-                      pointerEvents: 'none',
-                      zIndex: 30,
-                    }}
-                  >
-                    <div style={{ fontSize: '10px', color: hoveredItem.def.colorHex }}>
-                      {hoveredItem.def.name}
-                    </div>
-                    <div style={{ fontFamily: 'var(--font-log)', fontSize: '15px', color: '#e2dce9', marginTop: '3px', lineHeight: 1.15 }}>
-                      {hoveredItem.def.description}
-                    </div>
-                    {hoveredItem.isFromBag && hoveredItem.def.category === 'equipment' && hoveredItem.def.slot && (
-                      <div style={{ display: 'flex', flexWrap: 'wrap', gap: '6px', marginTop: '5px', fontSize: '9px' }}>
-                        {computeStatDiffs(
-                          hoveredItem.def,
-                          hud.equipment[hoveredItem.def.slot]
-                            ? getItemDef(hud.equipment[hoveredItem.def.slot]!)
-                            : undefined,
-                        ).map((d) => (
-                          <span key={d.label} style={{ color: d.delta > 0 ? '#4ade80' : '#f87171' }}>
-                            {d.delta > 0 ? `+${d.delta}` : d.delta} {d.label}
-                          </span>
-                        ))}
-                        <span style={{ color: '#f0c75e', width: '100%' }}>Click to equip</span>
+                {/* Rich Gothic Stat & Resistance Tooltip for Hovered Equipment / Backpack Items */}
+                {hoveredItem && (() => {
+                  const item = hoveredItem.def;
+                  const s = item.stats ?? {};
+                  const statBadges: Array<{ text: string; color: string }> = [];
+                  if (s.attackBonus) statBadges.push({ text: `+${s.attackBonus} ATK`, color: '#f87171' });
+                  if (s.armor) statBadges.push({ text: `+${s.armor} ARM`, color: '#cbd5e1' });
+                  if (s.shieldDef) statBadges.push({ text: `+${s.shieldDef} DEF`, color: '#93c5fd' });
+                  if (s.magicLevelBonus) statBadges.push({ text: `+${s.magicLevelBonus} ML`, color: '#c084fc' });
+                  if (s.speedBonus) statBadges.push({ text: `+${s.speedBonus} SPD`, color: '#38bdf8' });
+                  if (s.maxHpBonus) statBadges.push({ text: `+${s.maxHpBonus} HP`, color: '#4ade80' });
+                  if (s.maxManaBonus) statBadges.push({ text: `+${s.maxManaBonus} MP`, color: '#60a5fa' });
+                  if (s.fireResist) statBadges.push({ text: `FIRE RES +${Math.round(s.fireResist * 100)}%`, color: '#fb923c' });
+                  if (s.earthResist) statBadges.push({ text: `EARTH RES +${Math.round(s.earthResist * 100)}%`, color: '#4ade80' });
+                  if (s.deathResist) statBadges.push({ text: `DEATH RES +${Math.round(s.deathResist * 100)}%`, color: '#d8b4fe' });
+                  if (s.energyResist) statBadges.push({ text: `ENERGY RES +${Math.round(s.energyResist * 100)}%`, color: '#38bdf8' });
+                  if (s.physicalResist) statBadges.push({ text: `PHYS RES +${Math.round(s.physicalResist * 100)}%`, color: '#e2e8f0' });
+                  if (s.grantsStealth) statBadges.push({ text: 'STEALTH CLOAK', color: '#a855f7' });
+                  if (s.magicShieldOnEquip) statBadges.push({ text: 'ARCANE SHIELD', color: '#60a5fa' });
+                  if (s.protectsLootOnDeath) statBadges.push({ text: 'SAVES LOOT ON DEATH', color: '#facc15' });
+                  if (s.preventsDrunk) statBadges.push({ text: 'ANTI-DRUNK', color: '#fde047' });
+
+                  const diffs =
+                    hoveredItem.isFromBag && item.category === 'equipment' && item.slot
+                      ? computeStatDiffs(
+                          item,
+                          hud.equipment[item.slot] ? getItemDef(hud.equipment[item.slot]!) : undefined,
+                        )
+                      : [];
+
+                  return (
+                    <div
+                      className="rpg-gold-frame"
+                      style={{
+                        position: 'absolute',
+                        right: '222px',
+                        top: '112px',
+                        width: '264px',
+                        padding: '10px 12px',
+                        backgroundColor: 'rgba(15, 11, 21, 0.98)',
+                        pointerEvents: 'none',
+                        zIndex: 35,
+                        boxShadow: '0 10px 28px rgba(0,0,0,0.85)',
+                      }}
+                    >
+                      <BaroqueCorners size={8} />
+                      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '6px' }}>
+                        <span style={{ fontFamily: 'var(--font-title)', fontSize: '13px', fontWeight: 700, color: item.colorHex }}>
+                          {item.name}
+                        </span>
+                        <span
+                          style={{
+                            fontSize: '8px',
+                            padding: '1px 5px',
+                            border: `1px solid ${RARITY_BORDER[item.rarity] ?? '#5c5566'}`,
+                            color: RARITY_BORDER[item.rarity] ?? '#d4cedb',
+                            textTransform: 'uppercase',
+                          }}
+                        >
+                          {item.rarity}
+                        </span>
                       </div>
-                    )}
-                  </div>
-                )}
+                      <div style={{ fontSize: '9px', color: '#9c92aa', marginTop: '2px', textTransform: 'uppercase' }}>
+                        {item.slot ? `${item.slot} • ` : ''}
+                        {item.category}
+                        {item.shopPrice > 0 ? ` • ${item.shopPrice} gp` : ''}
+                      </div>
+
+                      {statBadges.length > 0 && (
+                        <div style={{ display: 'flex', flexWrap: 'wrap', gap: '4px', marginTop: '6px' }}>
+                          {statBadges.map((b) => (
+                            <span
+                              key={b.text}
+                              style={{
+                                fontSize: '9px',
+                                padding: '1px 5px',
+                                background: 'rgba(28, 22, 38, 0.92)',
+                                border: `1px solid ${b.color}55`,
+                                color: b.color,
+                                fontWeight: 600,
+                              }}
+                            >
+                              {b.text}
+                            </span>
+                          ))}
+                        </div>
+                      )}
+
+                      <div style={{ fontFamily: 'var(--font-log)', fontSize: '13px', color: '#e2dce9', marginTop: '6px', lineHeight: 1.3 }}>
+                        {item.description}
+                      </div>
+
+                      {hoveredItem.isFromBag && item.category === 'equipment' && item.slot && (
+                        <div style={{ borderTop: '1px solid rgba(200,155,60,0.28)', paddingTop: '5px', marginTop: '6px', display: 'flex', flexWrap: 'wrap', gap: '6px', fontSize: '9px' }}>
+                          {diffs.map((d) => (
+                            <span key={d.label} style={{ color: d.delta > 0 ? '#4ade80' : '#f87171', fontWeight: 700 }}>
+                              {d.delta > 0 ? `+${d.delta}` : d.delta} {d.label}
+                            </span>
+                          ))}
+                          <span style={{ color: '#f0c75e', width: '100%' }}>Click in Backpack to equip</span>
+                        </div>
+                      )}
+                    </div>
+                  );
+                })()}
 
                 {/* Compass-Framed Live Minimap */}
                 <div style={{ position: 'relative' }}>

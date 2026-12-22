@@ -70,6 +70,10 @@ export interface SpriteBundle {
   tileWallCalderaHd: Texture | null;
   tileFloorSanctumHd: Texture | null;
   tileWallSanctumHd: Texture | null;
+  tileBrazierHd: Texture | null;
+  tileStairsDownHd: Texture | null;
+  tileGrateHd: Texture | null;
+  tileMossHd: Texture | null;
   tileBlessingShrine: Texture | null;
   vfxFirePlume: Texture | null;
   vfxLightningBolt: Texture | null;
@@ -689,6 +693,10 @@ export async function loadSpriteBundle(): Promise<SpriteBundle> {
       '/assets/tiles/wall_sanctum_hd.png',
       'linear',
     ),
+    tileBrazierHd: await tryLoadManifestTexture('/assets/tiles/brazier_hd.png', 'linear'),
+    tileStairsDownHd: await tryLoadManifestTexture('/assets/tiles/stairs_down_hd.png', 'linear'),
+    tileGrateHd: await tryLoadManifestTexture('/assets/tiles/grate_hd.png', 'linear'),
+    tileMossHd: await tryLoadManifestTexture('/assets/tiles/moss_hd.png', 'linear'),
     tileBlessingShrine: await tryLoadManifestTexture(manifest.tiles['blessing_shrine']),
     vfxFirePlume: await tryLoadManifestTexture('/assets/vfx/fire_plume.png'),
     vfxLightningBolt: await tryLoadManifestTexture('/assets/vfx/lightning_bolt.png'),
@@ -696,13 +704,13 @@ export async function loadSpriteBundle(): Promise<SpriteBundle> {
     vfxDeathSkull: await tryLoadManifestTexture('/assets/vfx/death_skull.png'),
     vfxArcaneWall: await tryLoadManifestTexture('/assets/vfx/arcane_wall.png'),
     vfxCastSigil: await tryLoadManifestTexture('/assets/vfx/cast_sigil.png'),
-    lootGold: await tryLoadManifestTexture('/assets/loot/loot_gold.png'),
-    lootBag: await tryLoadManifestTexture('/assets/loot/loot_bag.png'),
-    lootMeat: await tryLoadManifestTexture('/assets/loot/loot_meat.png'),
-    corpseBones: await tryLoadManifestTexture('/assets/loot/corpse_bones.png'),
-    dropHpPotion: await tryLoadManifestTexture('/assets/loot/drop_hp_potion.png'),
-    dropMpPotion: await tryLoadManifestTexture('/assets/loot/drop_mp_potion.png'),
-    dropRuneFire: await tryLoadManifestTexture('/assets/loot/drop_rune_fire.png'),
-    dropRuneDeath: await tryLoadManifestTexture('/assets/loot/drop_rune_death.png'),
+    lootGold: await tryLoadManifestTexture('/assets/loot/loot_gold.png', 'linear'),
+    lootBag: await tryLoadManifestTexture('/assets/loot/loot_bag.png', 'linear'),
+    lootMeat: await tryLoadManifestTexture('/assets/loot/loot_meat.png', 'linear'),
+    corpseBones: await tryLoadManifestTexture('/assets/loot/corpse_bones.png', 'linear'),
+    dropHpPotion: await tryLoadManifestTexture('/assets/loot/drop_hp_potion.png', 'linear'),
+    dropMpPotion: await tryLoadManifestTexture('/assets/loot/drop_mp_potion.png', 'linear'),
+    dropRuneFire: await tryLoadManifestTexture('/assets/loot/drop_rune_fire.png', 'linear'),
+    dropRuneDeath: await tryLoadManifestTexture('/assets/loot/drop_rune_death.png', 'linear'),
   };
 }

@@ -60,6 +60,10 @@
     "floor_sanctum": "/assets/tiles/floor_sanctum.png",
     "wall_sanctum": "/assets/tiles/wall_sanctum.png",
     "grate_sanctum": "/assets/tiles/grate_sanctum.png",
+    "brazier_hd": "/assets/tiles/brazier_hd.png",
+    "stairs_down_hd": "/assets/tiles/stairs_down_hd.png",
+    "grate_hd": "/assets/tiles/grate_hd.png",
+    "moss_hd": "/assets/tiles/moss_hd.png",
     "blessing_shrine": "/assets/tiles/blessing_shrine.png"
   }
 }

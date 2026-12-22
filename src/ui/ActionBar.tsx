@@ -21,6 +21,7 @@ interface TooltipData {
   cooldown?: number;
   count?: number;
   lockedLevel?: number;
+  meta?: string;
   description: string;
 }
 
@@ -89,7 +90,9 @@ export function ActionBar({ hud, onTriggerAction }: ActionBarProps) {
         >
           <BaroqueCorners size={9} />
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '8px' }}>
-            <span style={{ fontSize: '11px', color: '#fef08a' }}>{tooltip.title}</span>
+            <span style={{ fontFamily: 'var(--font-title)', fontSize: '14px', fontWeight: 700, color: '#fef08a' }}>
+              {tooltip.title}
+            </span>
             <span
               style={{
                 fontSize: '9px',
@@ -101,7 +104,7 @@ export function ActionBar({ hud, onTriggerAction }: ActionBarProps) {
               {tooltip.tag}
             </span>
           </div>
-          <div style={{ display: 'flex', gap: '12px', fontSize: '9px', color: '#b5acc2', marginTop: '4px' }}>
+          <div style={{ display: 'flex', flexWrap: 'wrap', gap: '10px', fontSize: '9px', color: '#b5acc2', marginTop: '4px' }}>
             <span>KEY: {tooltip.hotkey}</span>
             {tooltip.manaCost !== undefined && tooltip.manaCost > 0 && (
               <span style={{ color: '#60a5fa' }}>MANA: {tooltip.manaCost}</span>
@@ -113,6 +116,11 @@ export function ActionBar({ hud, onTriggerAction }: ActionBarProps) {
               <span style={{ color: '#f0c75e' }}>STOCK: x{tooltip.count}</span>
             )}
           </div>
+          {tooltip.meta && (
+            <div style={{ fontSize: '9px', color: '#d8b4fe', marginTop: '4px', letterSpacing: '0.3px' }}>
+              {tooltip.meta}
+            </div>
+          )}
           {tooltip.lockedLevel !== undefined && (
             <div style={{ fontSize: '9px', color: '#f87171', marginTop: '4px' }}>
               LOCKED — Unlocks automatically at Level {tooltip.lockedLevel}
@@ -121,10 +129,10 @@ export function ActionBar({ hud, onTriggerAction }: ActionBarProps) {
           <div
             style={{
               fontFamily: 'var(--font-log)',
-              fontSize: '16px',
+              fontSize: '13px',
               color: '#e2dce9',
               marginTop: '5px',
-              lineHeight: 1.15,
+              lineHeight: 1.3,
             }}
           >
             {tooltip.description}
@@ -431,7 +439,19 @@ function SpellIconSlot({
       onClick={() => {
         if (unlocked) onTrigger();
       }}
-      onMouseEnter={() =>
+      onMouseEnter={() => {
+        const scaleStat =
+          spell.skillScaling > 0 && spell.mlScaling > 0
+            ? 'Weapon Skill + Magic Level'
+            : spell.skillScaling > 0
+              ? 'Weapon Skill'
+              : 'Magic Level';
+        const basePow = Math.round((spell.minPower + spell.maxPower) * 0.5);
+        const rangeTxt = spell.range > 0 ? ` • Range ${spell.range}px` : '';
+        const powTxt =
+          basePow > 0
+            ? `${spell.group === 'healing' ? 'Base Heal' : 'Base Power'} ~${basePow} • Scales: ${scaleStat}`
+            : `Group: ${spell.group.toUpperCase()}`;
         onHover({
           title: spell.name,
           hotkey,
@@ -440,9 +460,10 @@ function SpellIconSlot({
           manaCost,
           cooldown: spell.cooldown,
           lockedLevel: unlocked ? undefined : spell.unlockLevel,
+          meta: `${powTxt}${rangeTxt}`,
           description: spell.description,
-        })
-      }
+        });
+      }}
       onMouseLeave={() => onHover(null)}
       className="rpg-slot"
       style={{

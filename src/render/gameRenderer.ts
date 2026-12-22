@@ -8,6 +8,7 @@ import {
   Texture,
   TilingSprite,
 } from 'pixi.js';
+import { getItemDef } from '../data/items';
 import type { ElementType, VocationId } from '../data/types';
 import { computePlayerStats, hasStatus } from '../sim/combat';
 import type { GameSimulation } from '../sim/engine';
@@ -141,7 +142,10 @@ export class GameRenderer {
   // Cached entity visuals to prevent per-frame allocations
   private playerSprite!: Sprite;
   private playerAuraGraphics = new Graphics();
-  private monsterSprites = new Map<number, { container: Container; sprite: Sprite; hpBar: Graphics }>();
+  private monsterSprites = new Map<
+    number,
+    { container: Container; sprite: Sprite; hpBar: Graphics; eliteLabel?: Text }
+  >();
   private propSprites = new Map<number, { container: Container; sprite: Sprite; aura: Graphics }>();
   private wallSprites: Sprite[] = [];
   private corpseSprites = new Map<number, { sprite: Sprite; stage: 'fresh' | 'bones' }>();
@@ -153,7 +157,15 @@ export class GameRenderer {
   private rarePillGraphics = new Graphics();
   private projectileGraphics = new Graphics();
   private deathSkullSprites = new Map<number, Sprite>();
-  private brazierEntries: Array<{ gfx: Graphics; x: number; y: number; phase: number }> = [];
+  private brazierEntries: Array<{
+    container: Container;
+    gfx: Graphics;
+    sprite: Sprite | null;
+    x: number;
+    y: number;
+    phase: number;
+  }> = [];
+  private descentStairsSprite: Sprite | null = null;
 
   // Active VFX pools
   private castCircles: CastCircleVfx[] = [];
@@ -362,18 +374,32 @@ export class GameRenderer {
           floorSprite.height = ts;
           this.floorLayer.addChild(floorSprite);
         } else if (tile === TILE_GRATE) {
-          // Recessed forged-iron floor drainage grate blended cleanly onto the HD-2D flagstones
-          const grateSprite = new Sprite(biomeGrate);
-          grateSprite.x = tx * ts + 2;
-          grateSprite.y = ty * ts + 2;
-          grateSprite.width = ts - 4;
-          grateSprite.height = ts - 4;
-          grateSprite.alpha = 0.72;
+          // Recessed forged-iron HD-2D floor drainage grate blended cleanly onto the flagstones
+          const grateSprite = new Sprite(this.sprites.tileGrateHd ?? biomeGrate);
+          grateSprite.x = tx * ts + 1;
+          grateSprite.y = ty * ts + 1;
+          grateSprite.width = ts - 2;
+          grateSprite.height = ts - 2;
+          grateSprite.alpha = 0.88;
           this.floorLayer.addChild(grateSprite);
         } else if (tile === TILE_MOSS) {
-          const mossCol = biome === 'caldera' ? 0x9a3412 : biome === 'sanctum' ? 0x4c1d95 : 0x264428;
-          floorAccentGfx.ellipse(tx * ts + 16, ty * ts + 16, 13, 9);
-          floorAccentGfx.fill({ color: mossCol, alpha: 0.22 });
+          if (this.sprites.tileMossHd) {
+            const mossSprite = new Sprite(this.sprites.tileMossHd);
+            mossSprite.anchor.set(0.5);
+            mossSprite.x = tx * ts + 16;
+            mossSprite.y = ty * ts + 16;
+            const msc = 34 / Math.max(1, this.sprites.tileMossHd.width);
+            mossSprite.scale.set(((tx + ty) % 2 === 0 ? 1 : -1) * msc, msc);
+            mossSprite.alpha = 0.78;
+            if (biome === 'caldera') mossSprite.tint = 0xd97706;
+            else if (biome === 'sanctum') mossSprite.tint = 0x9333ea;
+            else if (biome === 'necropolis') mossSprite.tint = 0x5eead4;
+            this.floorLayer.addChild(mossSprite);
+          } else {
+            const mossCol = biome === 'caldera' ? 0x9a3412 : biome === 'sanctum' ? 0x4c1d95 : 0x264428;
+            floorAccentGfx.ellipse(tx * ts + 16, ty * ts + 16, 13, 9);
+            floorAccentGfx.fill({ color: mossCol, alpha: 0.22 });
+          }
         } else if (tile === TILE_DIRT) {
           floorAccentGfx.ellipse(tx * ts + 16, ty * ts + 16, 14, 10);
           floorAccentGfx.fill({ color: 0x1c1410, alpha: 0.24 });
@@ -411,19 +437,35 @@ export class GameRenderer {
     }
     this.floorLayer.addChild(wallShadow);
 
-    // Y-sorted 2.5D iron dungeon braziers (so heroes & monsters walk properly in front of / behind them!)
+    // Y-sorted 2.5D HD-2D wrought-iron dungeon braziers (so heroes & monsters walk properly in front of / behind them!)
     for (const old of this.brazierEntries) {
-      this.ySortedLayer.removeChild(old.gfx);
-      old.gfx.destroy();
+      this.ySortedLayer.removeChild(old.container);
+      old.container.destroy({ children: true });
     }
     this.brazierEntries = [];
     for (const torch of map.torches) {
+      const container = new Container();
+      container.x = torch.x;
+      container.y = torch.y;
+      container.zIndex = torch.y + 4;
       const gfx = new Graphics();
-      gfx.x = torch.x;
-      gfx.y = torch.y;
-      gfx.zIndex = torch.y + 4;
-      this.ySortedLayer.addChild(gfx);
-      this.brazierEntries.push({ gfx, x: torch.x, y: torch.y, phase: torch.flickerPhase });
+      container.addChild(gfx);
+      let sprite: Sprite | null = null;
+      if (this.sprites.tileBrazierHd) {
+        sprite = new Sprite(this.sprites.tileBrazierHd);
+        sprite.anchor.set(0.5, 0.86);
+        const bsc = 40 / Math.max(1, this.sprites.tileBrazierHd.height);
+        sprite.scale.set(bsc);
+        container.addChild(sprite);
+      }
+      this.ySortedLayer.addChild(container);
+      this.brazierEntries.push({ container, gfx, sprite, x: torch.x, y: torch.y, phase: torch.flickerPhase });
+    }
+
+    if (this.descentStairsSprite) {
+      this.floorLayer.removeChild(this.descentStairsSprite);
+      this.descentStairsSprite.destroy();
+      this.descentStairsSprite = null;
     }
 
     // Create player sprite
@@ -1045,28 +1087,28 @@ export class GameRenderer {
                             ? '#4ADE80'
                             : '#F8FAFC';
             this.spawnFloatingText(
-              `${ev.amount}${ev.crit ? '!' : ''}`,
+              ev.crit ? `CRIT ${ev.amount}!` : `${ev.amount}`,
               ev.x + (Math.random() - 0.5) * 14,
-              ev.y - 34,
+              ev.y - (ev.crit ? 40 : 34),
               hex,
-              ev.crit ? 14 : 10,
-              ev.crit ? 0.85 : 0.72,
-              ev.crit ? 1.55 : 1.32,
+              ev.crit ? 15 : 10,
+              ev.crit ? 0.92 : 0.72,
+              ev.crit ? 1.6 : 1.32,
             );
             const pCol = ev.element === 'physical' ? 0xdc2626 : elementColor(ev.element);
             const pHi = ev.crit ? 0xfef08a : 0xffffff;
             this.spawnParticles(
               ev.x,
               ev.y - 8,
-              ev.crit ? 14 : 6,
+              ev.crit ? 16 : 6,
               pCol,
               pHi,
-              ev.crit ? 145 : 90,
+              ev.crit ? 155 : 90,
               ev.element === 'physical' ? 'dot' : 'spark',
             );
             if (ev.crit) {
-              if (this.enableHitStop) this.hitStopRemaining = Math.max(this.hitStopRemaining, 0.028);
-              if (this.enableShake) this.triggerShake(3.6, 0.12);
+              if (this.enableHitStop) this.hitStopRemaining = Math.max(this.hitStopRemaining, 0.032);
+              if (this.enableShake) this.triggerShake(4.0, 0.13);
             }
           }
           break;
@@ -1233,6 +1275,79 @@ export class GameRenderer {
           });
           this.spawnParticles(ev.x, ev.y - 6, 26, 0xf0c75e, 0xfef9c3, 155, 'spark');
           if (this.enableShake) this.triggerShake(4.2, 0.2);
+          break;
+        }
+
+        case 'elite_spawned': {
+          const col =
+            ev.affix === 'vampiric'
+              ? 0xef4444
+              : ev.affix === 'molten'
+                ? 0xf97316
+                : ev.affix === 'hasted'
+                  ? 0x38bdf8
+                  : 0xc084fc;
+          const hex =
+            ev.affix === 'vampiric'
+              ? '#FCA5A5'
+              : ev.affix === 'molten'
+                ? '#FDBA74'
+                : ev.affix === 'hasted'
+                  ? '#7DD3FC'
+                  : '#E9D5FF';
+          this.spawnFloatingText(`★ ${ev.name}`, ev.x, ev.y - 44, hex, 12, 1.5, 1.3);
+          this.bursts.push({
+            kind: 'radial',
+            x: ev.x,
+            y: ev.y,
+            angle: 0,
+            range: 64,
+            spread: 0,
+            color: col,
+            glow: 0xffffff,
+            age: 0,
+            maxAge: 0.55,
+          });
+          this.spawnParticles(ev.x, ev.y - 8, 18, col, 0xfef08a, 120, 'spark');
+          break;
+        }
+
+        case 'boss_phase2': {
+          this.spawnFloatingText('★ PHASE II — ENRAGED! ★', ev.x, ev.y - 78, '#FEF08A', 15, 2.0, 1.45);
+          this.bursts.push({
+            kind: 'radial',
+            x: ev.x,
+            y: ev.y,
+            angle: 0,
+            range: 135,
+            spread: 0,
+            color: 0xdc2626,
+            glow: 0xfef08a,
+            age: 0,
+            maxAge: 0.72,
+          });
+          this.spawnParticles(ev.x, ev.y - 12, 34, 0xef4444, 0xfef08a, 185, 'spark');
+          if (this.enableHitStop) this.hitStopRemaining = Math.max(this.hitStopRemaining, 0.055);
+          if (this.enableShake) this.triggerShake(7.0, 0.34);
+          break;
+        }
+
+        case 'molten_explosion': {
+          this.bursts.push({
+            kind: 'radial',
+            x: ev.x,
+            y: ev.y,
+            angle: 0,
+            range: ev.radius,
+            spread: 0,
+            color: 0xf97316,
+            glow: 0xfef08a,
+            element: 'fire',
+            age: 0,
+            maxAge: 0.45,
+          });
+          this.spawnParticles(ev.x, ev.y - 6, 26, 0xf97316, 0xfef08a, 165, 'spark');
+          if (this.enableShake) this.triggerShake(4.8, 0.2);
           break;
         }
 
@@ -1432,6 +1547,18 @@ export class GameRenderer {
   private renderTelegraphsAndCastCircles(sim: GameSimulation, dt: number): void {
     const g = this.telegraphGraphics;
     g.clear();
+
+    // Delayed Molten Death Nova / Boss Enrage Nova telegraphs (crystal-clear 1.2s countdown!)
+    for (const h of sim.delayedHazards) {
+      const progress = Math.max(0, Math.min(1, 1 - h.remaining / Math.max(0.05, h.duration)));
+      const pulse = 0.72 + Math.sin(sim.elapsedTime * 24 + h.id) * 0.28;
+      g.circle(h.x, h.y, h.radius);
+      g.fill({ color: 0xdc2626, alpha: 0.14 + progress * 0.24 });
+      g.stroke({ color: 0xf97316, width: 2.5, alpha: 0.9 * pulse });
+      g.circle(h.x, h.y, h.radius * progress);
+      g.fill({ color: 0xfef08a, alpha: 0.22 + progress * 0.18 });
+      g.stroke({ color: 0xfef08a, width: 1.5, alpha: 0.9 });
+    }
 
     // Enemy telegraphs — ALL 8 monster attack types with element-accurate colors & timing fill!
     for (const m of sim.monsters) {
@@ -1873,8 +2000,39 @@ export class GameRenderer {
         container.addChild(hpBar);
         container.addChild(sprite);
         container.setChildIndex(hpBar, 1);
+        let eliteLabel: Text | undefined;
+        if (m.eliteAffix) {
+          const affixText =
+            m.eliteAffix === 'vampiric'
+              ? '★ VAMPIRIC'
+              : m.eliteAffix === 'molten'
+                ? '★ MOLTEN'
+                : m.eliteAffix === 'hasted'
+                  ? '★ HASTED'
+                  : '★ WARDED';
+          const affixFill =
+            m.eliteAffix === 'vampiric'
+              ? '#FCA5A5'
+              : m.eliteAffix === 'molten'
+                ? '#FDBA74'
+                : m.eliteAffix === 'hasted'
+                  ? '#7DD3FC'
+                  : '#E9D5FF';
+          eliteLabel = new Text({
+            text: affixText,
+            style: new TextStyle({
+              fontFamily: 'Almendra, Georgia, serif',
+              fontSize: 10,
+              fontWeight: '700',
+              fill: affixFill,
+              stroke: { color: '#09070c', width: 3 },
+            }),
+          });
+          eliteLabel.anchor.set(0.5);
+          container.addChild(eliteLabel);
+        }
         this.ySortedLayer.addChild(container);
-        entry = { container, sprite, hpBar };
+        entry = { container, sprite, hpBar, eliteLabel };
         this.monsterSprites.set(m.id, entry);
       }
 
@@ -1934,11 +2092,41 @@ export class GameRenderer {
                 ? 0x86efac
                 : 0xffffff;
 
-      // Ground contact shadow beneath every living visible monster
+      // Ground contact shadow + Elite Affix / Raid Boss Phase II ground aura beneath living visible monsters
       if (!isInvis) {
         const sRad = Math.max(10, m.radius * 0.92);
         this.decalGraphics.ellipse(m.x, m.y + 6, sRad, sRad * 0.42);
         this.decalGraphics.fill({ color: 0x07050a, alpha: 0.48 });
+
+        if (m.eliteAffix) {
+          const ep = 0.72 + Math.sin(sim.elapsedTime * 6 + m.id) * 0.24;
+          const eCol =
+            m.eliteAffix === 'vampiric'
+              ? 0xef4444
+              : m.eliteAffix === 'molten'
+                ? 0xf97316
+                : m.eliteAffix === 'hasted'
+                  ? 0x38bdf8
+                  : 0xc084fc;
+          this.decalGraphics.ellipse(m.x, m.y + 6, sRad + 7, (sRad + 7) * 0.46);
+          this.decalGraphics.fill({ color: eCol, alpha: 0.18 * ep });
+          this.decalGraphics.stroke({ color: eCol, width: 2, alpha: 0.88 * ep });
+          if (emitStatusTick && m.eliteAffix === 'molten') {
+            this.spawnParticles(m.x, m.y - 6, 1, 0xf97316, 0xfef08a, 46, 'spark', -55);
+          } else if (emitStatusTick && m.eliteAffix === 'arcane_ward' && (m.eliteShield ?? 0) > 0) {
+            this.spawnParticles(m.x, m.y - 10, 1, 0xc084fc, 0xe0f2fe, 38, 'spark', -30);
+          }
+        }
+
+        if (m.isBoss && m.bossPhase === 2) {
+          const bp = 0.7 + Math.sin(sim.elapsedTime * 9) * 0.3;
+          this.decalGraphics.ellipse(m.x, m.y + 10, sRad + 16, (sRad + 16) * 0.46);
+          this.decalGraphics.fill({ color: 0xdc2626, alpha: 0.24 * bp });
+          this.decalGraphics.stroke({ color: 0xfacc15, width: 2.5, alpha: 0.9 * bp });
+          if (emitStatusTick) {
+            this.spawnParticles(m.x, m.y - 16, 2, 0xef4444, 0xfef08a, 78, 'spark', -70);
+          }
+        }
 
         if (emitStatusTick) {
           if (hasStatus(m.statuses, 'burn')) {
@@ -1959,7 +2147,7 @@ export class GameRenderer {
       const boxW = Math.max(m.radius + 7, targetHeight * 0.36);
       const boxTop = -Math.round(targetHeight * 0.72) - 4;
       const boxBot = Math.round(targetHeight * 0.24) + 2;
-      const bw = m.isBoss ? 58 : 30;
+      const bw = m.isBoss ? 60 : m.eliteAffix ? 40 : 30;
       const by = boxTop - 10;
       const ratio = Math.max(0, m.hp / m.maxHp);
       const hpCol = ratio > 0.6 ? 0x22c55e : ratio > 0.3 ? 0xeab308 : 0xef4444;
@@ -1968,6 +2156,19 @@ export class GameRenderer {
       bar.fill({ color: 0x0c0a0e });
       bar.rect(-bw / 2, by, bw * ratio, 3);
       bar.fill({ color: hpCol });
+
+      // Arcane-Warded Elite violet shield bar right above HP bar!
+      if (m.eliteAffix === 'arcane_ward' && (m.eliteShieldMax ?? 0) > 0 && (m.eliteShield ?? 0) > 0) {
+        const sRatio = Math.max(0, Math.min(1, m.eliteShield! / m.eliteShieldMax!));
+        bar.rect(-bw / 2 - 1, by - 5, bw + 2, 3.5);
+        bar.fill({ color: 0x0c0a0e });
+        bar.rect(-bw / 2, by - 4.5, bw * sRatio, 2.2);
+        bar.fill({ color: 0xc084fc });
+      }
+      if (entry.eliteLabel) {
+        entry.eliteLabel.x = 0;
+        entry.eliteLabel.y = by - (m.eliteAffix === 'arcane_ward' ? 13 : 9);
+      }
 
       // Red Tibia target-lock frame anchored strictly around sprite torso + crisp gold corner brackets
       if (p.lockedTargetId === m.id) {
@@ -1994,25 +2195,48 @@ export class GameRenderer {
       }
     }
 
-    // Update animated Y-sorted iron braziers cleanly inside ySortedLayer
+    // Update animated Y-sorted HD-2D wrought-iron braziers cleanly inside ySortedLayer
     for (const br of this.brazierEntries) {
       const flick = 1 + Math.sin(sim.elapsedTime * 9 + br.phase) * 0.08;
       const fg = br.gfx;
       fg.clear();
-      fg.ellipse(0, 5, 9, 4.5);
-      fg.fill({ color: 0x09070c, alpha: 0.55 });
-      fg.rect(-5, -2, 10, 6);
-      fg.fill({ color: 0x3b3544 });
-      fg.stroke({ color: 0x151118, width: 1.2 });
-      fg.rect(-7, -6, 14, 5);
-      fg.fill({ color: 0x26212e });
-      fg.stroke({ color: 0x564e63, width: 1 });
-      fg.ellipse(0, -6, 6 * flick, 3.2);
-      fg.fill({ color: 0xc2410c, alpha: 0.85 });
-      fg.circle(0, -9, 4.2 * flick);
-      fg.fill({ color: 0xf59e3d, alpha: 0.9 });
-      fg.circle(Math.sin(sim.elapsedTime * 14 + br.phase) * 1.2, -11, 2.2 * flick);
-      fg.fill({ color: 0xfef08a, alpha: 0.98 });
+      fg.ellipse(0, 4, 12, 5.5);
+      fg.fill({ color: 0x09070c, alpha: 0.56 });
+      if (br.sprite) {
+        // Warm animated ember halo around the HD-2D brazier bowl
+        fg.circle(0, -25, 11 * flick);
+        fg.fill({ color: 0xf59e3d, alpha: 0.2 * flick });
+        fg.circle(Math.sin(sim.elapsedTime * 13 + br.phase) * 1.1, -27, 5.5 * flick);
+        fg.fill({ color: 0xfef08a, alpha: 0.28 * flick });
+        const bsc = 40 / Math.max(1, br.sprite.texture.height);
+        br.sprite.scale.set(bsc, bsc * (0.985 + Math.sin(sim.elapsedTime * 11 + br.phase) * 0.025));
+      } else {
+        fg.rect(-5, -2, 10, 6);
+        fg.fill({ color: 0x3b3544 });
+        fg.stroke({ color: 0x151118, width: 1.2 });
+        fg.rect(-7, -6, 14, 5);
+        fg.fill({ color: 0x26212e });
+        fg.stroke({ color: 0x564e63, width: 1 });
+        fg.ellipse(0, -6, 6 * flick, 3.2);
+        fg.fill({ color: 0xc2410c, alpha: 0.85 });
+        fg.circle(0, -9, 4.2 * flick);
+        fg.fill({ color: 0xf59e3d, alpha: 0.9 });
+        fg.circle(Math.sin(sim.elapsedTime * 14 + br.phase) * 1.2, -11, 2.2 * flick);
+        fg.fill({ color: 0xfef08a, alpha: 0.98 });
+      }
+    }
+
+    // Reveal the HD-2D carved stone Descent Staircase once the floor Raid Boss is defeated!
+    if (sim.bossDefeated && this.sprites.tileStairsDownHd && !this.descentStairsSprite) {
+      const center = sim.map.getCenterPx();
+      const stairs = new Sprite(this.sprites.tileStairsDownHd);
+      stairs.anchor.set(0.5);
+      stairs.x = center.x;
+      stairs.y = center.y - 68;
+      const ssc = 66 / Math.max(1, this.sprites.tileStairsDownHd.height);
+      stairs.scale.set(ssc);
+      this.floorLayer.addChild(stairs);
+      this.descentStairsSprite = stairs;
     }
 
     // Remove dead monster sprites cleanly
@@ -2104,21 +2328,33 @@ export class GameRenderer {
       g.fill({ color: 0x09070c, alpha: 0.55 });
 
       if (drop.isRare) {
-        // Shimmering vertical golden rare-loot beacon + floor halo + gilded nameplate!
+        // Tiered Diablo II / Tibia Vertical Loot Beam (Sapphire for Rare, Towering Amethyst-Gold for Epic/Legendary!)
+        const itemDef = getItemDef(drop.itemId);
+        const isEpic = itemDef?.rarity === 'epic' || itemDef?.rarity === 'legendary';
+        const beamCol = isEpic ? 0xc084fc : 0x60a5fa;
+        const beamCore = isEpic ? 0xfef08a : 0xbae6fd;
+        const beamH = isEpic ? 92 : 64;
         const pulse = 0.78 + Math.sin(sim.elapsedTime * 6 + drop.id) * 0.22;
-        g.ellipse(drop.x, drop.y + 6, 15 * pulse, 7.5 * pulse);
-        g.fill({ color: hexToNum(drop.colorHex), alpha: 0.28 });
-        g.rect(drop.x - 3.5, drop.y - 42, 7, 46);
-        g.fill({ color: 0xfef08a, alpha: 0.14 * pulse });
+
+        g.ellipse(drop.x, drop.y + 6, (isEpic ? 20 : 16) * pulse, (isEpic ? 9.5 : 7.5) * pulse);
+        g.fill({ color: beamCol, alpha: 0.28 });
+        g.ellipse(drop.x, drop.y + 6, (isEpic ? 22 : 17) * pulse, (isEpic ? 10.5 : 8) * pulse);
+        g.stroke({ color: beamCore, width: isEpic ? 1.8 : 1.3, alpha: 0.85 * pulse });
+
+        // Outer luminous beam + bright inner core pillar
+        g.rect(drop.x - (isEpic ? 7 : 5), drop.y - beamH, isEpic ? 14 : 10, beamH + 4);
+        g.fill({ color: beamCol, alpha: 0.16 * pulse });
+        g.rect(drop.x - 2.2, drop.y - beamH, 4.4, beamH + 4);
+        g.fill({ color: beamCore, alpha: 0.34 * pulse });
 
         // Floating rare item nameplate pill (both pill & text sit inside textLayer — never splits across sprites!)
         let label = this.rareLootLabels.get(drop.id);
         if (!label) {
           const style = new TextStyle({
             fontFamily: 'Almendra, Georgia, serif',
-            fontSize: 10,
+            fontSize: isEpic ? 11 : 10,
             fontWeight: '700',
-            fill: '#FEF08A',
+            fill: isEpic ? '#FEF08A' : '#BAE6FD',
             stroke: { color: '#09070c', width: 3 },
           });
           label = new Text({ text: `★ ${drop.label}`, style });
@@ -2127,13 +2363,13 @@ export class GameRenderer {
           this.rareLootLabels.set(drop.id, label);
         }
         label.x = drop.x;
-        label.y = drop.y - 22 + bob * 0.6;
-        const pillW = Math.max(48, label.width + 10);
-        pg.rect(drop.x - pillW / 2, label.y - 7, pillW, 13);
-        pg.fill({ color: 0x120e17, alpha: 0.88 });
-        pg.stroke({ color: 0xc89b3c, width: 1, alpha: 0.92 });
+        label.y = drop.y - 26 + bob * 0.6;
+        const pillW = Math.max(52, label.width + 12);
+        pg.rect(drop.x - pillW / 2, label.y - 7.5, pillW, 14);
+        pg.fill({ color: 0x120e17, alpha: 0.9 });
+        pg.stroke({ color: isEpic ? 0xf0c75e : 0x60a5fa, width: 1.2, alpha: 0.95 });
       } else if (drop.isGold && Math.sin(sim.elapsedTime * 5 + drop.id * 2.1) > 0.75) {
-        // Subtle pixel twinkle on gold heaps
+        // Subtle twinkle on gold heaps
         g.rect(drop.x + 3, drop.y - 6 + bob, 2.5, 2.5);
         g.fill({ color: 0xfef9c3, alpha: 0.9 });
       }
@@ -2146,9 +2382,9 @@ export class GameRenderer {
           this.lootSpriteLayer.addChild(s);
           this.lootSprites.set(drop.id, s);
         }
-        // Right-sized floor proportions (gold grows gently with merged coin count!)
-        const goldPx = Math.min(20, 13 + Math.floor(drop.count / 25));
-        const targetPx = drop.isRare ? 22 : drop.isGold ? goldPx : drop.itemId.includes('potion') || drop.itemId.includes('rune') ? 17 : 15;
+        // Crisp HD-2D floor drop proportions
+        const goldPx = Math.min(26, 18 + Math.floor(drop.count / 25));
+        const targetPx = drop.isRare ? 28 : drop.isGold ? goldPx : drop.itemId.includes('potion') || drop.itemId.includes('rune') ? 22 : 21;
         const sc = targetPx / Math.max(1, tex.width);
         s.scale.set(sc);
         s.x = drop.x;

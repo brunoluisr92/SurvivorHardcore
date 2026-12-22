@@ -105,6 +105,20 @@ export interface TelegraphState {
   element: ElementType;
 }
 
+export type EliteAffix = 'vampiric' | 'molten' | 'hasted' | 'arcane_ward';
+
+export interface DelayedHazardEntity {
+  id: number;
+  x: number;
+  y: number;
+  radius: number;
+  remaining: number;
+  duration: number;
+  damage: number;
+  element: ElementType;
+  label: string;
+}
+
 export interface MonsterEntity {
   id: number;
   defId: string;
@@ -124,6 +138,14 @@ export interface MonsterEntity {
   attackAngle?: number;
   /** Non-null when this monster is a Cursed Chest Strongbox guardian tethered to prop.id */
   cursedChestId?: number;
+  /** Elite Affix Champion modifier (Vampiric, Molten, Hasted, Arcane-Warded) */
+  eliteAffix?: EliteAffix;
+  eliteShield?: number;
+  eliteShieldMax?: number;
+  eliteShieldDelay?: number;
+  moltenTrailTimer?: number;
+  /** Raid Boss Phase (1 -> 2 Enrage at 50% HP!) */
+  bossPhase?: 1 | 2;
   attackCooldowns: Record<string, number>;
   telegraph: TelegraphState | null;
   statuses: ActiveStatusEffect[];
@@ -332,6 +354,9 @@ export type SimEvent =
   | { type: 'server_log'; tone: 'loot' | 'raid' | 'system' | 'danger'; text: string }
   | { type: 'level_up'; level: number; choices: UpgradeDef[] }
   | { type: 'boss_spawned'; monsterId: string; name: string; announcement: string }
+  | { type: 'boss_phase2'; monsterId: string; name: string; x: number; y: number }
+  | { type: 'elite_spawned'; monsterId: number; name: string; affix: EliteAffix; x: number; y: number }
+  | { type: 'molten_explosion'; x: number; y: number; radius: number }
   | { type: 'floor_cleared'; floorNumber: number }
   | { type: 'prop_destroyed'; kind: DungeonPropKind; x: number; y: number }
   | { type: 'prop_activated'; kind: DungeonPropKind; x: number; y: number; label: string }

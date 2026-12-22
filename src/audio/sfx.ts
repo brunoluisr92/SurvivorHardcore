@@ -351,6 +351,57 @@ export class RetroSfxEngine {
         this.playTone(110, 75, 0.85, 'sawtooth', 0.32, 0.32);
         break;
 
+      case 'boss_phase2':
+        // Deep volcanic boss enrage roar + dissonant horn!
+        this.playTone(165, 58, 0.75, 'sawtooth', 0.34);
+        this.playTone(220, 82, 0.65, 'square', 0.22, 0.08);
+        this.playNoise(0.55, 420, 0.32, 'lowpass');
+        break;
+
+      case 'elite_spawned':
+        if (this.canPlay('elite_horn', 450)) {
+          this.playTone(196, 174, 0.32, 'sawtooth', 0.22);
+          this.playTone(233, 293, 0.38, 'triangle', 0.2, 0.14);
+        }
+        break;
+
+      case 'molten_explosion':
+        if (this.canPlay('molten_boom', 120)) {
+          this.playNoise(0.38, 360, 0.36, 'lowpass');
+          this.playTone(145, 44, 0.34, 'sawtooth', 0.28);
+        }
+        break;
+
+      case 'prop_destroyed':
+        if (this.canPlay('barrel_break', 90)) {
+          // Crisp wooden barrel smash & earthenware shatter!
+          this.playNoise(0.16, 920, 0.26, 'bandpass', 1.2);
+          this.playTone(210, 82, 0.13, 'triangle', 0.2);
+        }
+        break;
+
+      case 'prop_activated':
+        if (ev.kind === 'cursed_chest') {
+          this.playTone(180, 92, 0.42, 'sawtooth', 0.26);
+          this.playNoise(0.28, 1200, 0.22, 'bandpass');
+        } else if (ev.kind === 'shrine_fury') {
+          this.playNoise(0.26, 780, 0.24, 'bandpass');
+          this.playTone(330, 660, 0.28, 'sawtooth', 0.18);
+          this.playTone(495, 990, 0.24, 'triangle', 0.16, 0.08);
+        } else {
+          // Healing Fountain / Arcane Mana Well crystalline sanctuary chime
+          this.playTone(523, 784, 0.22, 'sine', 0.22);
+          this.playTone(784, 1046, 0.32, 'triangle', 0.2, 0.08);
+          this.playTone(1046, 1568, 0.34, 'sine', 0.14, 0.16);
+        }
+        break;
+
+      case 'cursed_chest_unlocked':
+        this.playTone(523, 659, 0.18, 'triangle', 0.24);
+        this.playTone(659, 784, 0.22, 'triangle', 0.24, 0.1);
+        this.playTone(1046, 1568, 0.38, 'sine', 0.26, 0.2);
+        break;
+
       case 'player_died':
         this.playTone(220, 62, 0.65, 'sawtooth', 0.3);
         this.playTone(165, 48, 0.8, 'triangle', 0.24, 0.22);
