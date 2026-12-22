@@ -67,24 +67,24 @@ export interface SanctuaryPresenceTransport {
 }
 
 const WAYPOINTS: Array<{ x: number; y: number }> = [
-  { x: 176, y: 256 },
-  { x: 240, y: 200 },
-  { x: 384, y: 184 },
-  { x: 384, y: 280 },
-  { x: 544, y: 248 },
-  { x: 384, y: 392 },
-  { x: 288, y: 344 },
-  { x: 480, y: 344 },
+  { x: 256, y: 318 },
+  { x: 342, y: 248 },
+  { x: 512, y: 236 },
+  { x: 512, y: 332 },
+  { x: 716, y: 306 },
+  { x: 512, y: 422 },
+  { x: 368, y: 386 },
+  { x: 654, y: 386 },
 ];
 
 const ADVENTURER_LINES = [
   'Stand diagonally against Dragons or their Fire Wave will fry you!',
+  'Reach Level 8 in the Catacombs to awaken your permanent Vocation at the Oracle!',
   'Buying Amulet of Loss 650 gp — never descending unprotected again.',
   'Just extracted a Vampire Shield from Floor -2 Cursed Necropolis!',
   'Watch out for Dread Eyes... they drained my Arcane Shield to 0 MP.',
   'Tip: Master a species in your Bestiary Tome for +10% damage & +15% rare loot!',
   'Briar Wall seals catacomb corridors without spending runes!',
-  'Three monsters on you at once breaks your shield—unless you are an Elite Knight!',
   'Priestess Lyssa sells the Phoenix Blessing—saved my life in Obsidian Caldera!',
 ];
 
@@ -94,16 +94,16 @@ function createNpcPeers(): SanctuaryPeer[] {
       id: 'npc_aldric',
       name: 'Merchant Aldric',
       vocationId: 'sorcerer',
-      x: 618,
-      y: 252,
+      x: 862,
+      y: 318,
       facing: 'left',
       isMoving: false,
       animTimer: 0,
       isNpc: true,
       speechText: 'Frost Nova, Vitality Runes & AoL! Say "trade" or click my stall.',
       speechRemaining: 6.5,
-      targetX: 618,
-      targetY: 252,
+      targetX: 862,
+      targetY: 318,
       waitTimer: 999,
       chatTimer: 18,
     },
@@ -111,15 +111,15 @@ function createNpcPeers(): SanctuaryPeer[] {
       id: 'npc_lyssa',
       name: 'Priestess Lyssa',
       vocationId: 'druid',
-      x: 616,
-      y: 118,
+      x: 782,
+      y: 214,
       facing: 'left',
       isMoving: false,
       animTimer: 0,
       isNpc: true,
       speechRemaining: 0,
-      targetX: 616,
-      targetY: 118,
+      targetX: 782,
+      targetY: 214,
       waitTimer: 999,
       chatTimer: 26,
     },
@@ -137,10 +137,10 @@ export class LocalSanctuaryTransport implements SanctuaryPresenceTransport {
     this.npcPeers = createNpcPeers();
 
     const roster: Array<{ name: string; voc: VocationId; x: number; y: number }> = [
-      { name: 'Sir Gareth', voc: 'knight', x: 224, y: 240 },
-      { name: 'Lyra Ember', voc: 'sorcerer', x: 468, y: 204 },
-      { name: 'Kaelen Swift', voc: 'paladin', x: 320, y: 340 },
-      { name: 'Sylva Frost', voc: 'druid', x: 488, y: 332 },
+      { name: 'Sir Gareth', voc: 'knight', x: 312, y: 296 },
+      { name: 'Lyra Ember', voc: 'sorcerer', x: 642, y: 254 },
+      { name: 'Kaelen Swift', voc: 'paladin', x: 408, y: 394 },
+      { name: 'Sylva Frost', voc: 'druid', x: 636, y: 382 },
     ];
 
     if (runHistory.length > 0) {
@@ -148,8 +148,8 @@ export class LocalSanctuaryTransport implements SanctuaryPresenceTransport {
       roster[0] = {
         name: `Echo Lv.${top.level}`,
         voc: top.vocationId,
-        x: 224,
-        y: 240,
+        x: 312,
+        y: 296,
       };
     }
 
@@ -514,8 +514,8 @@ export class HybridSanctuaryTransport extends LocalSanctuaryTransport {
   private upsertRemotePeer(p: Record<string, unknown>): void {
     const id = String(p.id ?? '');
     if (!id) return;
-    const x = Number(p.x) || 384;
-    const y = Number(p.y) || 278;
+    const x = Number(p.x) || 512;
+    const y = Number(p.y) || 332;
     this.remotePeers.set(id, {
       id,
       name: String(p.name ?? 'Adventurer'),

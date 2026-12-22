@@ -6,6 +6,7 @@ import { getMonsterDef } from '../data/monsters';
 import { SPELLS } from '../data/spells';
 import type {
   BlessingId,
+  ChosenVocationId,
   Direction4,
   EquipmentSlot,
   FloorDef,
@@ -57,10 +58,27 @@ export interface RunStartOptions {
   carriedEquipment?: Partial<Record<EquipmentSlot, string>>;
   carriedBackpack?: InventoryStack[];
   startingGold?: number;
+  startingLevel?: number;
+  startingXp?: number;
+  startingSkills?: {
+    meleeSkill: number;
+    distanceSkill: number;
+    shieldingSkill: number;
+    magicLevel: number;
+  };
   isPromoted?: boolean;
   activeBlessings?: BlessingId[];
   /** Existing account Bestiary kill counts (for live Tier II/III Charm bonuses!) */
   bestiaryKills?: Record<string, number>;
+}
+
+export function computeXpToNext(level: number, vocationId: VocationId): number {
+  if (vocationId === 'adventurer' && level < 8) {
+    // Classic Rookgaard pacing: Lv.1 -> Lv.8 reachable in 1-2 tense Floor -1 starter hunts (~4-6 mins)
+    return Math.round(72 * Math.pow(1.24, Math.max(0, level - 1)));
+  }
+  if (level <= 1) return 100;
+  return Math.round(135 * Math.pow(1.35, level - 1));
 }
 
 export interface RunSummary {
@@ -172,10 +190,10 @@ export class GameSimulation {
     }
 
     const startFloor = Math.max(1, options.floorNumber ?? 1);
-    const startLevel = getWaypointStartLevel(startFloor);
+    const startLevel = Math.max(getWaypointStartLevel(startFloor), options.startingLevel ?? 1);
     const activeBlessings: BlessingId[] = [...(options.activeBlessings ?? [])];
 
-    // Unlock baseline spells for Waypoint starts (Floors -2..-4)
+    // Unlock baseline spells for Waypoint or Persistent Character starts
     const initialUnlocked = [...voc.startingSpells];
     if (startLevel > 1) {
       for (const spell of Object.values(SPELLS)) {
@@ -199,6 +217,7 @@ export class GameSimulation {
     if (startFloor >= 2) {
       const stacks = startFloor >= 4 ? 7 : startFloor === 3 ? 5 : 3;
       const classOrder: Record<VocationId, string[]> = {
+        adventurer: ['vitality_boost', 'exhaust_discipline', 'mana_conservation', 'vitality_boost'],
         knight: ['cleave_reach', 'skill_melee', 'skill_shielding', 'vitality_boost', 'cleave_reach', 'skill_melee', 'exhaust_discipline'],
         sorcerer: ['wave_mastery', 'magic_level_up', 'mana_conservation', 'vitality_boost', 'wave_mastery', 'magic_level_up', 'exhaust_discipline'],
         paladin: ['skill_distance', 'holy_fervor', 'volley_mastery', 'vitality_boost', 'skill_distance', 'holy_fervor', 'exhaust_discipline'],
@@ -211,6 +230,9 @@ export class GameSimulation {
       }
     }
 
+    const xpToNext = computeXpToNext(startLevel, options.vocationId);
+    const startXp = Math.max(0, Math.min(xpToNext - 1, Math.round(options.startingXp ?? 0)));
+
     this.player = {
       vocationId: options.vocationId,
       x: center.x,
@@ -221,8 +243,8 @@ export class GameSimulation {
       facing: 'down',
       aimAngle: Math.PI / 2,
       level: startLevel,
-      xp: 0,
-      xpToNext: Math.round(100 * Math.pow(1.35, startLevel - 1)),
+      xp: startXp,
+      xpToNext,
       hp: voc.baseHp,
       maxHp: voc.baseHp,
       mana: voc.baseMana,
@@ -230,10 +252,12 @@ export class GameSimulation {
       gold: options.startingGold ?? 0,
       foodTimer: 45, // Start fed for 45s
       foodRegenAccum: 0,
-      meleeSkill: voc.baseMeleeSkill + (startLevel - 1) * 1.5,
-      distanceSkill: voc.baseDistanceSkill + (startLevel - 1) * 1.5,
-      shieldingSkill: voc.baseShieldingSkill + (startLevel - 1) * 1.2,
-      magicLevel: voc.baseMagicLevel + (startLevel - 1) * 1.4,
+      meleeSkill: options.startingSkills?.meleeSkill ?? voc.baseMeleeSkill + (startLevel - 1) * 1.5,
+      distanceSkill:
+        options.startingSkills?.distanceSkill ?? voc.baseDistanceSkill + (startLevel - 1) * 1.5,
+      shieldingSkill:
+        options.startingSkills?.shieldingSkill ?? voc.baseShieldingSkill + (startLevel - 1) * 1.2,
+      magicLevel: options.startingSkills?.magicLevel ?? voc.baseMagicLevel + (startLevel - 1) * 1.4,
       shieldedHitsThisCycle: 0,
       shieldCycleTimer: 1.0,
       hitFlashTimer: 0,
@@ -250,7 +274,8 @@ export class GameSimulation {
       isMoving: false,
       attackRecoilTimer: 0,
       attackAngle: Math.PI / 2,
-      isPromoted: Boolean(options.isPromoted) || startLevel >= 10,
+      isPromoted:
+        options.vocationId !== 'adventurer' && (Boolean(options.isPromoted) || startLevel >= 10),
       activeBlessings,
       phoenixSparkAvailable: activeBlessings.includes('phoenix'),
       invulnTimer: 0,
@@ -717,7 +742,7 @@ export class GameSimulation {
     }
 
     p.autoAttackTimer = voc.autoAttack.interval;
-    p.attackRecoilTimer = 0.14;
+    p.attackRecoilTimer = 0.24;
     const angle = Math.atan2(target.y - p.y, target.x - p.x);
     p.attackAngle = angle;
 
@@ -1534,10 +1559,37 @@ export class GameSimulation {
     if (p.xp >= p.xpToNext) {
       p.xp -= p.xpToNext;
       p.level += 1;
-      p.xpToNext = Math.round(135 * Math.pow(1.35, p.level - 1));
+      p.xpToNext = computeXpToNext(p.level, p.vocationId);
 
-      // Hybrid Level 10 Promotion Awakening for unpromoted heroes!
-      if (p.level >= 10 && !p.isPromoted) {
+      // Classic Tibia Level 8 Oracle Vocation Awakening for Novice Adventurers!
+      if (p.vocationId === 'adventurer' && p.level >= 8) {
+        const prevMaxHp = p.maxHp;
+        const prevMaxMana = p.maxMana;
+        const stats = computePlayerStats(p);
+        p.maxHp = stats.maxHp;
+        p.maxMana = stats.maxMana;
+        this.lastLevelHpGain = Math.max(0, Math.round(p.maxHp - prevMaxHp));
+        this.lastLevelManaGain = Math.max(0, Math.round(p.maxMana - prevMaxMana));
+        this.lastLevelUnlockedSpells = [];
+        p.hp = p.maxHp;
+        p.mana = p.maxMana;
+        this.pendingUpgradeChoices = [];
+        this.phase = 'vocation_awakening';
+        this.emit({
+          type: 'level_up',
+          level: p.level,
+          choices: [],
+        });
+        this.emit({
+          type: 'server_log',
+          tone: 'raid',
+          text: 'THE ORACLE OF ASHGATE CALLS! You reached Level 8 — choose your permanent Vocation!',
+        });
+        return;
+      }
+
+      // Hybrid Level 10 Promotion Awakening for unpromoted chosen-vocation heroes!
+      if (p.vocationId !== 'adventurer' && p.level >= 10 && !p.isPromoted) {
         p.isPromoted = true;
         const voc = getVocationDef(p.vocationId);
         this.emit({
@@ -1629,6 +1681,78 @@ export class GameSimulation {
 
     this.pendingUpgradeChoices = [];
     this.phase = 'playing';
+  }
+
+  /**
+   * Classic Tibia Level 8 Oracle Vocation Awakening:
+   * Permanently transforms an Adventurer into Knight, Sorcerer, Paladin, or Druid,
+   * upgrading Rookgaard starter gear, unlocking vocation spells up to current level,
+   * and restoring full HP & Mana!
+   */
+  chooseVocation(chosen: ChosenVocationId): void {
+    const p = this.player;
+    if (p.vocationId !== 'adventurer') return;
+
+    const voc = getVocationDef(chosen);
+    p.vocationId = chosen;
+    p.xpToNext = computeXpToNext(p.level, chosen);
+
+    // Replace Rookgaard starter items while preserving any better looted gear
+    if (!p.equipment.weapon || p.equipment.weapon === 'short_sword') {
+      p.equipment.weapon = voc.startingWeaponId;
+    }
+    if (!p.equipment.armor || p.equipment.armor === 'leather_tunic') {
+      p.equipment.armor = voc.startingArmorId;
+    }
+    if (voc.startingShieldId) {
+      if (!p.equipment.shield || p.equipment.shield === 'wooden_buckler') {
+        p.equipment.shield = voc.startingShieldId;
+      }
+    } else if (p.equipment.shield === 'wooden_buckler') {
+      delete p.equipment.shield;
+    }
+
+    // Ensure baseline vocation skills meet or exceed the vocation's starting floor
+    p.meleeSkill = Math.max(p.meleeSkill, voc.baseMeleeSkill);
+    p.distanceSkill = Math.max(p.distanceSkill, voc.baseDistanceSkill);
+    p.shieldingSkill = Math.max(p.shieldingSkill, voc.baseShieldingSkill);
+    p.magicLevel = Math.max(p.magicLevel, voc.baseMagicLevel);
+
+    // Unlock all vocation + shared spells up to current level (replace Adventurer novice spells)
+    const nextSpells = [...voc.startingSpells];
+    for (const spell of Object.values(SPELLS)) {
+      const matchesVoc =
+        spell.vocation === chosen ||
+        spell.vocation === 'shared' ||
+        (Array.isArray(spell.vocation) && spell.vocation.includes(chosen));
+      if (
+        matchesVoc &&
+        !spell.runeItemId &&
+        spell.unlockLevel <= p.level &&
+        !nextSpells.includes(spell.id)
+      ) {
+        nextSpells.push(spell.id);
+      }
+    }
+    p.unlockedSpells = nextSpells;
+
+    const stats = computePlayerStats(p);
+    p.maxHp = stats.maxHp;
+    p.maxMana = stats.maxMana;
+    p.hp = p.maxHp;
+    p.mana = p.maxMana;
+
+    this.phase = 'playing';
+    this.emit({
+      type: 'level_up',
+      level: p.level,
+      choices: [],
+    });
+    this.emit({
+      type: 'server_log',
+      tone: 'raid',
+      text: `VOCATION AWAKENED! The Oracle crowns you a ${voc.name}. Your new spells & kit are ready!`,
+    });
   }
 
   private updateCorpsesAndLoot(dt: number): void {

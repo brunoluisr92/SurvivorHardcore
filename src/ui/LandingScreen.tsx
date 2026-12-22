@@ -1,14 +1,21 @@
-import type { DepotState } from '../storage/persistence';
+import { getActiveCharacter, type DepotState } from '../storage/persistence';
 import { BaroqueCorners } from './BaroqueFrame';
 import { ShieldIcon, StarIcon, SwordIcon } from './PixelIcons';
 
 interface LandingScreenProps {
   depot: DepotState;
   onEnterTemple: () => void;
+  onOpenCharacters: () => void;
   onQuickDescend: () => void;
 }
 
-export function LandingScreen({ depot, onEnterTemple, onQuickDescend }: LandingScreenProps) {
+export function LandingScreen({
+  depot,
+  onEnterTemple,
+  onOpenCharacters,
+  onQuickDescend,
+}: LandingScreenProps) {
+  const activeChar = getActiveCharacter(depot);
   const bestRun = depot.runHistory.reduce<{ level: number; kills: number } | null>((best, r) => {
     if (!best || r.level > best.level || (r.level === best.level && r.kills > best.kills)) {
       return { level: r.level, kills: r.kills };
@@ -71,6 +78,15 @@ export function LandingScreen({ depot, onEnterTemple, onQuickDescend }: LandingS
           backgroundColor: 'rgba(18, 15, 23, 0.88)',
         }}
       >
+        <span style={{ color: '#c4bcd0' }}>
+          HERO:{' '}
+          <strong style={{ color: '#86efac' }}>
+            {activeChar
+              ? `${activeChar.name} (Lv.${activeChar.level} ${activeChar.vocationId.toUpperCase()})`
+              : 'NEW ADVENTURER'}
+          </strong>
+        </span>
+        <span style={{ color: '#5c5566' }}>|</span>
         <span style={{ color: '#c4bcd0' }}>
           DEPOT GOLD: <strong style={{ color: 'var(--ui-gold-bright)' }}>{depot.gold} gp</strong>
         </span>
@@ -161,26 +177,46 @@ export function LandingScreen({ depot, onEnterTemple, onQuickDescend }: LandingS
         </p>
 
         {/* Primary Action Buttons */}
-        <div style={{ display: 'flex', gap: '14px', flexWrap: 'wrap', justifyContent: 'center' }}>
+        <div style={{ display: 'flex', gap: '12px', flexWrap: 'wrap', justifyContent: 'center' }}>
           <button
             type="button"
             onClick={onEnterTemple}
             className="rpg-gold-frame rpg-cta"
             style={{
-              padding: '15px 34px',
+              padding: '15px 32px',
               background: 'linear-gradient(180deg, #a82020 0%, #661010 100%)',
               color: '#fef08a',
+              fontFamily: 'var(--font-title)',
               fontSize: '14px',
-              letterSpacing: '1.5px',
+              fontWeight: 700,
+              letterSpacing: '1.6px',
               cursor: 'pointer',
               display: 'inline-flex',
               alignItems: 'center',
               gap: '9px',
-              boxShadow: '0 0 24px rgba(201, 42, 42, 0.45), 0 6px 20px rgba(0,0,0,0.9)',
+              boxShadow: '0 0 28px rgba(201, 42, 42, 0.45), 0 8px 22px rgba(0,0,0,0.9)',
             }}
           >
             <SwordIcon size={16} color="#fef08a" />
-            ENTER TEMPLE &amp; DEPOT
+            {activeChar ? 'ENTER ASHGATE TEMPLE' : 'CREATE CHARACTER'}
+          </button>
+
+          <button
+            type="button"
+            onClick={onOpenCharacters}
+            className="rpg-frame rpg-cta"
+            style={{
+              padding: '15px 22px',
+              background: 'linear-gradient(180deg, #2d253a 0%, #17121f 100%)',
+              color: '#f3d078',
+              fontFamily: 'var(--font-title)',
+              fontSize: '12px',
+              fontWeight: 700,
+              letterSpacing: '1.2px',
+              cursor: 'pointer',
+            }}
+          >
+            HEROES ({depot.characters.length})
           </button>
 
           <button
@@ -188,15 +224,19 @@ export function LandingScreen({ depot, onEnterTemple, onQuickDescend }: LandingS
             onClick={onQuickDescend}
             className="rpg-frame rpg-cta"
             style={{
-              padding: '15px 24px',
+              padding: '15px 22px',
               background: 'linear-gradient(180deg, #2c2636 0%, #17131e 100%)',
               color: '#e2dce9',
+              fontFamily: 'var(--font-title)',
               fontSize: '12px',
+              fontWeight: 700,
               letterSpacing: '1px',
               cursor: 'pointer',
             }}
           >
-            QUICK DESCEND ({depot.lastVocation.toUpperCase()}) →
+            {activeChar
+              ? `QUICK DESCEND (${activeChar.name.toUpperCase()}) →`
+              : 'BEGIN LV.1 TRIAL →'}
           </button>
         </div>
       </div>

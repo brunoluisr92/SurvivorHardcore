@@ -34,6 +34,9 @@ export const DEFAULT_HOTKEYS: HotkeyConfig = {
 };
 
 export function getVocationActionSlots(vocationId: VocationId): string[] {
+  if (vocationId === 'adventurer') {
+    return ['adventurer_strike'];
+  }
   if (vocationId === 'knight') {
     return [
       'whirlwind_cleave',
@@ -85,6 +88,7 @@ export function getSpellHotkeyLabel(vocationId: VocationId, spellId: string): st
   const idx = slots.indexOf(spellId);
   if (idx !== -1) return `[${idx + 1}]`;
   if (
+    spellId === 'adventurer_mend' ||
     spellId === 'wound_mend' ||
     spellId === 'divine_mend' ||
     spellId === 'natures_mend' ||
@@ -101,6 +105,7 @@ export function getSpellHotkeyLabel(vocationId: VocationId, spellId: string): st
 }
 
 export function getVocationHealSpell(vocationId: VocationId, unlockedSpells: string[]): string {
+  if (vocationId === 'adventurer') return 'adventurer_mend';
   if (vocationId === 'knight') return 'wound_mend';
   if (vocationId === 'paladin') return 'divine_mend';
   if (vocationId === 'druid') return 'natures_mend';
@@ -133,6 +138,10 @@ export class InputManager {
     if (!enabled) {
       this.clearInputs();
     }
+  }
+
+  setVocation(vocationId: VocationId): void {
+    this.vocationId = vocationId;
   }
 
   clearInputs(): void {

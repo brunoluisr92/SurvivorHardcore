@@ -1,6 +1,44 @@
 import type { ItemDef } from './types';
 
 export const ITEMS: Record<string, ItemDef> = {
+  // --- ROOKGAARD ADVENTURER STARTERS ---
+  short_sword: {
+    id: 'short_sword',
+    name: 'Short Sword',
+    category: 'equipment',
+    rarity: 'common',
+    slot: 'weapon',
+    shopPrice: 40,
+    sellValue: 15,
+    description: 'Trusty iron shortsword carried by Ashgate novices before choosing a Vocation (+3 ATK).',
+    colorHex: '#CBD5E1',
+    stats: { attackBonus: 3 },
+  },
+  wooden_buckler: {
+    id: 'wooden_buckler',
+    name: 'Wooden Buckler',
+    category: 'equipment',
+    rarity: 'common',
+    slot: 'shield',
+    shopPrice: 35,
+    sellValue: 12,
+    description: 'Iron-rimmed oak buckler for novice dungeon delvers (+4 Shielding Defense).',
+    colorHex: '#A16207',
+    stats: { shieldDef: 4 },
+  },
+  leather_tunic: {
+    id: 'leather_tunic',
+    name: 'Leather Tunic',
+    category: 'equipment',
+    rarity: 'common',
+    slot: 'armor',
+    shopPrice: 40,
+    sellValue: 15,
+    description: 'Supple stitched travel jerkin (+3 Armor, +6 Movement Speed).',
+    colorHex: '#92400E',
+    stats: { armor: 3, speedBonus: 6 },
+  },
+
   // --- WEAPONS ---
   spike_sword: {
     id: 'spike_sword',

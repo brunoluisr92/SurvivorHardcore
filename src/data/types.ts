@@ -7,7 +7,8 @@ export type ElementType =
   | 'death'
   | 'holy';
 
-export type VocationId = 'knight' | 'sorcerer' | 'paladin' | 'druid';
+export type VocationId = 'adventurer' | 'knight' | 'sorcerer' | 'paladin' | 'druid';
+export type ChosenVocationId = 'knight' | 'sorcerer' | 'paladin' | 'druid';
 
 export type BlessingId = 'preservation' | 'phoenix' | 'wisdom';
 

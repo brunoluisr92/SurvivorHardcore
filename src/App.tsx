@@ -9,21 +9,40 @@ import { computePlayerStats } from './sim/combat';
 import { FIXED_DT, GameSimulation } from './sim/engine';
 import type { InventoryStack, RunPhase } from './sim/types';
 import {
+  applyCharacterVocationChoice,
   bankRunLootToDepot,
+  getActiveCharacter,
   loadDepot,
   saveDepot,
   type DepotState,
   type UserSettings,
 } from './storage/persistence';
+import { CharacterCreateScreen } from './ui/CharacterCreateScreen';
 import { HudOverlay } from './ui/HudOverlay';
 import { buildHudSnapshot, type HudSnapshot, type ServerLogLine } from './ui/hudSnapshot';
 import { LandingScreen } from './ui/LandingScreen';
-import { LevelUpModal, PauseModal, RunEndModal, ShrineModal } from './ui/Modals';
+import {
+  LevelUpModal,
+  PauseModal,
+  RunEndModal,
+  ShrineModal,
+  VocationAwakeningModal,
+} from './ui/Modals';
 import { SanctuaryScreen } from './ui/SanctuaryScreen';
 import { useTouchControls } from './ui/useTouchControls';
 
 interface ActiveRunConfig {
+  characterId?: string;
+  heroName: string;
   vocationId: VocationId;
+  startingLevel: number;
+  startingXp: number;
+  startingSkills?: {
+    meleeSkill: number;
+    distanceSkill: number;
+    shieldingSkill: number;
+    magicLevel: number;
+  };
   carriedEquipment: Partial<Record<EquipmentSlot, string>>;
   carriedBackpack: InventoryStack[];
   floorNumber: number;
@@ -34,7 +53,7 @@ interface ActiveRunConfig {
 
 export function App() {
   const [depot, setDepot] = useState<DepotState>(() => loadDepot());
-  const [screen, setScreen] = useState<'landing' | 'depot'>('landing');
+  const [screen, setScreen] = useState<'landing' | 'characters' | 'depot'>('landing');
   const [activeRun, setActiveRun] = useState<ActiveRunConfig | null>(null);
   const [hud, setHud] = useState<HudSnapshot | null>(null);
   const [paused, setPaused] = useState(false);
@@ -163,28 +182,34 @@ export function App() {
       carriedEquipment: activeRun.carriedEquipment,
       carriedBackpack: activeRun.carriedBackpack,
       floorNumber: activeRun.floorNumber,
+      startingLevel: activeRun.startingLevel,
+      startingXp: activeRun.startingXp,
+      startingSkills: activeRun.startingSkills,
       isPromoted: activeRun.isPromoted,
       activeBlessings: activeRun.activeBlessings,
       bestiaryKills: depot.bestiaryKills,
     });
     sim.autoLockTarget = settingsRef.current.autoLockTarget;
     simRef.current = sim;
+    inputRef.current.setVocation(sim.player.vocationId);
     inputRef.current.setUnlockedSpells(sim.player.unlockedSpells);
 
     const startFloorDef = getFloorDef(activeRun.floorNumber);
     const floorTip =
-      activeRun.floorNumber >= 4
-        ? 'Reveal Shadow Warlocks with AoE and dodge the Abyssal Overlord!'
-        : activeRun.floorNumber === 3
-          ? 'Use Frost Nova Runes against Fire-immunes and dodge Pyre Wyrm Ignis!'
-          : activeRun.floorNumber === 2
-            ? 'Swap Dwarven Ring [R] vs Drunk Banshees and watch Arch-Lich Malakor!'
-            : 'Stand diagonally against Dragons and watch the 2-target Shield Break!';
+      activeRun.vocationId === 'adventurer'
+        ? 'Rookgaard Trial: Reach Level 8 to awaken your permanent Vocation at the Oracle!'
+        : activeRun.floorNumber >= 4
+          ? 'Reveal Shadow Warlocks with AoE and dodge the Abyssal Overlord!'
+          : activeRun.floorNumber === 3
+            ? 'Use Frost Nova Runes against Fire-immunes and dodge Pyre Wyrm Ignis!'
+            : activeRun.floorNumber === 2
+              ? 'Swap Dwarven Ring [R] vs Drunk Banshees and watch Arch-Lich Malakor!'
+              : 'Stand diagonally against Dragons and watch the 2-target Shield Break!';
     setServerLog([
       {
         id: logIdRef.current++,
         tone: 'system',
-        text: `Welcome, ${activeRun.vocationId.toUpperCase()}. Floor -${startFloorDef.floorNumber}: ${startFloorDef.name} — ${floorTip}`,
+        text: `Welcome, ${activeRun.heroName} (Lv.${sim.player.level} ${activeRun.vocationId.toUpperCase()}). Floor -${startFloorDef.floorNumber}: ${startFloorDef.name} — ${floorTip}`,
       },
     ]);
     setHud(buildHudSnapshot(sim));
@@ -285,6 +310,16 @@ export function App() {
                   preservationActive,
                   runBestiaryKills: sim.runBestiaryKills,
                   runDiscoveredRelics: [...sim.runDiscoveredRelics],
+                  characterProgress: {
+                    level: sim.player.level,
+                    xp: sim.player.xp,
+                    xpToNext: sim.player.xpToNext,
+                    vocationId: sim.player.vocationId,
+                    meleeSkill: sim.player.meleeSkill,
+                    distanceSkill: sim.player.distanceSkill,
+                    shieldingSkill: sim.player.shieldingSkill,
+                    magicLevel: sim.player.magicLevel,
+                  },
                 },
               ),
             );
@@ -316,23 +351,63 @@ export function App() {
     };
   }, [activeRun]);
 
+  const activeChar = getActiveCharacter(depot);
+
+  const launchActiveRun = (
+    vocationId: VocationId,
+    carriedEquipment: Partial<Record<EquipmentSlot, string>>,
+    carriedBackpack: InventoryStack[],
+    floorNumber: number,
+  ) => {
+    const ch = getActiveCharacter(depot);
+    const vocToUse = ch ? ch.vocationId : vocationId;
+    setActiveRun({
+      characterId: ch?.id,
+      heroName: ch?.name ?? depot.heroName,
+      vocationId: vocToUse,
+      startingLevel: ch?.level ?? 1,
+      startingXp: ch?.xp ?? 0,
+      startingSkills: ch
+        ? {
+            meleeSkill: ch.meleeSkill,
+            distanceSkill: ch.distanceSkill,
+            shieldingSkill: ch.shieldingSkill,
+            magicLevel: ch.magicLevel,
+          }
+        : undefined,
+      carriedEquipment,
+      carriedBackpack,
+      floorNumber,
+      isPromoted: vocToUse !== 'adventurer' && depot.promotedVocations.includes(vocToUse),
+      activeBlessings: [...depot.activeBlessings],
+      runId: Date.now(),
+    });
+  };
+
   if (!activeRun) {
     if (screen === 'landing') {
       return (
         <LandingScreen
           depot={depot}
-          onEnterTemple={() => setScreen('depot')}
-          onQuickDescend={() =>
-            setActiveRun({
-              vocationId: depot.lastVocation,
-              carriedEquipment: {},
-              carriedBackpack: [],
-              floorNumber: 1,
-              isPromoted: depot.promotedVocations.includes(depot.lastVocation),
-              activeBlessings: [...depot.activeBlessings],
-              runId: Date.now(),
-            })
-          }
+          onEnterTemple={() => setScreen(depot.characters.length === 0 ? 'characters' : 'depot')}
+          onOpenCharacters={() => setScreen('characters')}
+          onQuickDescend={() => {
+            if (!activeChar) {
+              setScreen('characters');
+              return;
+            }
+            launchActiveRun(activeChar.vocationId, {}, [], 1);
+          }}
+        />
+      );
+    }
+    if (screen === 'characters') {
+      return (
+        <CharacterCreateScreen
+          depot={depot}
+          onUpdateDepot={setDepot}
+          onEnterSanctuary={() => setScreen('depot')}
+          onBackToTitle={() => setScreen(depot.characters.length > 0 ? 'depot' : 'landing')}
         />
       );
     }
@@ -343,17 +418,10 @@ export function App() {
         musicMuted={depot.settings.musicMuted}
         onToggleMusic={() => updateSettings({ musicMuted: !depot.settings.musicMuted })}
         onBackToTitle={() => setScreen('landing')}
+        onOpenHeroes={() => setScreen('characters')}
         onUpdateDepot={setDepot}
         onStartRun={(vocationId, carriedEquipment, carriedBackpack, floorNumber) =>
-          setActiveRun({
-            vocationId,
-            carriedEquipment,
-            carriedBackpack,
-            floorNumber,
-            isPromoted: depot.promotedVocations.includes(vocationId),
-            activeBlessings: [...depot.activeBlessings],
-            runId: Date.now(),
-          })
+          launchActiveRun(vocationId, carriedEquipment, carriedBackpack, floorNumber)
         }
       />
     );
@@ -408,6 +476,27 @@ export function App() {
         />
       )}
 
+      {hud && hud.phase === 'vocation_awakening' && (
+        <VocationAwakeningModal
+          heroName={activeRun.heroName}
+          level={hud.level}
+          onChoose={(chosen) => {
+            if (simRef.current) {
+              simRef.current.chooseVocation(chosen);
+              inputRef.current.setVocation(chosen);
+              inputRef.current.setUnlockedSpells(simRef.current.player.unlockedSpells);
+              simRef.current.clearActionBuffer();
+              inputRef.current.clearInputs();
+              setDepot((prev) => {
+                const cid = activeRun.characterId ?? prev.activeCharacterId;
+                return cid ? applyCharacterVocationChoice(prev, cid, chosen) : prev;
+              });
+              setHud(buildHudSnapshot(simRef.current));
+            }
+          }}
+        />
+      )}
+
       {hud && hud.phase === 'shrine' && (
         <ShrineModal
           hud={hud}
@@ -439,6 +528,16 @@ export function App() {
                     died: false,
                     runBestiaryKills: simRef.current!.runBestiaryKills,
                     runDiscoveredRelics: [...simRef.current!.runDiscoveredRelics],
+                    characterProgress: {
+                      level: simRef.current!.player.level,
+                      xp: simRef.current!.player.xp,
+                      xpToNext: simRef.current!.player.xpToNext,
+                      vocationId: simRef.current!.player.vocationId,
+                      meleeSkill: simRef.current!.player.meleeSkill,
+                      distanceSkill: simRef.current!.player.distanceSkill,
+                      shieldingSkill: simRef.current!.player.shieldingSkill,
+                      magicLevel: simRef.current!.player.magicLevel,
+                    },
                   },
                 ),
               );
@@ -479,6 +578,16 @@ export function App() {
                     preservationActive,
                     runBestiaryKills: simRef.current!.runBestiaryKills,
                     runDiscoveredRelics: [...simRef.current!.runDiscoveredRelics],
+                    characterProgress: {
+                      level: simRef.current!.player.level,
+                      xp: simRef.current!.player.xp,
+                      xpToNext: simRef.current!.player.xpToNext,
+                      vocationId: simRef.current!.player.vocationId,
+                      meleeSkill: simRef.current!.player.meleeSkill,
+                      distanceSkill: simRef.current!.player.distanceSkill,
+                      shieldingSkill: simRef.current!.player.shieldingSkill,
+                      magicLevel: simRef.current!.player.magicLevel,
+                    },
                   },
                 ),
               );
@@ -494,15 +603,7 @@ export function App() {
           hud={hud}
           onQuickRedescend={() => {
             setPaused(false);
-            setActiveRun({
-              vocationId: hud.vocationId,
-              carriedEquipment: {},
-              carriedBackpack: [],
-              floorNumber: 1,
-              isPromoted: depot.promotedVocations.includes(hud.vocationId),
-              activeBlessings: [...depot.activeBlessings],
-              runId: Date.now(),
-            });
+            launchActiveRun(hud.vocationId, {}, [], 1);
           }}
           onReturnToDepot={() => {
             setPaused(false);

@@ -2,7 +2,8 @@ import { useEffect, useState } from 'react';
 import { getFloorDef } from '../data/floors';
 import { getItemDef } from '../data/items';
 import { getSpellDef } from '../data/spells';
-import type { UpgradeDef } from '../data/types';
+import type { ChosenVocationId, SpellDef, UpgradeDef } from '../data/types';
+import { VOCATIONS } from '../data/vocations';
 import { getSpellHotkeyLabel } from '../input/inputManager';
 import type { UserSettings } from '../storage/persistence';
 import { BaroqueCorners } from './BaroqueFrame';
@@ -62,52 +63,121 @@ export function LevelUpModal({
     return () => window.clearTimeout(t);
   }, [hud.level]);
 
+  const vocDef = VOCATIONS[hud.vocationId];
+  const isNovice = hud.vocationId === 'adventurer';
+
   return (
-    <div style={backdropStyle}>
+    <div style={tarotBackdropStyle}>
       <div
         className="rpg-gold-frame"
         style={{
           position: 'relative',
-          padding: '22px',
-          width: '740px',
+          padding: '26px 28px 24px',
+          width: '820px',
           maxWidth: '95vw',
-          maxHeight: '92vh',
+          maxHeight: '93vh',
           overflowY: 'auto',
-          boxShadow: '0 0 40px rgba(240, 199, 94, 0.25), 0 12px 32px rgba(0,0,0,0.9)',
+          background:
+            'radial-gradient(ellipse at 50% 0%, rgba(212, 164, 66, 0.16) 0%, rgba(16, 12, 22, 0.98) 54%, rgba(10, 8, 14, 0.99) 100%)',
+          boxShadow: '0 0 60px rgba(240, 199, 94, 0.22), 0 24px 60px rgba(0,0,0,0.92)',
         }}
       >
-        <BaroqueCorners size={10} />
-        <div style={{ textAlign: 'center', marginBottom: '14px' }}>
-          <div style={{ fontSize: '10px', letterSpacing: '3px', color: '#4ade80', display: 'inline-flex', alignItems: 'center', gap: '6px' }}>
-            <StarIcon size={11} color="#4ade80" />
-            LEVEL ADVANCEMENT
-            <StarIcon size={11} color="#4ade80" />
-          </div>
-          <h2
+        <BaroqueCorners size={12} />
+
+        {/* Header Crest with Smooth HD-2D Hero Medallion */}
+        <div
+          style={{
+            display: 'flex',
+            flexDirection: 'column',
+            alignItems: 'center',
+            textAlign: 'center',
+            marginBottom: '18px',
+          }}
+        >
+          <div
             style={{
-              fontFamily: 'var(--font-title)',
-              color: 'var(--ui-gold-bright)',
-              margin: '4px 0 8px',
-              fontSize: '28px',
-              textShadow: '2px 2px 0 #09070c',
+              display: 'flex',
+              alignItems: 'center',
+              gap: '14px',
+              marginBottom: '8px',
             }}
           >
-            ADVANCED TO LEVEL {hud.level}
-          </h2>
-          <div style={{ display: 'flex', justifyContent: 'center', gap: '14px', fontSize: '10px', flexWrap: 'wrap' }}>
+            <div
+              className="rpg-medallion"
+              style={{
+                width: '62px',
+                height: '62px',
+                display: 'grid',
+                placeItems: 'center',
+                boxShadow: '0 0 24px rgba(240, 199, 94, 0.45)',
+              }}
+            >
+              <img
+                src={`/assets/sprites/${hud.vocationId}.png`}
+                alt={vocDef.name}
+                style={{ width: '52px', height: '52px', objectFit: 'contain' }}
+              />
+            </div>
+            <div style={{ textAlign: 'left' }}>
+              <div
+                style={{
+                  fontSize: '11px',
+                  fontWeight: 700,
+                  letterSpacing: '2.8px',
+                  color: '#4ade80',
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  gap: '6px',
+                }}
+              >
+                <StarIcon size={11} color="#4ade80" />
+                LEVEL ADVANCEMENT
+                <StarIcon size={11} color="#4ade80" />
+              </div>
+              <h2
+                style={{
+                  fontFamily: 'var(--font-title)',
+                  color: 'var(--ui-gold-bright)',
+                  margin: '2px 0 0',
+                  fontSize: '30px',
+                  letterSpacing: '2px',
+                  textShadow: '0 3px 10px rgba(0,0,0,0.9)',
+                }}
+              >
+                ADVANCED TO LEVEL {hud.level}
+              </h2>
+            </div>
+          </div>
+
+          <div
+            style={{
+              display: 'flex',
+              justifyContent: 'center',
+              gap: '10px',
+              fontSize: '11px',
+              fontWeight: 600,
+              flexWrap: 'wrap',
+              marginTop: '4px',
+            }}
+          >
             {hud.lastLevelHpGain > 0 && (
-              <span className="rpg-well" style={{ padding: '4px 10px', color: '#f87171' }}>
+              <span className="rpg-well" style={{ padding: '4px 12px', color: '#f87171', borderColor: 'rgba(248,113,113,0.4)' }}>
                 +{hud.lastLevelHpGain} MAX HP
               </span>
             )}
             {hud.lastLevelManaGain > 0 && (
-              <span className="rpg-well" style={{ padding: '4px 10px', color: '#60a5fa' }}>
+              <span className="rpg-well" style={{ padding: '4px 12px', color: '#60a5fa', borderColor: 'rgba(96,165,250,0.4)' }}>
                 +{hud.lastLevelManaGain} MAX MP
               </span>
             )}
-            <span className="rpg-well" style={{ padding: '4px 10px', color: '#4ade80' }}>
+            <span className="rpg-well" style={{ padding: '4px 12px', color: '#4ade80', borderColor: 'rgba(74,222,128,0.4)' }}>
               +25% VITALS RESTORED
             </span>
+            {isNovice && hud.level < 8 && (
+              <span className="rpg-well" style={{ padding: '4px 12px', color: '#fef08a', borderColor: 'rgba(240,199,94,0.5)' }}>
+                ORACLE AWAKENING: LV.{hud.level} / 8
+              </span>
+            )}
           </div>
         </div>
 
@@ -116,17 +186,18 @@ export function LevelUpModal({
           <div
             className="rpg-well"
             style={{
-              padding: '10px 14px',
-              marginBottom: '14px',
-              borderColor: '#f0c75e',
+              padding: '12px 16px',
+              marginBottom: '16px',
+              borderColor: 'rgba(240, 199, 94, 0.7)',
+              background: 'linear-gradient(90deg, rgba(212,164,66,0.12) 0%, rgba(16,12,22,0.9) 100%)',
               display: 'flex',
               flexDirection: 'column',
               gap: '8px',
             }}
           >
-            <div style={{ fontSize: '9px', color: '#fef08a', letterSpacing: '1px', display: 'flex', alignItems: 'center', gap: '6px' }}>
+            <div style={{ fontSize: '10px', fontWeight: 700, color: '#fef08a', letterSpacing: '1.6px', display: 'flex', alignItems: 'center', gap: '6px' }}>
               <StarIcon size={11} color="#fef08a" />
-              NEW SPELL UNLOCKED ON YOUR ACTION BAR:
+              NEW SPELL INSCRIBED TO YOUR ACTION BAR
             </div>
             <div style={{ display: 'flex', flexWrap: 'wrap', gap: '12px' }}>
               {hud.lastLevelUnlockedSpells.map((sid) => {
@@ -134,24 +205,24 @@ export function LevelUpModal({
                 if (!spell) return null;
                 const keyLabel = getSpellHotkeyLabel(hud.vocationId, sid);
                 return (
-                  <div key={sid} style={{ display: 'flex', alignItems: 'center', gap: '10px', flex: '1 1 260px' }}>
+                  <div key={sid} style={{ display: 'flex', alignItems: 'center', gap: '12px', flex: '1 1 280px' }}>
                     <div
                       className="rpg-slot"
-                      style={{ width: '44px', height: '44px', flexShrink: 0, display: 'grid', placeItems: 'center', borderColor: spell.colorHex }}
+                      style={{ width: '46px', height: '46px', flexShrink: 0, display: 'grid', placeItems: 'center', borderColor: spell.colorHex }}
                     >
                       <img
                         src={getActionIconUrl(sid)}
                         alt={spell.name}
-                        style={{ width: '38px', height: '38px', imageRendering: 'pixelated' }}
+                        style={{ width: '38px', height: '38px', objectFit: 'contain' }}
                       />
                     </div>
                     <div>
-                      <div style={{ fontSize: '11px', color: spell.glowHex, display: 'flex', alignItems: 'center', gap: '6px', flexWrap: 'wrap' }}>
+                      <div style={{ fontFamily: 'var(--font-title)', fontSize: '13px', fontWeight: 700, color: spell.glowHex, display: 'flex', alignItems: 'center', gap: '7px', flexWrap: 'wrap' }}>
                         <span>{spell.name}</span>
                         {keyLabel && <span className="rpg-keycap">{keyLabel}</span>}
-                        <span style={{ color: '#93c5fd', fontSize: '9px' }}>({spell.manaCost} MP)</span>
+                        <span style={{ fontFamily: 'var(--font-ui)', color: '#93c5fd', fontSize: '11px' }}>{spell.manaCost} MP</span>
                       </div>
-                      <div style={{ fontFamily: 'var(--font-log)', fontSize: '15px', color: '#d4cedb', lineHeight: 1.15, marginTop: '2px' }}>
+                      <div style={{ fontFamily: 'var(--font-log)', fontSize: '15px', color: '#dcd5e6', lineHeight: 1.25, marginTop: '2px' }}>
                         {spell.description}
                       </div>
                     </div>
@@ -162,60 +233,422 @@ export function LevelUpModal({
           </div>
         )}
 
-        <div style={{ fontFamily: 'var(--font-log)', fontSize: '16px', color: ready ? '#c4bcd0' : '#f0c75e', textAlign: 'center', marginBottom: '10px' }}>
+        <div
+          style={{
+            fontFamily: 'var(--font-log)',
+            fontSize: '16px',
+            fontStyle: 'italic',
+            color: ready ? '#c9c1d6' : '#f0c75e',
+            textAlign: 'center',
+            marginBottom: '14px',
+          }}
+        >
           {ready
-            ? 'Select 1 tactical mastery (Click or Press 1, 2, or 3):'
-            : 'Preparing tactical mastery choices...'}
+            ? 'Choose one Gothic Mastery Arcana to forge your build (Click or Press 1, 2, or 3)'
+            : 'Inscribing Arcana...'}
         </div>
 
-        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: '10px', opacity: ready ? 1 : 0.72, transition: 'opacity 140ms ease' }}>
+        {/* 3 Sculpted Gothic Tarot Mastery Cards */}
+        <div
+          style={{
+            display: 'grid',
+            gridTemplateColumns: 'repeat(3, 1fr)',
+            gap: '14px',
+            opacity: ready ? 1 : 0.72,
+            transition: 'opacity 160ms ease',
+          }}
+        >
           {choices.map((u, idx) => {
             const color = TAG_COLOR[u.tag] ?? '#f0c75e';
             const currentStacks = hud.upgradeStacks[u.id] ?? 0;
+            const roman = ['I', 'II', 'III'][idx] ?? `${idx + 1}`;
             const pips = `${'★'.repeat(currentStacks + 1)}${'☆'.repeat(Math.max(0, u.maxStacks - currentStacks - 1))}`;
             return (
               <button
                 key={u.id}
                 type="button"
                 onClick={() => ready && onSelect(u.id)}
-                className="rpg-slot rpg-cta"
+                className="rpg-tarot-card"
                 style={{
-                  padding: '14px 12px',
+                  padding: '18px 16px 16px',
                   textAlign: 'left',
                   cursor: ready ? 'pointer' : 'wait',
                   display: 'flex',
                   flexDirection: 'column',
-                  gap: '8px',
+                  gap: '10px',
                   color: '#ede7f3',
+                  minHeight: '220px',
+                  borderColor: `${color}88`,
                 }}
               >
-                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                  <span className="rpg-keycap">[{idx + 1}]</span>
+                {/* Tarot Top Crest */}
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', width: '100%' }}>
                   <span
                     style={{
-                      fontSize: '9px',
-                      padding: '2px 5px',
+                      fontFamily: 'var(--font-title)',
+                      fontSize: '11px',
+                      fontWeight: 700,
+                      color: '#f3d078',
+                      letterSpacing: '1.5px',
+                    }}
+                  >
+                    ARCANA {roman}
+                  </span>
+                  <span
+                    style={{
+                      fontSize: '10px',
+                      fontWeight: 700,
+                      padding: '2px 8px',
+                      borderRadius: '99px',
                       border: `1px solid ${color}`,
+                      background: `${color}1e`,
                       color,
                       display: 'inline-flex',
                       alignItems: 'center',
-                      gap: '4px',
+                      gap: '5px',
+                      letterSpacing: '0.8px',
                     }}
                   >
                     {renderTagIcon(u.tag, color)}
                     {u.tag.toUpperCase()}
                   </span>
                 </div>
-                <div style={{ fontSize: '12px', color: '#fef08a' }}>{u.name}</div>
-                <div style={{ fontFamily: 'var(--font-log)', fontSize: '16px', color: '#d4cedb', lineHeight: 1.2, flex: 1 }}>
+
+                {/* Decorative Hairline */}
+                <div
+                  style={{
+                    height: '1px',
+                    width: '100%',
+                    background: `linear-gradient(90deg, transparent, ${color}aa, transparent)`,
+                  }}
+                />
+
+                {/* Mastery Name */}
+                <div
+                  style={{
+                    fontFamily: 'var(--font-title)',
+                    fontSize: '16px',
+                    fontWeight: 700,
+                    color: '#fef08a',
+                    lineHeight: 1.2,
+                  }}
+                >
+                  {u.name}
+                </div>
+
+                {/* Readable Serif Description */}
+                <div
+                  style={{
+                    fontFamily: 'var(--font-log)',
+                    fontSize: '16px',
+                    color: '#dcd5e6',
+                    lineHeight: 1.35,
+                    flex: 1,
+                  }}
+                >
                   {u.description}
                 </div>
-                <div style={{ fontSize: '10px', color: '#f0c75e', letterSpacing: '2px', borderTop: '1px solid #352f3f', paddingTop: '6px' }}>
-                  {pips}
+
+                {/* Rank Pips & Hotkey Footer */}
+                <div
+                  style={{
+                    display: 'flex',
+                    justifyContent: 'space-between',
+                    alignItems: 'center',
+                    borderTop: '1px solid rgba(200, 155, 60, 0.25)',
+                    paddingTop: '10px',
+                    marginTop: '4px',
+                  }}
+                >
+                  <span style={{ fontSize: '12px', color: '#f0c75e', letterSpacing: '3px' }}>
+                    {pips}
+                  </span>
+                  <span className="rpg-keycap" style={{ fontSize: '10px', padding: '2px 7px' }}>
+                    PRESS {idx + 1}
+                  </span>
                 </div>
               </button>
             );
           })}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+const VOCATION_ROLES: Record<ChosenVocationId, { badge: string; kitNote: string }> = {
+  knight: {
+    badge: 'MELEE VANGUARD',
+    kitNote: 'Broadsword • Plate Armor • Dwarven Shield',
+  },
+  sorcerer: {
+    badge: 'PYRO & STORM MAGE',
+    kitNote: 'Wand of Vortex • Mage Robe • High Burst',
+  },
+  paladin: {
+    badge: 'HOLY SHARPSHOOTER',
+    kitNote: 'Composite Bow • Ranger Coat • High Crit',
+  },
+  druid: {
+    badge: 'FROST & BRIAR WARDEN',
+    kitNote: 'Frostbite Rod • Druid Mantle • Crowd Control',
+  },
+};
+
+export function VocationAwakeningModal({
+  heroName,
+  level,
+  onChoose,
+  onCancel,
+}: {
+  heroName: string;
+  level: number;
+  onChoose: (vocationId: ChosenVocationId) => void;
+  onCancel?: () => void;
+}) {
+  const [selected, setSelected] = useState<ChosenVocationId | null>(null);
+  const vocList: ChosenVocationId[] = ['knight', 'sorcerer', 'paladin', 'druid'];
+
+  return (
+    <div style={tarotBackdropStyle}>
+      <div
+        className="rpg-gold-frame"
+        style={{
+          position: 'relative',
+          padding: '26px 26px 22px',
+          width: '980px',
+          maxWidth: '96vw',
+          maxHeight: '94vh',
+          overflowY: 'auto',
+          background:
+            'radial-gradient(ellipse at 50% 0%, rgba(240, 199, 94, 0.2) 0%, rgba(16, 12, 24, 0.98) 52%, rgba(9, 7, 13, 0.99) 100%)',
+          boxShadow: '0 0 80px rgba(240, 199, 94, 0.28), 0 26px 64px rgba(0,0,0,0.95)',
+        }}
+      >
+        <BaroqueCorners size={13} />
+
+        <div style={{ textAlign: 'center', marginBottom: '18px' }}>
+          <div
+            style={{
+              fontSize: '11px',
+              fontWeight: 700,
+              letterSpacing: '3.2px',
+              color: '#f3d078',
+              marginBottom: '4px',
+            }}
+          >
+            ✦ LEVEL {level} MILESTONE • THE ORACLE OF ASHGATE ✦
+          </div>
+          <h2
+            style={{
+              fontFamily: 'var(--font-title)',
+              fontSize: '30px',
+              color: 'var(--ui-gold-bright)',
+              margin: '0 0 6px',
+              letterSpacing: '2px',
+              textShadow: '0 3px 12px rgba(0,0,0,0.9)',
+            }}
+          >
+            AWAKEN YOUR PERMANENT VOCATION
+          </h2>
+          <p
+            style={{
+              fontFamily: 'var(--font-log)',
+              fontSize: '17px',
+              color: '#d8d0e4',
+              margin: 0,
+            }}
+          >
+            “<strong style={{ color: '#fef08a' }}>{heroName}</strong>, your Rookgaard trial is complete.
+            Swear your oath to one of the Four Orders — your starter gear will be reforged and your order’s spells unlocked.”
+          </p>
+        </div>
+
+        <div
+          style={{
+            display: 'grid',
+            gridTemplateColumns: 'repeat(4, 1fr)',
+            gap: '12px',
+            marginBottom: '18px',
+          }}
+        >
+          {vocList.map((vid) => {
+            const v = VOCATIONS[vid];
+            const role = VOCATION_ROLES[vid];
+            const isSelected = selected === vid;
+            const spells = v.startingSpells
+              .filter((id) => id !== 'cure_poison' && id !== 'lantern_light' && id !== 'haste')
+              .map((id) => getSpellDef(id))
+              .filter((s): s is SpellDef => Boolean(s))
+              .slice(0, 3);
+
+            return (
+              <button
+                key={vid}
+                type="button"
+                onClick={() => setSelected(vid)}
+                className="rpg-tarot-card"
+                style={{
+                  padding: '16px 12px 14px',
+                  cursor: 'pointer',
+                  display: 'flex',
+                  flexDirection: 'column',
+                  alignItems: 'center',
+                  gap: '8px',
+                  textAlign: 'center',
+                  borderColor: isSelected ? '#fef08a' : `${v.accentColor}77`,
+                  boxShadow: isSelected
+                    ? `0 0 28px ${v.accentColor}66, inset 0 0 24px rgba(240, 199, 94, 0.18)`
+                    : undefined,
+                  transform: isSelected ? 'translateY(-4px)' : undefined,
+                }}
+              >
+                <span
+                  style={{
+                    fontSize: '9px',
+                    fontWeight: 700,
+                    letterSpacing: '1.2px',
+                    color: v.accentColor,
+                    padding: '2px 8px',
+                    borderRadius: '99px',
+                    border: `1px solid ${v.accentColor}88`,
+                    background: `${v.accentColor}1a`,
+                  }}
+                >
+                  {role.badge}
+                </span>
+
+                <div
+                  style={{
+                    fontFamily: 'var(--font-title)',
+                    fontSize: '18px',
+                    fontWeight: 700,
+                    color: isSelected ? '#fef08a' : '#f3edf8',
+                  }}
+                >
+                  {v.name.toUpperCase()}
+                </div>
+
+                <div
+                  style={{
+                    height: '112px',
+                    display: 'grid',
+                    placeItems: 'center',
+                    position: 'relative',
+                  }}
+                >
+                  <img
+                    src={`/assets/sprites/${vid}.png`}
+                    alt={v.name}
+                    style={{
+                      height: '104px',
+                      objectFit: 'contain',
+                      filter: `drop-shadow(0 8px 14px rgba(0,0,0,0.85))`,
+                    }}
+                  />
+                </div>
+
+                <div
+                  style={{
+                    fontFamily: 'var(--font-log)',
+                    fontSize: '14.5px',
+                    color: '#d4cedb',
+                    lineHeight: 1.28,
+                    minHeight: '54px',
+                  }}
+                >
+                  {v.tagline}
+                </div>
+
+                <div
+                  style={{
+                    display: 'grid',
+                    gridTemplateColumns: '1fr 1fr',
+                    gap: '5px',
+                    width: '100%',
+                    fontSize: '10px',
+                    fontWeight: 600,
+                  }}
+                >
+                  <div className="rpg-slot" style={{ padding: '4px', color: '#f87171' }}>
+                    HP {v.baseHp}
+                  </div>
+                  <div className="rpg-slot" style={{ padding: '4px', color: '#60a5fa' }}>
+                    MP {v.baseMana}
+                  </div>
+                </div>
+
+                <div style={{ display: 'flex', gap: '5px', marginTop: '2px' }}>
+                  {spells.map((sp) => (
+                    <div
+                      key={sp.id}
+                      title={`${sp.name}: ${sp.description}`}
+                      className="rpg-slot"
+                      style={{
+                        width: '30px',
+                        height: '30px',
+                        display: 'grid',
+                        placeItems: 'center',
+                        borderColor: sp.colorHex,
+                      }}
+                    >
+                      <img
+                        src={getActionIconUrl(sp.id)}
+                        alt={sp.name}
+                        style={{ width: '24px', height: '24px', objectFit: 'contain' }}
+                      />
+                    </div>
+                  ))}
+                </div>
+
+                <div style={{ fontSize: '10px', color: '#b5acc2', marginTop: '2px' }}>
+                  {role.kitNote}
+                </div>
+              </button>
+            );
+          })}
+        </div>
+
+        <div style={{ display: 'flex', justifyContent: 'center', gap: '12px', alignItems: 'center' }}>
+          {onCancel && (
+            <button
+              type="button"
+              onClick={onCancel}
+              className="rpg-well"
+              style={{
+                padding: '12px 18px',
+                fontSize: '11px',
+                fontWeight: 600,
+                color: '#c4bcd0',
+                cursor: 'pointer',
+              }}
+            >
+              DECIDE LATER
+            </button>
+          )}
+          <button
+            type="button"
+            disabled={!selected}
+            onClick={() => selected && onChoose(selected)}
+            className="rpg-gold-frame rpg-cta"
+            style={{
+              padding: '13px 34px',
+              background: selected
+                ? 'linear-gradient(180deg, #b82424 0%, #681010 100%)'
+                : 'rgba(30, 24, 38, 0.7)',
+              color: selected ? '#fef08a' : '#857b96',
+              fontFamily: 'var(--font-title)',
+              fontSize: '14px',
+              fontWeight: 700,
+              letterSpacing: '1.6px',
+              cursor: selected ? 'pointer' : 'not-allowed',
+              opacity: selected ? 1 : 0.65,
+            }}
+          >
+            {selected
+              ? `SWEAR OATH AS ${VOCATIONS[selected].name.toUpperCase()} →`
+              : 'SELECT A VOCATION ABOVE'}
+          </button>
         </div>
       </div>
     </div>
@@ -598,12 +1031,12 @@ export function RunEndModal({
         >
           {extracted ? 'EXTRACTED TO TEMPLE' : 'YOU ARE DEAD.'}
         </h2>
-        <div style={{ fontFamily: 'var(--font-log)', fontSize: '18px', color: '#d4cedb', marginTop: '8px' }}>
+        <div style={{ fontFamily: 'var(--font-log)', fontSize: '17px', color: '#d4cedb', marginTop: '8px' }}>
           {extracted
-            ? 'All Gold, rare gear, and supplies have been safely banked into your Depot!'
+            ? 'All Gold, rare gear, supplies, and Hero Level progress have been safely banked into your Depot!'
             : hud.protectedByAoL
-              ? `Slain by ${hud.killerName}. Your Amulet of Loss shattered—your gear and backpack were saved to Depot!`
-              : `Slain by ${hud.killerName}. All carried gear, backpack items, and unbanked Gold were lost.`}
+              ? `Slain by ${hud.killerName}. Your Amulet of Loss shattered—your gear and backpack were saved! (10% current-level XP penalty; Level ${hud.level} preserved.)`
+              : `Slain by ${hud.killerName}. Carried gear, backpack loot, and unbanked Gold were lost. (10% current-level XP penalty; Level ${hud.level} preserved.)`}
         </div>
 
         <div className="rpg-well" style={{ padding: '12px', margin: '14px 0', display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '6px', fontSize: '11px' }}>
@@ -692,7 +1125,19 @@ const backdropStyle: React.CSSProperties = {
   position: 'fixed',
   inset: 0,
   background: 'rgba(8, 6, 11, 0.78)',
+  backdropFilter: 'blur(4px)',
   display: 'grid',
   placeItems: 'center',
   zIndex: 40,
+};
+
+const tarotBackdropStyle: React.CSSProperties = {
+  position: 'fixed',
+  inset: 0,
+  background:
+    'radial-gradient(circle at 50% 35%, rgba(212, 164, 66, 0.12) 0%, rgba(6, 4, 11, 0.88) 72%)',
+  backdropFilter: 'blur(6px)',
+  display: 'grid',
+  placeItems: 'center',
+  zIndex: 45,
 };

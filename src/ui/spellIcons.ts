@@ -3,10 +3,17 @@
  * AI-generated crisp 48x48 pixel-art icon under `/assets/icons/` or `/assets/loot/`.
  */
 export function getActionIconUrl(actionId: string): string {
+  if (actionId === 'adventurer_strike') return '/assets/icons/front_sweep.png';
+  if (actionId === 'adventurer_mend') return '/assets/icons/wound_mend.png';
   return `/assets/icons/${actionId}.png`;
 }
 
 const ITEM_ICON_MAP: Record<string, string> = {
+  // Rookgaard Adventurer Starters
+  short_sword: '/assets/icons/sword_steel.png',
+  wooden_buckler: '/assets/icons/iron_guard.png',
+  leather_tunic: '/assets/icons/ranger_jerkin.png',
+
   // Weapons
   spike_sword: '/assets/icons/sword_steel.png',
   serpent_sword: '/assets/icons/sword_steel.png',

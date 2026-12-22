@@ -1,5 +1,5 @@
 import { Application, Container, Graphics, Sprite, Text, TextStyle, Texture } from 'pixi.js';
-import type { ElementType } from '../data/types';
+import type { ElementType, VocationId } from '../data/types';
 import { computePlayerStats, hasStatus } from '../sim/combat';
 import type { GameSimulation } from '../sim/engine';
 import { TILE_DIRT, TILE_GRATE, TILE_MOSS, TILE_WALL } from '../sim/mapGrid';
@@ -152,6 +152,14 @@ export class GameRenderer {
   private particles: ParticleVfx[] = [];
   private floatingLabels: FloatingLabel[] = [];
   private statusEmitTimer = 0;
+  private ambientMotes: Array<{
+    x: number;
+    y: number;
+    vx: number;
+    vy: number;
+    size: number;
+    phase: number;
+  }> = [];
 
   // Camera & cursor state
   cameraX = 0;
@@ -206,19 +214,33 @@ export class GameRenderer {
     await app.init({
       resizeTo: hostEl,
       background: '#0c0a0e',
-      antialias: false,
-      roundPixels: true,
+      antialias: true,
+      roundPixels: false,
       resolution: Math.min(window.devicePixelRatio || 1, 2),
       autoDensity: true,
     });
     app.canvas.style.display = 'block';
-    app.canvas.style.imageRendering = 'pixelated';
     app.canvas.style.cursor = 'crosshair';
     hostEl.appendChild(app.canvas);
 
     const renderer = new GameRenderer(app);
     renderer.sprites = await loadSpriteBundle();
     return renderer;
+  }
+
+  private getPlayerTexture(vocationId: VocationId, attacking: boolean): Texture {
+    if (attacking) {
+      if (vocationId === 'adventurer') return this.sprites.adventurer_attack;
+      if (vocationId === 'sorcerer') return this.sprites.sorcerer_attack;
+      if (vocationId === 'paladin') return this.sprites.paladin_attack;
+      if (vocationId === 'druid') return this.sprites.druid_attack;
+      return this.sprites.knight_attack;
+    }
+    if (vocationId === 'adventurer') return this.sprites.adventurer;
+    if (vocationId === 'sorcerer') return this.sprites.sorcerer;
+    if (vocationId === 'paladin') return this.sprites.paladin;
+    if (vocationId === 'druid') return this.sprites.druid;
+    return this.sprites.knight;
   }
 
   getCanvas(): HTMLCanvasElement {
@@ -349,18 +371,24 @@ export class GameRenderer {
       this.ySortedLayer.removeChild(this.playerAuraGraphics);
       this.playerSprite.destroy();
     }
-    const vocTex =
-      sim.player.vocationId === 'sorcerer'
-        ? this.sprites.sorcerer
-        : sim.player.vocationId === 'paladin'
-          ? this.sprites.paladin
-          : sim.player.vocationId === 'druid'
-            ? this.sprites.druid
-            : this.sprites.knight;
+    const vocTex = this.getPlayerTexture(sim.player.vocationId, false);
     this.playerSprite = new Sprite(vocTex);
     this.playerSprite.anchor.set(0.5, 0.72);
     this.ySortedLayer.addChild(this.playerAuraGraphics);
     this.ySortedLayer.addChild(this.playerSprite);
+
+    // Seed atmospheric HD-2D drifting dust/ember motes across this dungeon floor
+    this.ambientMotes = [];
+    for (let i = 0; i < 48; i++) {
+      this.ambientMotes.push({
+        x: Math.random() * map.widthPx,
+        y: Math.random() * map.heightPx,
+        vx: (Math.random() - 0.5) * 14,
+        vy: -8 - Math.random() * 14,
+        size: 1.2 + Math.random() * 1.8,
+        phase: Math.random() * Math.PI * 2,
+      });
+    }
 
     this.cameraX = sim.player.x;
     this.cameraY = sim.player.y;
@@ -488,12 +516,13 @@ export class GameRenderer {
       oldest.text.destroy();
     }
 
+    const isBanner = msg.includes('LEVEL') || msg.includes('SHIELD') || msg.includes('★');
     const style = new TextStyle({
-      fontFamily: 'Silkscreen, monospace',
-      fontSize,
+      fontFamily: isBanner ? 'Cinzel, Georgia, serif' : 'Inter, system-ui, sans-serif',
+      fontSize: fontSize + 1,
       fill: fillHex,
-      stroke: { color: '#0c0a0e', width: 3 },
-      fontWeight: 'bold',
+      stroke: { color: '#09070c', width: 3.2 },
+      fontWeight: '700',
     });
     const text = new Text({ text: msg, style });
     text.anchor.set(0.5);
@@ -818,13 +847,13 @@ export class GameRenderer {
               x: ev.x,
               y: ev.y - 4,
               angle: ev.angle,
-              range: Math.max(42, ev.range * 0.92),
-              spread: ev.cleave ? 1.02 : 0.72,
+              range: Math.max(46, ev.range * 0.96),
+              spread: ev.cleave ? 1.08 : 0.78,
               color: elCol,
               glow: ev.crit ? 0xfef08a : 0xffffff,
               element: ev.element,
               age: 0,
-              maxAge: 0.17,
+              maxAge: 0.22,
             });
           } else {
             this.bursts.push({
@@ -1171,8 +1200,8 @@ export class GameRenderer {
     }
 
     this.worldRoot.scale.set(this.zoom);
-    this.worldRoot.x = Math.round(this.app.screen.width * 0.5 - this.cameraX * this.zoom + shakeX);
-    this.worldRoot.y = Math.round(this.app.screen.height * 0.5 - this.cameraY * this.zoom + shakeY);
+    this.worldRoot.x = this.app.screen.width * 0.5 - this.cameraX * this.zoom + shakeX;
+    this.worldRoot.y = this.app.screen.height * 0.5 - this.cameraY * this.zoom + shakeY;
 
     // 1. Render corpses, blood pools, and ground fields
     this.renderDecals(sim);
@@ -1188,7 +1217,7 @@ export class GameRenderer {
     this.renderLootDrops(sim);
     this.renderProjectiles(sim);
     this.renderSpriteVfx(frameDt);
-    this.renderBursts(frameDt);
+    this.renderBursts(frameDt, sim);
     this.renderFloatingTexts(frameDt);
 
     // 5. Render Dynamic Dungeon Darkness + Flickering Torches + utevo lux
@@ -1487,22 +1516,33 @@ export class GameRenderer {
     const p = sim.player;
     const stats = computePlayerStats(p);
 
-    // Player sprite: crisp walk-bob, step tilt, accurate forward attack lunge along attackAngle!
-    const bob = p.isMoving ? Math.abs(Math.sin(p.animTimer * 10)) * 3 : 0;
-    const tilt = p.isMoving ? Math.sin(p.animTimer * 10) * 0.055 : 0;
-    const lunge = p.attackRecoilTimer > 0 ? Math.sin((p.attackRecoilTimer / 0.14) * Math.PI) * 5.5 : 0;
-    const targetPlayerHeight = 52;
+    // HD-2D Hero sprite: dual-pose Idle <-> Attack sprite swapping, fluid 60fps stride sway, & directional attack lunge!
+    const isAttacking = p.attackRecoilTimer > 0;
+    const desiredTex = this.getPlayerTexture(p.vocationId, isAttacking);
+    if (this.playerSprite.texture !== desiredTex) {
+      this.playerSprite.texture = desiredTex;
+    }
+
+    const bob = p.isMoving ? Math.abs(Math.sin(p.animTimer * 10)) * 3.4 : Math.sin(sim.elapsedTime * 3.1) * 0.8;
+    const breathScaleY = p.isMoving || isAttacking ? 1.0 : 1 + Math.sin(sim.elapsedTime * 3.1) * 0.018;
+    const strideTilt = p.isMoving ? Math.sin(p.animTimer * 10) * 0.06 : 0;
+    const lungeProgress = isAttacking ? Math.max(0, Math.min(1, p.attackRecoilTimer / 0.24)) : 0;
+    const lunge = isAttacking ? Math.sin(lungeProgress * Math.PI) * 7.5 : 0;
+    const targetPlayerHeight = isAttacking ? 62 : 58;
     const pScale = targetPlayerHeight / Math.max(1, this.playerSprite.texture.height);
-    const lungeAngle = p.attackRecoilTimer > 0 ? p.attackAngle : p.aimAngle;
-    this.playerSprite.x = Math.round(p.x + Math.cos(lungeAngle) * lunge);
-    this.playerSprite.y = Math.round(p.y + Math.sin(lungeAngle) * lunge - bob);
+    const lungeAngle = isAttacking ? p.attackAngle : p.aimAngle;
+    const faceLeft = isAttacking ? Math.cos(p.attackAngle) < 0 : p.facing === 'left';
+    const attackTilt = isAttacking ? (faceLeft ? -0.07 : 0.07) * Math.sin(lungeProgress * Math.PI) : 0;
+
+    this.playerSprite.x = p.x + Math.cos(lungeAngle) * lunge;
+    this.playerSprite.y = p.y + Math.sin(lungeAngle) * lunge - bob;
     this.playerSprite.zIndex = p.y;
     const hitSquash = p.hitFlashTimer > 0 ? 1.08 : 1.0;
     this.playerSprite.scale.set(
-      (p.facing === 'left' ? -pScale : pScale) * hitSquash,
-      pScale / hitSquash,
+      (faceLeft ? -pScale : pScale) * hitSquash,
+      (pScale / hitSquash) * breathScaleY,
     );
-    this.playerSprite.rotation = tilt;
+    this.playerSprite.rotation = strideTilt + attackTilt;
     this.playerSprite.tint = p.hitFlashTimer > 0 ? 0xff7777 : p.invulnTimer > 0 ? 0xfef08a : 0xffffff;
     this.playerSprite.alpha = p.equipment.ring === 'stealth_ring' ? 0.52 : 1;
 
@@ -1651,8 +1691,8 @@ export class GameRenderer {
       const targetHeight = m.isBoss ? 112 : m.radius >= 23 ? 76 : m.radius >= 18 ? 56 : 44;
       const mScale = targetHeight / Math.max(1, entry.sprite.texture.height);
       const hitPunch = m.hitFlashTimer > 0 ? 1.13 : 1.0;
-      entry.container.x = Math.round(m.x);
-      entry.container.y = Math.round(m.y);
+      entry.container.x = m.x;
+      entry.container.y = m.y;
       entry.container.zIndex = m.y;
 
       entry.sprite.y = -mbob;
@@ -1855,8 +1895,9 @@ export class GameRenderer {
         let label = this.rareLootLabels.get(drop.id);
         if (!label) {
           const style = new TextStyle({
-            fontFamily: 'Silkscreen, monospace',
-            fontSize: 8,
+            fontFamily: 'Cinzel, Georgia, serif',
+            fontSize: 9,
+            fontWeight: '700',
             fill: '#FEF08A',
             stroke: { color: '#09070c', width: 3 },
           });
@@ -2032,9 +2073,35 @@ export class GameRenderer {
     }
   }
 
-  private renderBursts(dt: number): void {
+  private renderBursts(dt: number, sim?: GameSimulation): void {
     const g = this.vfxGraphics;
     g.clear();
+
+    // Subtle HD-2D atmospheric embers / floating dungeon motes
+    if (sim && this.ambientMotes.length > 0) {
+      const moteCol =
+        sim.floor.biome === 'caldera'
+          ? 0xf97316
+          : sim.floor.biome === 'necropolis'
+            ? 0x4ade80
+            : sim.floor.biome === 'sanctum'
+              ? 0xc084fc
+              : 0xfef08a;
+      const wPx = sim.map.widthPx;
+      const hPx = sim.map.heightPx;
+      for (const m of this.ambientMotes) {
+        m.x += (m.vx + Math.sin(sim.elapsedTime * 1.2 + m.phase) * 5) * dt;
+        m.y += m.vy * dt;
+        if (m.y < 24) m.y = hPx - 24;
+        if (m.x < 24) m.x = wPx - 24;
+        if (m.x > wPx - 24) m.x = 24;
+        const alpha = 0.14 + Math.sin(sim.elapsedTime * 2.4 + m.phase) * 0.1;
+        if (alpha > 0.04) {
+          g.circle(m.x, m.y, m.size);
+          g.fill({ color: moteCol, alpha });
+        }
+      }
+    }
 
     for (let i = this.bursts.length - 1; i >= 0; i--) {
       const b = this.bursts[i]!;

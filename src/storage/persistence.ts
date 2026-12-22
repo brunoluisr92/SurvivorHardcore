@@ -1,8 +1,27 @@
-import type { BlessingId, EquipmentSlot, VocationId } from '../data/types';
+import type { BlessingId, ChosenVocationId, EquipmentSlot, VocationId } from '../data/types';
 import type { RunSummary } from '../sim/engine';
 import type { InventoryStack } from '../sim/types';
 
 export type TouchControlsMode = 'auto' | 'on' | 'off';
+
+export type CloakAccentId = 'crimson' | 'sapphire' | 'emerald' | 'amber' | 'obsidian';
+
+export interface CharacterProfile {
+  id: string;
+  /** Globally unique character name used for live Sanctuary Hall & future friend invites */
+  name: string;
+  /** Starts as 'adventurer' (Rookgaard Lv.1–7), permanently chosen at Level 8! */
+  vocationId: VocationId;
+  cloakAccent: CloakAccentId;
+  level: number;
+  xp: number;
+  meleeSkill: number;
+  distanceSkill: number;
+  shieldingSkill: number;
+  magicLevel: number;
+  activeTitle: string;
+  createdAt: number;
+}
 
 export interface UserSettings {
   muted: boolean;
@@ -22,7 +41,11 @@ export interface DepotState {
   bestiaryKills: Record<string, number>;
   /** Permanent list of discovered Rare/Epic/Legendary relic IDs */
   discoveredRelics: string[];
-  /** Custom Sanctuary hero nickname (synced across live multiplayer Sanctuary Hall!) */
+  /** Multi-character roster (each starts Lv.1 Adventurer -> chooses Vocation at Lv.8) */
+  characters: CharacterProfile[];
+  /** Currently selected active character ID (empty string prompts Character Creation) */
+  activeCharacterId: string;
+  /** Active character's custom Sanctuary nickname (kept synced with active character!) */
   heroName: string;
   /** Equipped earned Bestiary/Boss title shown in Sanctuary Hall */
   activeTitle: string;
@@ -41,6 +64,31 @@ export interface DepotState {
 
 const STORAGE_KEY = 'survivor_hardcore_depot_v1';
 
+export function getActiveCharacter(depot: DepotState): CharacterProfile | null {
+  if (!depot.characters.length) return null;
+  return depot.characters.find((c) => c.id === depot.activeCharacterId) ?? depot.characters[0] ?? null;
+}
+
+export function createNewCharacterProfile(
+  name: string,
+  cloakAccent: CloakAccentId = 'crimson',
+): CharacterProfile {
+  return {
+    id: `hero_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
+    name: name.trim().slice(0, 18),
+    vocationId: 'adventurer',
+    cloakAccent,
+    level: 1,
+    xp: 0,
+    meleeSkill: 16,
+    distanceSkill: 14,
+    shieldingSkill: 15,
+    magicLevel: 5,
+    activeTitle: '',
+    createdAt: Date.now(),
+  };
+}
+
 export function createDefaultDepot(): DepotState {
   return {
     version: 1,
@@ -52,6 +100,8 @@ export function createDefaultDepot(): DepotState {
     ],
     bestiaryKills: {},
     discoveredRelics: [],
+    characters: [],
+    activeCharacterId: '',
     heroName: 'Adventurer',
     activeTitle: '',
     runHistory: [],
@@ -65,12 +115,22 @@ export function createDefaultDepot(): DepotState {
       autoLockTarget: true,
       touchControlsMode: 'auto',
     },
-    lastVocation: 'knight',
+    lastVocation: 'adventurer',
     promotedVocations: [],
     activeBlessings: [],
     unlockedMaxFloor: 1,
     cinderlordDefeated: false,
   };
+}
+
+function isValidVocation(v: unknown): v is VocationId {
+  return (
+    v === 'adventurer' ||
+    v === 'knight' ||
+    v === 'sorcerer' ||
+    v === 'paladin' ||
+    v === 'druid'
+  );
 }
 
 export function loadDepot(): DepotState {
@@ -95,6 +155,69 @@ export function loadDepot(): DepotState {
       if (found) found.count += s.count;
       else stash.push({ itemId: id, count: s.count });
     }
+
+    let characters: CharacterProfile[] = [];
+    if (Array.isArray(parsed.characters)) {
+      characters = parsed.characters
+        .filter((c): c is CharacterProfile => Boolean(c && typeof c.name === 'string' && c.name.trim()))
+        .map((c) => ({
+          id: typeof c.id === 'string' ? c.id : `hero_${Math.random().toString(36).slice(2, 8)}`,
+          name: c.name.trim().slice(0, 18),
+          vocationId: isValidVocation(c.vocationId) ? c.vocationId : 'adventurer',
+          cloakAccent:
+            c.cloakAccent === 'sapphire' ||
+            c.cloakAccent === 'emerald' ||
+            c.cloakAccent === 'amber' ||
+            c.cloakAccent === 'obsidian'
+              ? c.cloakAccent
+              : 'crimson',
+          level: typeof c.level === 'number' && c.level >= 1 ? Math.floor(c.level) : 1,
+          xp: typeof c.xp === 'number' && c.xp >= 0 ? Math.floor(c.xp) : 0,
+          meleeSkill: typeof c.meleeSkill === 'number' ? c.meleeSkill : 16,
+          distanceSkill: typeof c.distanceSkill === 'number' ? c.distanceSkill : 14,
+          shieldingSkill: typeof c.shieldingSkill === 'number' ? c.shieldingSkill : 15,
+          magicLevel: typeof c.magicLevel === 'number' ? c.magicLevel : 5,
+          activeTitle: typeof c.activeTitle === 'string' ? c.activeTitle.slice(0, 24) : '',
+          createdAt: typeof c.createdAt === 'number' ? c.createdAt : Date.now(),
+        }));
+    } else if (
+      typeof parsed.heroName === 'string' &&
+      parsed.heroName.trim().length > 0 &&
+      parsed.heroName.trim() !== 'Adventurer'
+    ) {
+      // Seamlessly migrate legacy veteran saves into a CharacterProfile slot!
+      const migratedVoc: VocationId = isValidVocation(parsed.lastVocation)
+        ? parsed.lastVocation
+        : 'knight';
+      const legacyBestLv = Array.isArray(parsed.runHistory)
+        ? parsed.runHistory.reduce((m, r) => Math.max(m, r.level || 1), 8)
+        : 8;
+      characters = [
+        {
+          id: 'hero_migrated_1',
+          name: parsed.heroName.trim().slice(0, 18),
+          vocationId: migratedVoc,
+          cloakAccent: 'crimson',
+          level: migratedVoc === 'adventurer' ? 1 : Math.max(8, legacyBestLv),
+          xp: 0,
+          meleeSkill: 20,
+          distanceSkill: 18,
+          shieldingSkill: 18,
+          magicLevel: migratedVoc === 'sorcerer' || migratedVoc === 'druid' ? 15 : 6,
+          activeTitle: typeof parsed.activeTitle === 'string' ? parsed.activeTitle.slice(0, 24) : '',
+          createdAt: Date.now(),
+        },
+      ];
+    }
+
+    const activeCharacterId =
+      typeof parsed.activeCharacterId === 'string' &&
+      characters.some((c) => c.id === parsed.activeCharacterId)
+        ? parsed.activeCharacterId
+        : characters[0]?.id ?? '';
+
+    const activeChar = characters.find((c) => c.id === activeCharacterId) ?? null;
+
     return {
       version: 1,
       gold: typeof parsed.gold === 'number' ? parsed.gold : base.gold,
@@ -103,19 +226,19 @@ export function loadDepot(): DepotState {
       discoveredRelics: Array.isArray(parsed.discoveredRelics)
         ? parsed.discoveredRelics.filter((x): x is string => typeof x === 'string')
         : [],
+      characters,
+      activeCharacterId,
       heroName:
-        typeof parsed.heroName === 'string' && parsed.heroName.trim().length > 0
+        activeChar?.name ??
+        (typeof parsed.heroName === 'string' && parsed.heroName.trim().length > 0
           ? parsed.heroName.trim().slice(0, 18)
-          : base.heroName,
-      activeTitle: typeof parsed.activeTitle === 'string' ? parsed.activeTitle.slice(0, 24) : '',
+          : base.heroName),
+      activeTitle:
+        activeChar?.activeTitle ??
+        (typeof parsed.activeTitle === 'string' ? parsed.activeTitle.slice(0, 24) : ''),
       runHistory: Array.isArray(parsed.runHistory) ? parsed.runHistory.slice(0, 20) : [],
       settings: { ...base.settings, ...(parsed.settings ?? {}) },
-      lastVocation:
-        parsed.lastVocation === 'sorcerer' ||
-        parsed.lastVocation === 'paladin' ||
-        parsed.lastVocation === 'druid'
-          ? parsed.lastVocation
-          : 'knight',
+      lastVocation: activeChar?.vocationId ?? (isValidVocation(parsed.lastVocation) ? parsed.lastVocation : 'adventurer'),
       promotedVocations: Array.isArray(parsed.promotedVocations)
         ? (parsed.promotedVocations.filter(
             (v) => v === 'knight' || v === 'sorcerer' || v === 'paladin' || v === 'druid',
@@ -167,6 +290,9 @@ export function removeItemFromStash(
 }
 
 const STARTER_ITEM_IDS = new Set([
+  'short_sword',
+  'wooden_buckler',
+  'leather_tunic',
   'spike_sword',
   'dwarven_shield',
   'plate_armor',
@@ -180,9 +306,36 @@ const STARTER_ITEM_IDS = new Set([
   'mossbound_robe',
 ]);
 
+export function applyCharacterVocationChoice(
+  depot: DepotState,
+  characterId: string,
+  chosen: ChosenVocationId,
+): DepotState {
+  const characters = depot.characters.map((c) => {
+    if (c.id !== characterId) return c;
+    return {
+      ...c,
+      vocationId: chosen,
+      level: Math.max(8, c.level),
+      meleeSkill: chosen === 'knight' ? Math.max(22, c.meleeSkill) : c.meleeSkill,
+      distanceSkill: chosen === 'paladin' ? Math.max(24, c.distanceSkill) : c.distanceSkill,
+      magicLevel: chosen === 'sorcerer' || chosen === 'druid' ? Math.max(15, c.magicLevel) : Math.max(6, c.magicLevel),
+      shieldingSkill: chosen === 'knight' ? Math.max(22, c.shieldingSkill) : c.shieldingSkill,
+    };
+  });
+  const next: DepotState = {
+    ...depot,
+    characters,
+    lastVocation: chosen,
+  };
+  saveDepot(next);
+  return next;
+}
+
 /**
  * Banks extracted (or Amulet-of-Loss / Blessing-of-Preservation protected) equipment,
- * backpack items, and gold back into the persistent Depot, and updates floor/boss unlocks.
+ * backpack items, gold, AND persistent character Level/XP back into the Depot.
+ * On Hardcore death, applies classic Tibia 10% current-level XP penalty (never de-leveling!).
  */
 export function bankRunLootToDepot(
   depot: DepotState,
@@ -196,6 +349,16 @@ export function bankRunLootToDepot(
     preservationActive?: boolean;
     runBestiaryKills?: Record<string, number>;
     runDiscoveredRelics?: string[];
+    characterProgress?: {
+      vocationId: VocationId;
+      level: number;
+      xp: number;
+      xpToNext: number;
+      meleeSkill: number;
+      distanceSkill: number;
+      shieldingSkill: number;
+      magicLevel: number;
+    };
   },
 ): DepotState {
   let stash = depot.stash.map((s) => ({ ...s }));
@@ -232,12 +395,33 @@ export function bankRunLootToDepot(
       }
     }
   } else if (preservation) {
-    // Blessing of Preservation rescues 50% unbanked Gold + equipped non-starter Weapon on Hardcore death!
     gold += Math.floor(goldEarned * 0.5);
     const wep = equipment.weapon;
     if (wep && !STARTER_ITEM_IDS.has(wep)) {
       stash = addItemToStash(stash, wep, 1);
     }
+  }
+
+  // Persist active character's Level, XP (with 10% current-level XP penalty on Hardcore death, never de-leveling!) & Skills!
+  let characters = depot.characters;
+  if (options?.characterProgress && depot.activeCharacterId) {
+    const cp = options.characterProgress;
+    const xpPenalty = died ? Math.round(cp.xpToNext * 0.1) : 0;
+    const savedXp = Math.max(0, Math.floor(cp.xp - xpPenalty));
+    characters = depot.characters.map((c) =>
+      c.id === depot.activeCharacterId
+        ? {
+            ...c,
+            vocationId: cp.vocationId,
+            level: Math.max(c.level, cp.level),
+            xp: savedXp,
+            meleeSkill: Math.max(c.meleeSkill, Number(cp.meleeSkill.toFixed(1))),
+            distanceSkill: Math.max(c.distanceSkill, Number(cp.distanceSkill.toFixed(1))),
+            shieldingSkill: Math.max(c.shieldingSkill, Number(cp.shieldingSkill.toFixed(1))),
+            magicLevel: Math.max(c.magicLevel, Number(cp.magicLevel.toFixed(1))),
+          }
+        : c,
+    );
   }
 
   const unlockedMaxFloor = Math.max(
@@ -251,7 +435,9 @@ export function bankRunLootToDepot(
     gold,
     stash,
     bestiaryKills,
-    discoveredRelics: [...relicSet],
+    discoveredRelics: Array.from(relicSet),
+    characters,
+    lastVocation: options?.characterProgress?.vocationId ?? summary.vocationId,
     activeBlessings: died ? [] : depot.activeBlessings,
     unlockedMaxFloor,
     cinderlordDefeated,

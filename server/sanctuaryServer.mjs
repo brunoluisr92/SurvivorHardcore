@@ -17,6 +17,8 @@ const WS_GUID = '258EAFA5-E914-47DA-95CA-C5AB0DC85B11';
 let nextClientId = 1;
 /** @type {Map<string, { id: string; socket: import('node:net').Socket; peer: any; buffer: Buffer }>} */
 const clients = new Map();
+/** Registry of unique claimed hero names (lowercase key -> display name) for online play & friend adds */
+const claimedNames = new Map();
 
 function encodeWsFrame(payloadBuf, opcode = 0x1) {
   const len = payloadBuf.length;
@@ -67,7 +69,7 @@ function sanitizeStr(val, maxLen, fallback = '') {
 }
 
 function sanitizeVoc(v) {
-  return v === 'sorcerer' || v === 'paladin' || v === 'druid' ? v : 'knight';
+  return v === 'adventurer' || v === 'sorcerer' || v === 'paladin' || v === 'druid' ? v : 'knight';
 }
 
 function sanitizeFacing(f) {
@@ -218,14 +220,70 @@ function processBuffer(client) {
 }
 
 const server = http.createServer((req, res) => {
-  if (req.url === '/health') {
-    res.writeHead(200, {
-      'Content-Type': 'application/json',
-      'Access-Control-Allow-Origin': '*',
-    });
-    res.end(JSON.stringify({ status: 'ok', online: clients.size }));
+  const url = new URL(req.url || '/', `http://127.0.0.1:${PORT}`);
+  const corsHeaders = {
+    'Content-Type': 'application/json',
+    'Access-Control-Allow-Origin': '*',
+    'Access-Control-Allow-Methods': 'GET, POST, OPTIONS',
+    'Access-Control-Allow-Headers': 'Content-Type',
+  };
+
+  if (req.method === 'OPTIONS') {
+    res.writeHead(204, corsHeaders);
+    res.end();
     return;
   }
+
+  if (url.pathname === '/health') {
+    res.writeHead(200, corsHeaders);
+    res.end(JSON.stringify({ status: 'ok', online: clients.size, registeredHeroes: claimedNames.size }));
+    return;
+  }
+
+  if (url.pathname === '/api/names/check') {
+    const raw = sanitizeStr(url.searchParams.get('name') || '', 18, '');
+    const key = raw.toLowerCase();
+    const valid = /^[a-zA-Z][a-zA-Z0-9 _-]{2,17}$/.test(raw);
+    const takenOnline = Array.from(clients.values()).some((c) => c.peer?.name?.toLowerCase() === key);
+    const available = valid && !claimedNames.has(key) && !takenOnline;
+    res.writeHead(200, corsHeaders);
+    res.end(JSON.stringify({ name: raw, valid, available }));
+    return;
+  }
+
+  if (url.pathname === '/api/names/claim' && req.method === 'POST') {
+    let body = '';
+    req.on('data', (chunk) => {
+      body += chunk;
+      if (body.length > 2048) req.destroy();
+    });
+    req.on('end', () => {
+      try {
+        const parsed = JSON.parse(body || '{}');
+        const raw = sanitizeStr(parsed.name || '', 18, '');
+        const key = raw.toLowerCase();
+        const valid = /^[a-zA-Z][a-zA-Z0-9 _-]{2,17}$/.test(raw);
+        if (!valid) {
+          res.writeHead(400, corsHeaders);
+          res.end(JSON.stringify({ ok: false, reason: 'invalid' }));
+          return;
+        }
+        if (claimedNames.has(key) && claimedNames.get(key) !== raw) {
+          res.writeHead(409, corsHeaders);
+          res.end(JSON.stringify({ ok: false, reason: 'taken' }));
+          return;
+        }
+        claimedNames.set(key, raw);
+        res.writeHead(200, corsHeaders);
+        res.end(JSON.stringify({ ok: true, name: raw }));
+      } catch {
+        res.writeHead(400, corsHeaders);
+        res.end(JSON.stringify({ ok: false, reason: 'bad_json' }));
+      }
+    });
+    return;
+  }
+
   res.writeHead(200, { 'Content-Type': 'text/plain' });
   res.end('Ashgate Temple Sanctuary WebSocket Server\n');
 });

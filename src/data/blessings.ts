@@ -12,6 +12,10 @@ export interface BlessingDef {
 export const PROMOTION_COST = 800;
 
 export const PROMOTION_PASSIVES: Record<VocationId, { title: string; bonus: string }> = {
+  adventurer: {
+    title: 'Novice Adventurer',
+    bonus: 'Reach Level 8 to awaken your permanent Vocation (Knight, Sorcerer, Paladin, or Druid) at the Oracle!',
+  },
   knight: {
     title: 'Elite Knight',
     bonus: '+35% HP/MP regen • Blocks up to 3 simultaneous attackers before Shield Break!',

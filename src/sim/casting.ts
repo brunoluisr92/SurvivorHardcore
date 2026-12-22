@@ -560,7 +560,7 @@ function executeSpellEffect(
     spell.id === 'rune_death';
 
   if (spell.group === 'attack') {
-    player.attackRecoilTimer = 0.12;
+    player.attackRecoilTimer = 0.24;
     player.attackAngle = aimAngle;
   }
 

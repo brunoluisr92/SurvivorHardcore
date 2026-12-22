@@ -8,10 +8,16 @@ export interface AssetManifest {
 }
 
 export interface SpriteBundle {
+  adventurer: Texture;
+  adventurer_attack: Texture;
   knight: Texture;
+  knight_attack: Texture;
   sorcerer: Texture;
+  sorcerer_attack: Texture;
   paladin: Texture;
+  paladin_attack: Texture;
   druid: Texture;
+  druid_attack: Texture;
   rat: Texture;
   carrion_wyrm: Texture;
   skeleton: Texture;
@@ -33,6 +39,8 @@ export interface SpriteBundle {
   shadow_warlock: Texture;
   abyssal_overlord: Texture;
   priestess_lyssa: Texture;
+  merchant_aldric: Texture;
+  cathedralBg: Texture | null;
   tileFloor: Texture;
   tileMoss: Texture;
   tileDirt: Texture;
@@ -472,11 +480,14 @@ function createDragonSprite(isBoss: boolean): Texture {
   });
 }
 
-async function tryLoadManifestTexture(path: string | undefined): Promise<Texture | null> {
+async function tryLoadManifestTexture(
+  path: string | undefined,
+  scaleMode: 'nearest' | 'linear' = 'nearest',
+): Promise<Texture | null> {
   if (!path) return null;
   try {
     const tex = await Assets.load<Texture>(path);
-    tex.source.scaleMode = 'nearest';
+    tex.source.scaleMode = scaleMode;
     return tex;
   } catch {
     return null;
@@ -494,45 +505,106 @@ export async function loadSpriteBundle(): Promise<SpriteBundle> {
     // Use built-in pixel art fallbacks cleanly
   }
 
+  const adventurer =
+    (await tryLoadManifestTexture(manifest.sprites['adventurer'] ?? '/assets/sprites/adventurer.png', 'linear')) ??
+    createKnightSprite();
+  const knight =
+    (await tryLoadManifestTexture(manifest.sprites['knight'], 'linear')) ?? createKnightSprite();
+  const sorcerer =
+    (await tryLoadManifestTexture(manifest.sprites['sorcerer'], 'linear')) ?? createSorcererSprite();
+  const paladin =
+    (await tryLoadManifestTexture(manifest.sprites['paladin'], 'linear')) ?? createKnightSprite();
+  const druid =
+    (await tryLoadManifestTexture(manifest.sprites['druid'], 'linear')) ?? createSorcererSprite();
+
   return {
-    knight: (await tryLoadManifestTexture(manifest.sprites['knight'])) ?? createKnightSprite(),
-    sorcerer: (await tryLoadManifestTexture(manifest.sprites['sorcerer'])) ?? createSorcererSprite(),
-    paladin: (await tryLoadManifestTexture(manifest.sprites['paladin'])) ?? createKnightSprite(),
-    druid: (await tryLoadManifestTexture(manifest.sprites['druid'])) ?? createSorcererSprite(),
-    rat: (await tryLoadManifestTexture(manifest.sprites['rat'])) ?? createRatSprite(),
+    adventurer,
+    adventurer_attack:
+      (await tryLoadManifestTexture(
+        manifest.sprites['adventurer_attack'] ?? '/assets/sprites/adventurer_attack.png',
+        'linear',
+      )) ?? adventurer,
+    knight,
+    knight_attack:
+      (await tryLoadManifestTexture(
+        manifest.sprites['knight_attack'] ?? '/assets/sprites/knight_attack.png',
+        'linear',
+      )) ?? knight,
+    sorcerer,
+    sorcerer_attack:
+      (await tryLoadManifestTexture(
+        manifest.sprites['sorcerer_attack'] ?? '/assets/sprites/sorcerer_attack.png',
+        'linear',
+      )) ?? sorcerer,
+    paladin,
+    paladin_attack:
+      (await tryLoadManifestTexture(
+        manifest.sprites['paladin_attack'] ?? '/assets/sprites/paladin_attack.png',
+        'linear',
+      )) ?? paladin,
+    druid,
+    druid_attack:
+      (await tryLoadManifestTexture(
+        manifest.sprites['druid_attack'] ?? '/assets/sprites/druid_attack.png',
+        'linear',
+      )) ?? druid,
+    rat: (await tryLoadManifestTexture(manifest.sprites['rat'], 'linear')) ?? createRatSprite(),
     carrion_wyrm:
-      (await tryLoadManifestTexture(manifest.sprites['carrion_wyrm'])) ?? createRotwormSprite(),
-    skeleton: (await tryLoadManifestTexture(manifest.sprites['skeleton'])) ?? createSkeletonSprite(),
+      (await tryLoadManifestTexture(manifest.sprites['carrion_wyrm'], 'linear')) ?? createRotwormSprite(),
+    skeleton:
+      (await tryLoadManifestTexture(manifest.sprites['skeleton'], 'linear')) ?? createSkeletonSprite(),
     minotaur_archer:
-      (await tryLoadManifestTexture(manifest.sprites['minotaur_archer'])) ??
+      (await tryLoadManifestTexture(manifest.sprites['minotaur_archer'], 'linear')) ??
       createMinotaurArcherSprite(),
     dread_eye:
-      (await tryLoadManifestTexture(manifest.sprites['dread_eye'])) ?? createBeholderSprite(),
+      (await tryLoadManifestTexture(manifest.sprites['dread_eye'], 'linear')) ?? createBeholderSprite(),
     poison_spider:
-      (await tryLoadManifestTexture(manifest.sprites['poison_spider'])) ?? createPoisonSpiderSprite(),
-    cyclops: (await tryLoadManifestTexture(manifest.sprites['cyclops'])) ?? createCyclopsSprite(),
+      (await tryLoadManifestTexture(manifest.sprites['poison_spider'], 'linear')) ??
+      createPoisonSpiderSprite(),
+    cyclops:
+      (await tryLoadManifestTexture(manifest.sprites['cyclops'], 'linear')) ?? createCyclopsSprite(),
     giant_spider:
-      (await tryLoadManifestTexture(manifest.sprites['giant_spider'])) ?? createGiantSpiderSprite(),
-    dragon: (await tryLoadManifestTexture(manifest.sprites['dragon'])) ?? createDragonSprite(false),
+      (await tryLoadManifestTexture(manifest.sprites['giant_spider'], 'linear')) ??
+      createGiantSpiderSprite(),
+    dragon:
+      (await tryLoadManifestTexture(manifest.sprites['dragon'], 'linear')) ?? createDragonSprite(false),
     cinderlord:
-      (await tryLoadManifestTexture(manifest.sprites['cinderlord'])) ?? createDragonSprite(true),
-    vampire: (await tryLoadManifestTexture(manifest.sprites['vampire'])) ?? createSkeletonSprite(),
+      (await tryLoadManifestTexture(manifest.sprites['cinderlord'], 'linear')) ??
+      createDragonSprite(true),
+    vampire:
+      (await tryLoadManifestTexture(manifest.sprites['vampire'], 'linear')) ?? createSkeletonSprite(),
     necromancer:
-      (await tryLoadManifestTexture(manifest.sprites['necromancer'])) ?? createSorcererSprite(),
-    banshee: (await tryLoadManifestTexture(manifest.sprites['banshee'])) ?? createSkeletonSprite(),
-    arch_lich: (await tryLoadManifestTexture(manifest.sprites['arch_lich'])) ?? createDragonSprite(true),
+      (await tryLoadManifestTexture(manifest.sprites['necromancer'], 'linear')) ??
+      createSorcererSprite(),
+    banshee:
+      (await tryLoadManifestTexture(manifest.sprites['banshee'], 'linear')) ?? createSkeletonSprite(),
+    arch_lich:
+      (await tryLoadManifestTexture(manifest.sprites['arch_lich'], 'linear')) ?? createDragonSprite(true),
     magma_elemental:
-      (await tryLoadManifestTexture(manifest.sprites['magma_elemental'])) ?? createCyclopsSprite(),
+      (await tryLoadManifestTexture(manifest.sprites['magma_elemental'], 'linear')) ??
+      createCyclopsSprite(),
     venom_wyvern:
-      (await tryLoadManifestTexture(manifest.sprites['venom_wyvern'])) ?? createDragonSprite(false),
-    pyre_wyrm: (await tryLoadManifestTexture(manifest.sprites['pyre_wyrm'])) ?? createDragonSprite(true),
-    hellhound: (await tryLoadManifestTexture(manifest.sprites['hellhound'])) ?? createRatSprite(),
+      (await tryLoadManifestTexture(manifest.sprites['venom_wyvern'], 'linear')) ??
+      createDragonSprite(false),
+    pyre_wyrm:
+      (await tryLoadManifestTexture(manifest.sprites['pyre_wyrm'], 'linear')) ?? createDragonSprite(true),
+    hellhound:
+      (await tryLoadManifestTexture(manifest.sprites['hellhound'], 'linear')) ?? createRatSprite(),
     shadow_warlock:
-      (await tryLoadManifestTexture(manifest.sprites['shadow_warlock'])) ?? createSorcererSprite(),
+      (await tryLoadManifestTexture(manifest.sprites['shadow_warlock'], 'linear')) ??
+      createSorcererSprite(),
     abyssal_overlord:
-      (await tryLoadManifestTexture(manifest.sprites['abyssal_overlord'])) ?? createDragonSprite(true),
+      (await tryLoadManifestTexture(manifest.sprites['abyssal_overlord'], 'linear')) ??
+      createDragonSprite(true),
     priestess_lyssa:
-      (await tryLoadManifestTexture(manifest.sprites['priestess_lyssa'])) ?? createSorcererSprite(),
+      (await tryLoadManifestTexture(manifest.sprites['priestess_lyssa'], 'linear')) ??
+      createSorcererSprite(),
+    merchant_aldric:
+      (await tryLoadManifestTexture(
+        manifest.sprites['merchant_aldric'] ?? '/assets/sprites/merchant_aldric.png',
+        'linear',
+      )) ?? sorcerer,
+    cathedralBg: await tryLoadManifestTexture('/assets/sanctuary/ashgate_cathedral_bg.jpg', 'linear'),
     tileFloor: (await tryLoadManifestTexture(manifest.tiles['floor'])) ?? createFloorTile('stone'),
     tileMoss: (await tryLoadManifestTexture(manifest.tiles['moss'])) ?? createFloorTile('moss'),
     tileDirt: (await tryLoadManifestTexture(manifest.tiles['dirt'])) ?? createFloorTile('dirt'),

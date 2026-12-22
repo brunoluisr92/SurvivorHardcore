@@ -215,6 +215,7 @@ export interface BufferedAction {
 export type RunPhase =
   | 'playing'
   | 'level_up'
+  | 'vocation_awakening'
   | 'shrine'
   | 'dead'
   | 'extracted';

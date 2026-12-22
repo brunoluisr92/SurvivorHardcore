@@ -249,7 +249,7 @@ export function HudOverlay({
                 <img
                   src={`/assets/sprites/${hud.vocationId}.png`}
                   alt={hud.vocationId}
-                  style={{ width: '50px', height: '50px', imageRendering: 'pixelated', objectFit: 'contain' }}
+                  style={{ width: '52px', height: '52px', objectFit: 'contain' }}
                 />
                 <div
                   style={{

@@ -29,9 +29,10 @@
   --log-spell: #ffa94d;
   --log-system: #d4cedb;
 
-  --font-pixel: 'Silkscreen', monospace;
+  --font-pixel: 'Inter', system-ui, -apple-system, sans-serif;
+  --font-ui: 'Inter', system-ui, -apple-system, sans-serif;
   --font-title: 'Cinzel', Georgia, serif;
-  --font-log: 'VT323', monospace;
+  --font-log: 'Crimson Pro', Georgia, serif;
 }
 
 * {
@@ -48,37 +49,39 @@ body,
   height: 100%;
   overflow: hidden;
   background-color: var(--bg-void);
-  color: #ede7f3;
-  font-family: var(--font-pixel);
-  image-rendering: pixelated;
+  color: #f1ebf7;
+  font-family: var(--font-ui);
+  font-variant-numeric: tabular-nums;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
 }
 
-/* Handcrafted 2px Pixel-Bevel RPG Frame — Zero SaaS rounded cards */
+/* Handcrafted HD-2D Obsidian & Antique Gold RPG Frames */
 .rpg-frame {
-  background-color: var(--ui-frame-bg);
-  border-top: 2px solid var(--ui-bevel-light);
-  border-left: 2px solid var(--ui-bevel-light);
-  border-right: 2px solid var(--ui-bevel-dark);
-  border-bottom: 2px solid var(--ui-bevel-dark);
+  background: linear-gradient(180deg, rgba(30, 25, 38, 0.94) 0%, rgba(16, 13, 22, 0.96) 100%);
+  border: 1px solid rgba(132, 118, 152, 0.45);
+  border-radius: 5px;
   box-shadow:
-    inset 0 0 0 1px #0f0d12,
-    0 4px 14px rgba(0, 0, 0, 0.75);
+    inset 0 1px 0 rgba(255, 255, 255, 0.08),
+    0 6px 20px rgba(0, 0, 0, 0.72);
+  backdrop-filter: blur(6px);
 }
 
 .rpg-well {
-  background-color: var(--ui-panel-bg);
-  border-top: 2px solid var(--ui-bevel-dark);
-  border-left: 2px solid var(--ui-bevel-dark);
-  border-right: 2px solid var(--ui-bevel-light);
-  border-bottom: 2px solid var(--ui-bevel-light);
+  background: linear-gradient(180deg, rgba(16, 13, 22, 0.92) 0%, rgba(25, 20, 34, 0.92) 100%);
+  border: 1px solid rgba(114, 102, 133, 0.42);
+  border-radius: 4px;
+  box-shadow: inset 0 2px 6px rgba(0, 0, 0, 0.55);
 }
 
 .rpg-gold-frame {
-  background-color: var(--ui-frame-bg);
-  border: 2px solid var(--ui-gold-trim);
+  background: linear-gradient(180deg, rgba(36, 29, 46, 0.96) 0%, rgba(16, 13, 22, 0.98) 100%);
+  border: 1.5px solid var(--ui-gold-trim);
+  border-radius: 6px;
   box-shadow:
-    inset 0 0 0 2px var(--ui-bevel-dark),
-    0 6px 22px rgba(0, 0, 0, 0.85);
+    inset 0 1px 0 rgba(254, 240, 138, 0.35),
+    0 0 0 1px rgba(9, 7, 12, 0.9),
+    0 10px 30px rgba(0, 0, 0, 0.85);
 }
 
 /* Ornate Medieval Iron & Gold Riveted Action Bar Dock */
@@ -115,20 +118,20 @@ body,
 }
 
 .rpg-slot {
-  background: radial-gradient(circle at 50% 35%, #231e2c 0%, #120f17 100%);
-  border-top: 2px solid #0c0a0e;
-  border-left: 2px solid #0c0a0e;
-  border-right: 2px solid #595168;
-  border-bottom: 2px solid #595168;
+  background: radial-gradient(circle at 50% 35%, rgba(42, 34, 54, 0.94) 0%, rgba(16, 13, 22, 0.96) 100%);
+  border: 1px solid rgba(114, 102, 133, 0.55);
+  border-radius: 5px;
   box-shadow:
-    inset 0 0 0 1px rgba(255, 255, 255, 0.06),
-    0 2px 5px rgba(0, 0, 0, 0.7);
-  transition: transform 60ms ease, border-color 120ms ease, filter 120ms ease;
+    inset 0 1px 0 rgba(255, 255, 255, 0.08),
+    inset 0 -2px 5px rgba(0, 0, 0, 0.65),
+    0 3px 8px rgba(0, 0, 0, 0.6);
+  transition: transform 90ms ease, border-color 140ms ease, box-shadow 140ms ease, filter 120ms ease;
 }
 
 .rpg-slot:hover:not(:disabled) {
   border-color: #f0c75e;
-  filter: brightness(1.14);
+  box-shadow: 0 0 14px rgba(240, 199, 94, 0.25), 0 4px 12px rgba(0, 0, 0, 0.75);
+  filter: brightness(1.1);
   transform: translateY(-1px);
 }
 
@@ -137,58 +140,71 @@ body,
 }
 
 .rpg-keycap {
-  background: linear-gradient(180deg, #2d2736 0%, #17141d 100%);
-  border: 1px solid #6b627a;
-  box-shadow: 0 1px 0 #09070c;
+  background: linear-gradient(180deg, rgba(48, 40, 62, 0.95) 0%, rgba(20, 16, 28, 0.96) 100%);
+  border: 1px solid rgba(154, 140, 176, 0.55);
+  border-radius: 3px;
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.85);
   color: #f8fafc;
-  font-family: var(--font-pixel);
+  font-family: var(--font-ui);
+  font-weight: 700;
   font-size: 9px;
   line-height: 1;
-  padding: 2px 3px;
-  text-shadow: 1px 1px 0 #000;
+  padding: 2px 4px;
+  text-shadow: 0 1px 2px #000;
 }
 
 /* Unified Ornate Baroque Iron & Burnished-Gold HUD Panels */
 .rpg-iron-panel {
   background:
-    radial-gradient(circle at 50% 0%, rgba(240, 199, 94, 0.08) 0%, transparent 60%),
-    repeating-linear-gradient(
-      135deg,
-      rgba(255, 255, 255, 0.015) 0px,
-      rgba(255, 255, 255, 0.015) 2px,
-      transparent 2px,
-      transparent 6px
-    ),
-    linear-gradient(180deg, rgba(38, 32, 48, 0.96) 0%, rgba(20, 16, 26, 0.97) 100%);
-  border: 2px solid #726685;
-  outline: 2px solid #09070c;
+    radial-gradient(circle at 50% 0%, rgba(240, 199, 94, 0.09) 0%, transparent 60%),
+    linear-gradient(180deg, rgba(34, 28, 44, 0.94) 0%, rgba(16, 13, 22, 0.96) 100%);
+  border: 1px solid rgba(132, 118, 152, 0.55);
+  border-radius: 6px;
   box-shadow:
-    inset 0 1px 0 rgba(240, 199, 94, 0.38),
-    inset 0 -2px 0 #0b090e,
-    inset 0 0 0 1px rgba(200, 155, 60, 0.16),
-    0 8px 24px rgba(0, 0, 0, 0.88);
+    inset 0 1px 0 rgba(240, 199, 94, 0.28),
+    inset 0 -1px 0 rgba(0, 0, 0, 0.7),
+    0 10px 28px rgba(0, 0, 0, 0.82);
+  backdrop-filter: blur(8px);
   position: relative;
 }
 
 .rpg-baroque-console {
   background:
     radial-gradient(ellipse at 50% 0%, rgba(240, 199, 94, 0.14) 0%, transparent 65%),
-    repeating-linear-gradient(
-      90deg,
-      rgba(255, 255, 255, 0.018) 0px,
-      rgba(255, 255, 255, 0.018) 2px,
-      transparent 2px,
-      transparent 8px
-    ),
-    linear-gradient(180deg, #322a3e 0%, #1c1724 48%, #120e17 100%);
-  border: 2px solid #c89b3c;
-  outline: 2px solid #09070c;
+    linear-gradient(180deg, rgba(44, 36, 56, 0.96) 0%, rgba(22, 17, 30, 0.97) 52%, rgba(14, 11, 20, 0.98) 100%);
+  border: 1.5px solid #c89b3c;
+  border-radius: 7px;
   box-shadow:
-    inset 0 1px 0 #fef08a88,
-    inset 0 -2px 0 #09070c,
-    inset 0 0 14px rgba(0, 0, 0, 0.72),
-    0 10px 28px rgba(0, 0, 0, 0.94);
+    inset 0 1px 0 rgba(254, 240, 138, 0.42),
+    inset 0 -2px 0 rgba(9, 7, 12, 0.85),
+    0 0 0 1px rgba(9, 7, 12, 0.92),
+    0 12px 32px rgba(0, 0, 0, 0.9);
+  backdrop-filter: blur(10px);
   position: relative;
+}
+
+/* Gothic Tarot Draft Card for Level Advancement & Level 8 Oracle Awakening */
+.rpg-tarot-card {
+  background:
+    radial-gradient(ellipse at 50% 15%, rgba(240, 199, 94, 0.12) 0%, transparent 65%),
+    linear-gradient(180deg, rgba(38, 30, 50, 0.96) 0%, rgba(18, 14, 25, 0.98) 100%);
+  border: 1.5px solid rgba(200, 155, 60, 0.55);
+  border-radius: 8px;
+  box-shadow:
+    inset 0 1px 0 rgba(254, 240, 138, 0.25),
+    0 10px 26px rgba(0, 0, 0, 0.8);
+  transition: transform 160ms cubic-bezier(0.22, 1, 0.36, 1), border-color 160ms ease, box-shadow 160ms ease;
+  position: relative;
+  overflow: hidden;
+}
+
+.rpg-tarot-card:hover:not(:disabled) {
+  transform: translateY(-6px) scale(1.015);
+  border-color: #fef08a;
+  box-shadow:
+    inset 0 1px 0 rgba(254, 240, 138, 0.55),
+    0 0 28px rgba(240, 199, 94, 0.35),
+    0 16px 36px rgba(0, 0, 0, 0.9);
 }
 
 @keyframes orbShimmer {

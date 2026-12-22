@@ -23,6 +23,9 @@ import {
 import type { InventoryStack } from '../sim/types';
 import {
   addItemToStash,
+  applyCharacterVocationChoice,
+  type CloakAccentId,
+  getActiveCharacter,
   removeItemFromStash,
   saveDepot,
   type DepotState,
@@ -30,6 +33,7 @@ import {
 import { BaroqueCorners } from './BaroqueFrame';
 import { BestiaryDrawer } from './BestiaryDrawer';
 import { FloatingJoystick } from './FloatingJoystick';
+import { VocationAwakeningModal } from './Modals';
 import { ShieldIcon, SkullIcon, SoundIcon, SwordIcon } from './PixelIcons';
 import { getActionIconUrl, getItemIconUrl } from './spellIcons';
 
@@ -39,6 +43,7 @@ export interface SanctuaryScreenProps {
   musicMuted?: boolean;
   onToggleMusic?: () => void;
   onBackToTitle: () => void;
+  onOpenHeroes: () => void;
   onUpdateDepot: (next: DepotState) => void;
   onStartRun: (
     vocationId: VocationId,
@@ -103,10 +108,15 @@ export function SanctuaryScreen({
   musicMuted = false,
   onToggleMusic,
   onBackToTitle,
+  onOpenHeroes,
   onUpdateDepot,
   onStartRun,
 }: SanctuaryScreenProps) {
-  const [vocationId, setVocationId] = useState<VocationId>(depot.lastVocation);
+  const activeChar = getActiveCharacter(depot);
+  const [vocationId, setVocationId] = useState<VocationId>(
+    activeChar?.vocationId ?? depot.lastVocation,
+  );
+  const [showOracleModal, setShowOracleModal] = useState(false);
   const [selectedFloor, setSelectedFloor] = useState<number>(1);
   // Transactional staging: NEVER mutates depot.stash until handleLaunch()!
   const [stagedEquipment, setStagedEquipment] = useState<Partial<Record<EquipmentSlot, string>>>({});
@@ -273,13 +283,31 @@ export function SanctuaryScreen({
     [depot, onUpdateDepot, vocationId],
   );
 
+  const activeHeroName = activeChar?.name ?? depot.heroName;
+  const activeHeroLevel = activeChar?.level ?? 1;
+  const cloakHexMap: Record<CloakAccentId, string> = {
+    crimson: '#dc2626',
+    sapphire: '#2563eb',
+    emerald: '#16a34a',
+    amber: '#d97706',
+    obsidian: '#7c3aed',
+  };
+  const activeCloakHex = activeChar?.cloakAccent ? cloakHexMap[activeChar.cloakAccent] : '#c89b3c';
+  const canAwakenAtOracle = Boolean(
+    activeChar && activeChar.vocationId === 'adventurer' && activeChar.level >= 8,
+  );
+
   useEffect(() => {
+    const nextVoc = activeChar?.vocationId ?? depot.lastVocation;
+    setVocationId(nextVoc);
+    rendererRef.current?.setPlayerVocation(nextVoc);
     rendererRef.current?.setPlayerIdentity(
-      depot.heroName,
+      activeHeroName,
       depot.activeTitle,
-      depot.promotedVocations.includes(vocationId),
+      nextVoc !== 'adventurer' && depot.promotedVocations.includes(nextVoc),
+      activeCloakHex,
     );
-  }, [depot.heroName, depot.activeTitle, depot.promotedVocations, vocationId]);
+  }, [activeChar?.vocationId, depot.lastVocation, activeHeroName, depot.activeTitle, depot.promotedVocations, activeCloakHex]);
 
   // Auto-scroll Sanctuary Chat whenever new lines arrive
   useEffect(() => {
@@ -359,9 +387,10 @@ export function SanctuaryScreen({
       }
       rendererRef.current = renderer;
       renderer.setPlayerIdentity(
-        depot.heroName,
+        activeHeroName,
         depot.activeTitle,
-        depot.promotedVocations.includes(vocationId),
+        vocationId !== 'adventurer' && depot.promotedVocations.includes(vocationId),
+        activeCloakHex,
       );
 
       const canvas = renderer.getCanvas();
@@ -613,32 +642,50 @@ export function SanctuaryScreen({
         >
           <BaroqueCorners size={9} />
 
-          {/* Left: Back + Temple Emblem */}
-          <div style={{ display: 'flex', alignItems: 'center', gap: '10px', flexShrink: 0 }}>
+          {/* Left: Back + Heroes Roster + Temple Emblem */}
+          <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexShrink: 0 }}>
             <button
               type="button"
               onClick={onBackToTitle}
               className="rpg-icon-btn"
-              style={{ width: 'auto', padding: '0 8px', fontSize: '9px' }}
+              style={{ width: 'auto', padding: '0 8px', fontSize: '10px', fontWeight: 600 }}
             >
               ← TITLE
+            </button>
+            <button
+              type="button"
+              onClick={onOpenHeroes}
+              className="rpg-well"
+              style={{
+                padding: '5px 10px',
+                fontSize: '10px',
+                fontWeight: 700,
+                color: '#86efac',
+                borderColor: 'rgba(134, 239, 172, 0.5)',
+                cursor: 'pointer',
+                whiteSpace: 'nowrap',
+              }}
+              title="Switch Hero or Create a New Unique Character"
+            >
+              HEROES ({depot.characters.length})
             </button>
             <div>
               <div
                 style={{
                   fontFamily: 'var(--font-title)',
                   fontSize: '15px',
+                  fontWeight: 700,
                   letterSpacing: '1.6px',
                   color: 'var(--ui-gold-bright)',
-                  textShadow: '2px 2px 0 #09070c',
+                  textShadow: '0 2px 6px #09070c',
                   lineHeight: 1.05,
                   whiteSpace: 'nowrap',
                 }}
               >
                 ASHGATE TEMPLE
               </div>
-              <div style={{ fontSize: '7.5px', color: '#b5acc2', marginTop: '2px', whiteSpace: 'nowrap' }}>
-                SAFE ZONE • WASD OR QUICK STATIONS
+              <div style={{ fontSize: '9px', color: '#c4bcd0', marginTop: '2px', whiteSpace: 'nowrap' }}>
+                {activeHeroName} • Lv.{activeHeroLevel} {voc.name}
               </div>
             </div>
           </div>
@@ -649,7 +696,18 @@ export function SanctuaryScreen({
               [
                 { id: 'vault' as const, label: 'VAULT', accent: '#f0c75e', badge: riskedItemCount > 0 ? `+${riskedItemCount}` : null },
                 { id: 'merchant' as const, label: 'MERCHANT', accent: '#4ade80', badge: null },
-                { id: 'vocation' as const, label: 'VOCATIONS', accent: '#60a5fa', badge: depot.promotedVocations.includes(vocationId) ? `★${voc.name.slice(0, 3).toUpperCase()}` : voc.name.slice(0, 3).toUpperCase() },
+                {
+                  id: 'vocation' as const,
+                  label: 'ORACLE',
+                  accent: canAwakenAtOracle ? '#fef08a' : '#60a5fa',
+                  badge: canAwakenAtOracle
+                    ? '✦ AWAKEN!'
+                    : vocationId === 'adventurer'
+                      ? `LV.${activeHeroLevel}/8`
+                      : depot.promotedVocations.includes(vocationId)
+                        ? `★${voc.name.slice(0, 3).toUpperCase()}`
+                        : voc.name.slice(0, 3).toUpperCase(),
+                },
                 { id: 'blessings' as const, label: 'BLESSINGS', accent: '#f97316', badge: `${depot.activeBlessings.length}/3` },
                 { id: 'bestiary' as const, label: 'BESTIARY', accent: '#c084fc', badge: null },
               ]
@@ -939,14 +997,14 @@ export function SanctuaryScreen({
             <img
               src={`/assets/sprites/${vocationId}.png`}
               alt={voc.name}
-              style={{ width: '32px', height: '32px', imageRendering: 'pixelated', objectFit: 'contain' }}
+              style={{ width: '34px', height: '34px', objectFit: 'contain' }}
             />
           </div>
 
           <div>
-            <div style={{ display: 'flex', alignItems: 'center', gap: '8px', fontSize: '9px' }}>
-              <span style={{ fontFamily: 'var(--font-title)', fontSize: '12px', color: 'var(--ui-gold-bright)' }}>
-                {voc.name.toUpperCase()}
+            <div style={{ display: 'flex', alignItems: 'center', gap: '8px', fontSize: '10px', fontWeight: 600 }}>
+              <span style={{ fontFamily: 'var(--font-title)', fontSize: '12.5px', fontWeight: 700, color: 'var(--ui-gold-bright)' }}>
+                {activeHeroName.toUpperCase()} • LV.{activeHeroLevel} {voc.name.toUpperCase()}
               </span>
               <span style={{ color: '#f87171' }}>HP {effectiveStats.hp}</span>
               <span style={{ color: '#60a5fa' }}>MP {effectiveStats.mp}</span>
@@ -1311,8 +1369,8 @@ export function SanctuaryScreen({
               <div className="rpg-iron-panel" style={{ padding: '14px', display: 'flex', flexDirection: 'column', gap: '12px' }}>
                 <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '12px' }}>
                   <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
-                    <div className="rpg-slot" style={{ width: '44px', height: '44px', display: 'grid', placeItems: 'center', borderColor: '#4ade80' }}>
-                      <img src="/assets/sprites/sorcerer.png" alt="Merchant Aldric" style={{ width: '36px', height: '36px', imageRendering: 'pixelated' }} />
+                    <div className="rpg-slot" style={{ width: '48px', height: '48px', display: 'grid', placeItems: 'center', borderColor: '#4ade80' }}>
+                      <img src="/assets/sprites/merchant_aldric.png" alt="Merchant Aldric" style={{ width: '42px', height: '42px', objectFit: 'contain' }} />
                     </div>
                     <div>
                       <div style={{ fontSize: '11px', color: '#4ade80' }}>MERCHANT ALDRIC</div>
@@ -1407,103 +1465,214 @@ export function SanctuaryScreen({
               </div>
             )}
 
-            {/* VOCATION ALTAR DRAWER */}
+            {/* ORACLE OF ASHGATE — LV.8 VOCATION AWAKENING & PROMOTION ALTAR DRAWER */}
             {activeDrawer === 'vocation' && (
-              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: '10px' }}>
-                {(['knight', 'sorcerer', 'paladin', 'druid'] as VocationId[]).map((vid) => {
-                  const v = VOCATIONS[vid];
-                  const selected = vocationId === vid;
-                  const promoted = depot.promotedVocations.includes(vid);
-                  const promoInfo = PROMOTION_PASSIVES[vid];
-                  const canPromote =
-                    depot.cinderlordDefeated && !promoted && depot.gold >= PROMOTION_COST;
-                  const starterSpells = v.startingSpells
-                    .filter((id) => id !== 'cure_poison' && id !== 'lantern_light' && id !== 'haste')
-                    .map((id) => getSpellDef(id))
-                    .filter((s): s is SpellDef => Boolean(s))
-                    .slice(0, 4);
-
-                  return (
-                    <div
-                      key={vid}
-                      onClick={() => selectVocation(vid)}
-                      className={selected ? 'rpg-gold-frame' : 'rpg-iron-panel'}
-                      style={{
-                        padding: '12px 10px',
-                        cursor: 'pointer',
-                        display: 'flex',
-                        flexDirection: 'column',
-                        alignItems: 'center',
-                        gap: '7px',
-                        background: selected
-                          ? 'radial-gradient(circle at 50% 35%, rgba(200,155,60,0.22) 0%, rgba(24,19,32,0.96) 72%)'
-                          : undefined,
-                      }}
-                    >
-                      <div style={{ fontFamily: 'var(--font-title)', fontSize: '13px', color: selected ? '#fef08a' : v.accentColor, letterSpacing: '1px', textAlign: 'center' }}>
-                        {promoted ? `★ ${promoInfo.title.toUpperCase()}` : v.name.toUpperCase()}
+              <div style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
+                {vocationId === 'adventurer' ? (
+                  <div
+                    className="rpg-gold-frame"
+                    style={{
+                      padding: '14px 16px',
+                      display: 'flex',
+                      justifyContent: 'space-between',
+                      alignItems: 'center',
+                      gap: '14px',
+                      flexWrap: 'wrap',
+                      background:
+                        'linear-gradient(90deg, rgba(212,164,66,0.16) 0%, rgba(20,15,28,0.96) 100%)',
+                    }}
+                  >
+                    <div>
+                      <div style={{ fontFamily: 'var(--font-title)', fontSize: '14px', fontWeight: 700, color: '#fef08a' }}>
+                        {canAwakenAtOracle
+                          ? '✦ LEVEL 8 REACHED — THE ORACLE AWAITS YOUR OATH!'
+                          : `ROOKGAARD TRIAL — LEVEL ${activeHeroLevel} / 8`}
                       </div>
-                      <img
-                        src={`/assets/sprites/${vid}.png`}
-                        alt={v.name}
-                        style={{ width: '74px', height: '74px', imageRendering: 'pixelated', objectFit: 'contain' }}
-                      />
-                      <div style={{ fontFamily: 'var(--font-log)', fontSize: '14px', color: '#d4cedb', textAlign: 'center', lineHeight: 1.15, minHeight: '44px' }}>
-                        {v.tagline}
-                      </div>
-                      <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '4px', width: '100%', fontSize: '9px', textAlign: 'center' }}>
-                        <div className="rpg-slot" style={{ padding: '3px', color: '#f87171' }}>HP {v.baseHp}</div>
-                        <div className="rpg-slot" style={{ padding: '3px', color: '#60a5fa' }}>MP {v.baseMana}</div>
-                      </div>
-                      <div style={{ display: 'flex', gap: '4px', marginTop: '2px' }}>
-                        {starterSpells.map((sp) => (
-                          <div
-                            key={sp.id}
-                            onMouseEnter={() => setInspected({ kind: 'spell', spell: sp })}
-                            onMouseLeave={() => setInspected(null)}
-                            className="rpg-slot"
-                            style={{ width: '28px', height: '28px', display: 'grid', placeItems: 'center', borderColor: sp.colorHex }}
-                          >
-                            <img src={getActionIconUrl(sp.id)} alt={sp.name} style={{ width: '22px', height: '22px', imageRendering: 'pixelated' }} />
-                          </div>
-                        ))}
-                      </div>
-                      {/* Promotion Passive Box + Permanent Unlock CTA */}
-                      <div className="rpg-well" style={{ padding: '5px 6px', width: '100%', fontFamily: 'var(--font-log)', fontSize: '13px', color: promoted ? '#fef08a' : '#b5acc2', textAlign: 'center', lineHeight: 1.12, borderColor: promoted ? '#f0c75e' : undefined }}>
-                        <div style={{ fontFamily: 'var(--font-pixel)', fontSize: '7px', color: promoted ? '#4ade80' : '#f0c75e', marginBottom: '2px' }}>
-                          {promoted ? '★ PROMOTED PERMANENTLY' : promoInfo.title.toUpperCase()}
-                        </div>
-                        {promoInfo.bonus}
-                      </div>
-                      {!promoted && (
-                        <button
-                          type="button"
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            if (canPromote) purchasePromotion(vid);
-                          }}
-                          aria-disabled={!canPromote}
-                          className={canPromote ? 'rpg-gold-frame' : 'rpg-well'}
-                          style={{
-                            width: '100%',
-                            padding: '5px 4px',
-                            fontSize: '8px',
-                            color: canPromote ? '#fef08a' : '#9c92aa',
-                            cursor: canPromote ? 'pointer' : 'not-allowed',
-                            opacity: canPromote ? 1 : 0.65,
-                          }}
-                        >
-                          {!depot.cinderlordDefeated
-                            ? 'SLAY BOSS TO UNLOCK'
-                            : `PROMOTE (${PROMOTION_COST} GP)`}
-                        </button>
-                      )}
-                      <div style={{ fontSize: '8px', color: selected ? '#4ade80' : '#b5acc2' }}>
-                        {selected ? '★ ACTIVE IN HALL' : 'CLICK TO SELECT'}
+                      <div style={{ fontFamily: 'var(--font-log)', fontSize: '15px', color: '#dcd5e6', marginTop: '3px' }}>
+                        {canAwakenAtOracle
+                          ? `${activeHeroName} is ready to permanently ascend into a Knight, Sorcerer, Paladin, or Druid!`
+                          : `Hunt in Floor -1 Sewers & Catacombs until Level 8 to awaken your permanent Vocation. Below are the Four Orders you may swear to:`}
                       </div>
                     </div>
-                  );
-                })}
+                    {canAwakenAtOracle ? (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setActiveDrawer(null);
+                          setShowOracleModal(true);
+                        }}
+                        className="rpg-gold-frame rpg-cta"
+                        style={{
+                          padding: '10px 18px',
+                          background: 'linear-gradient(180deg, #a82020 0%, #641010 100%)',
+                          color: '#fef08a',
+                          fontFamily: 'var(--font-title)',
+                          fontSize: '12px',
+                          fontWeight: 700,
+                          cursor: 'pointer',
+                        }}
+                      >
+                        AWAKEN VOCATION NOW →
+                      </button>
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={onOpenHeroes}
+                        className="rpg-well"
+                        style={{
+                          padding: '8px 14px',
+                          fontSize: '10px',
+                          fontWeight: 700,
+                          color: '#86efac',
+                          borderColor: 'rgba(134,239,172,0.5)',
+                          cursor: 'pointer',
+                        }}
+                      >
+                        SWITCH / CREATE HERO
+                      </button>
+                    )}
+                  </div>
+                ) : (
+                  <div
+                    className="rpg-well"
+                    style={{
+                      padding: '10px 14px',
+                      display: 'flex',
+                      justifyContent: 'space-between',
+                      alignItems: 'center',
+                      gap: '12px',
+                      flexWrap: 'wrap',
+                    }}
+                  >
+                    <div style={{ fontFamily: 'var(--font-log)', fontSize: '15px', color: '#dcd5e6' }}>
+                      <strong style={{ color: '#fef08a' }}>{activeHeroName}</strong> is permanently sworn to the{' '}
+                      <strong style={{ color: voc.accentColor }}>{voc.name}</strong> order (Lv.{activeHeroLevel}).
+                      Want to play another Vocation? Roll or switch to another Hero in your Roster!
+                    </div>
+                    <button
+                      type="button"
+                      onClick={onOpenHeroes}
+                      className="rpg-well"
+                      style={{
+                        padding: '7px 12px',
+                        fontSize: '10px',
+                        fontWeight: 700,
+                        color: '#86efac',
+                        borderColor: 'rgba(134,239,172,0.5)',
+                        cursor: 'pointer',
+                      }}
+                    >
+                      HERO ROSTER →
+                    </button>
+                  </div>
+                )}
+
+                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: '10px' }}>
+                  {(['knight', 'sorcerer', 'paladin', 'druid'] as VocationId[]).map((vid) => {
+                    const v = VOCATIONS[vid];
+                    const selected = vocationId === vid;
+                    const promoted = depot.promotedVocations.includes(vid);
+                    const promoInfo = PROMOTION_PASSIVES[vid];
+                    const canPromote =
+                      selected &&
+                      depot.cinderlordDefeated &&
+                      !promoted &&
+                      depot.gold >= PROMOTION_COST;
+                    const starterSpells = v.startingSpells
+                      .filter((id) => id !== 'cure_poison' && id !== 'lantern_light' && id !== 'haste')
+                      .map((id) => getSpellDef(id))
+                      .filter((s): s is SpellDef => Boolean(s))
+                      .slice(0, 4);
+
+                    return (
+                      <div
+                        key={vid}
+                        onClick={() => {
+                          if (!activeChar) selectVocation(vid);
+                        }}
+                        className={selected ? 'rpg-gold-frame' : 'rpg-iron-panel'}
+                        style={{
+                          padding: '12px 10px',
+                          cursor: !activeChar ? 'pointer' : 'default',
+                          display: 'flex',
+                          flexDirection: 'column',
+                          alignItems: 'center',
+                          gap: '7px',
+                          opacity: activeChar && !selected && vocationId !== 'adventurer' ? 0.65 : 1,
+                          background: selected
+                            ? 'radial-gradient(circle at 50% 35%, rgba(200,155,60,0.22) 0%, rgba(24,19,32,0.96) 72%)'
+                            : undefined,
+                        }}
+                      >
+                        <div style={{ fontFamily: 'var(--font-title)', fontSize: '14px', fontWeight: 700, color: selected ? '#fef08a' : v.accentColor, letterSpacing: '1px', textAlign: 'center' }}>
+                          {promoted ? `★ ${promoInfo.title.toUpperCase()}` : v.name.toUpperCase()}
+                        </div>
+                        <img
+                          src={`/assets/sprites/${vid}.png`}
+                          alt={v.name}
+                          style={{ width: '82px', height: '82px', objectFit: 'contain' }}
+                        />
+                        <div style={{ fontFamily: 'var(--font-log)', fontSize: '14px', color: '#d4cedb', textAlign: 'center', lineHeight: 1.2, minHeight: '46px' }}>
+                          {v.tagline}
+                        </div>
+                        <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '4px', width: '100%', fontSize: '10px', fontWeight: 600, textAlign: 'center' }}>
+                          <div className="rpg-slot" style={{ padding: '3px', color: '#f87171' }}>HP {v.baseHp}</div>
+                          <div className="rpg-slot" style={{ padding: '3px', color: '#60a5fa' }}>MP {v.baseMana}</div>
+                        </div>
+                        <div style={{ display: 'flex', gap: '4px', marginTop: '2px' }}>
+                          {starterSpells.map((sp) => (
+                            <div
+                              key={sp.id}
+                              onMouseEnter={() => setInspected({ kind: 'spell', spell: sp })}
+                              onMouseLeave={() => setInspected(null)}
+                              className="rpg-slot"
+                              style={{ width: '28px', height: '28px', display: 'grid', placeItems: 'center', borderColor: sp.colorHex }}
+                            >
+                              <img src={getActionIconUrl(sp.id)} alt={sp.name} style={{ width: '22px', height: '22px', objectFit: 'contain' }} />
+                            </div>
+                          ))}
+                        </div>
+                        <div className="rpg-well" style={{ padding: '6px 7px', width: '100%', fontFamily: 'var(--font-log)', fontSize: '13.5px', color: promoted ? '#fef08a' : '#b5acc2', textAlign: 'center', lineHeight: 1.15, borderColor: promoted ? '#f0c75e' : undefined }}>
+                          <div style={{ fontSize: '9px', fontWeight: 700, color: promoted ? '#4ade80' : '#f0c75e', marginBottom: '2px' }}>
+                            {promoted ? '★ PROMOTED PERMANENTLY' : promoInfo.title.toUpperCase()}
+                          </div>
+                          {promoInfo.bonus}
+                        </div>
+                        {!promoted && selected && (
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              if (canPromote) purchasePromotion(vid);
+                            }}
+                            aria-disabled={!canPromote}
+                            className={canPromote ? 'rpg-gold-frame' : 'rpg-well'}
+                            style={{
+                              width: '100%',
+                              padding: '6px 4px',
+                              fontSize: '9px',
+                              fontWeight: 700,
+                              color: canPromote ? '#fef08a' : '#9c92aa',
+                              cursor: canPromote ? 'pointer' : 'not-allowed',
+                              opacity: canPromote ? 1 : 0.65,
+                            }}
+                          >
+                            {!depot.cinderlordDefeated
+                              ? 'SLAY BOSS TO UNLOCK'
+                              : `PROMOTE (${PROMOTION_COST} GP)`}
+                          </button>
+                        )}
+                        <div style={{ fontSize: '9px', fontWeight: 700, color: selected ? '#4ade80' : '#b5acc2' }}>
+                          {selected
+                            ? '★ YOUR SWORN ORDER'
+                            : vocationId === 'adventurer'
+                              ? 'AWAKEN AT LEVEL 8'
+                              : 'OTHER ORDER'}
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
               </div>
             )}
 
@@ -1512,8 +1681,8 @@ export function SanctuaryScreen({
               <div className="rpg-iron-panel" style={{ padding: '14px', display: 'flex', flexDirection: 'column', gap: '12px' }}>
                 <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '12px' }}>
                   <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
-                    <div className="rpg-slot" style={{ width: '48px', height: '48px', display: 'grid', placeItems: 'center', borderColor: '#f97316' }}>
-                      <img src="/assets/sprites/priestess_lyssa.png" alt="Priestess Lyssa" style={{ width: '40px', height: '40px', imageRendering: 'pixelated' }} />
+                    <div className="rpg-slot" style={{ width: '52px', height: '52px', display: 'grid', placeItems: 'center', borderColor: '#f97316' }}>
+                      <img src="/assets/sprites/priestess_lyssa.png" alt="Priestess Lyssa" style={{ width: '44px', height: '44px', objectFit: 'contain' }} />
                     </div>
                     <div>
                       <div style={{ fontSize: '11px', color: '#f97316' }}>PRIESTESS LYSSA OF ASHGATE</div>
@@ -1719,6 +1888,25 @@ export function SanctuaryScreen({
             )}
           </div>
         </div>
+      )}
+
+      {showOracleModal && (
+        <VocationAwakeningModal
+          heroName={activeHeroName}
+          level={activeHeroLevel}
+          onCancel={() => setShowOracleModal(false)}
+          onChoose={(chosen) => {
+            const cid = activeChar?.id ?? depot.activeCharacterId;
+            const next = cid ? applyCharacterVocationChoice(depot, cid, chosen) : depot;
+            onUpdateDepot(next);
+            setVocationId(chosen);
+            rendererRef.current?.setPlayerVocation(chosen);
+            setShowOracleModal(false);
+            transportRef.current?.broadcastAnnouncement(
+              `${activeHeroName} swore the Level 8 Oath of Ashgate and awakened as a ${VOCATIONS[chosen].name}!`,
+            );
+          }}
+        />
       )}
     </div>
   );

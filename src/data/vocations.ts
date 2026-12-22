@@ -1,6 +1,45 @@
 import type { VocationDef, VocationId } from './types';
 
 export const VOCATIONS: Record<VocationId, VocationDef> = {
+  adventurer: {
+    id: 'adventurer',
+    name: 'Adventurer',
+    promotedName: 'Adventurer',
+    playableInSlice: true,
+    tagline:
+      'Rookgaard-style novice delver. Survive early hunts and reach Level 8 to awaken your destiny at the Oracle of Ashgate!',
+    baseHp: 145,
+    hpPerLevel: 9,
+    baseMana: 90,
+    manaPerLevel: 12,
+    baseSpeed: 128,
+    baseArmor: 4,
+    baseShieldDef: 14,
+    baseMeleeSkill: 16,
+    baseDistanceSkill: 14,
+    baseShieldingSkill: 15,
+    baseMagicLevel: 5,
+    autoAttack: {
+      range: 56,
+      interval: 0.86,
+      minDamage: 16,
+      maxDamage: 26,
+      element: 'physical',
+      isRanged: false,
+      cleaveTargets: 2,
+    },
+    startingWeaponId: 'short_sword',
+    startingShieldId: 'wooden_buckler',
+    startingArmorId: 'leather_tunic',
+    startingSpells: [
+      'adventurer_mend',
+      'adventurer_strike',
+      'cure_poison',
+      'haste',
+      'lantern_light',
+    ],
+    accentColor: '#94A3B8',
+  },
   knight: {
     id: 'knight',
     name: 'Knight',
