@@ -76,6 +76,7 @@ const BRAZIER_POSITIONS: Array<[number, number]> = [
 
 interface PeerVisual {
   container: Container;
+  halo: Graphics;
   sprite: Sprite;
   nameTag: Text;
   speechBg: Graphics;
@@ -107,18 +108,22 @@ export class SanctuaryRenderer {
   private lightSprite: Sprite;
 
   private playerContainer = new Container();
+  private playerHalo = new Graphics();
   private playerSprite!: Sprite;
   private playerNameTag!: Text;
   private playerSpeechBg = new Graphics();
   private playerSpeechText!: Text;
   private transformSigil: { sprite: Sprite; age: number } | null = null;
+  playerName = 'Adventurer';
+  playerTitle = '';
+  playerPromoted = false;
 
   private peerVisuals = new Map<string, PeerVisual>();
   private stationPrompts = new Map<SanctuaryStationId, Text>();
 
-  // Player live Sanctuary coordinates
-  playerX = 384;
-  playerY = 278;
+  // Player live Sanctuary coordinates (subtle spawn jitter so multiplayer heroes stand side-by-side!)
+  playerX = Math.round(384 + (Math.random() - 0.5) * 110);
+  playerY = Math.round(278 + (Math.random() - 0.5) * 36);
   playerFacing: Direction4 = 'down';
   playerVocation: VocationId = 'knight';
   private playerAnimTimer = 0;
@@ -216,6 +221,15 @@ export class SanctuaryRenderer {
       s.zIndex = this.playerY - 2;
       this.ySortedLayer.addChild(s);
       this.transformSigil = { sprite: s, age: 0 };
+    }
+  }
+
+  setPlayerIdentity(name: string, title: string, isPromoted: boolean): void {
+    this.playerName = name || 'Adventurer';
+    this.playerTitle = title;
+    this.playerPromoted = isPromoted;
+    if (this.playerNameTag) {
+      this.playerNameTag.text = title ? `${this.playerName}\n<${title}>` : this.playerName;
     }
   }
 
@@ -416,16 +430,17 @@ export class SanctuaryRenderer {
     this.playerSprite.scale.set(psc);
 
     this.playerNameTag = new Text({
-      text: 'YOU',
+      text: this.playerTitle ? `${this.playerName}\n<${this.playerTitle}>` : this.playerName,
       style: new TextStyle({
         fontFamily: 'Silkscreen, monospace',
         fontSize: 8,
         fill: '#4ade80',
         stroke: { color: '#09070c', width: 3 },
+        align: 'center',
       }),
     });
     this.playerNameTag.anchor.set(0.5);
-    this.playerNameTag.y = -44;
+    this.playerNameTag.y = -46;
 
     this.playerSpeechText = new Text({
       text: '',
@@ -442,6 +457,7 @@ export class SanctuaryRenderer {
     this.playerSpeechText.anchor.set(0.5, 1);
     this.playerSpeechText.y = -56;
 
+    this.playerContainer.addChild(this.playerHalo);
     this.playerContainer.addChild(this.playerSprite);
     this.playerContainer.addChild(this.playerNameTag);
     this.playerContainer.addChild(this.playerSpeechBg);
@@ -477,6 +493,25 @@ export class SanctuaryRenderer {
     this.playerContainer.zIndex = this.playerY;
     this.playerSprite.y = -bob;
     this.playerSprite.scale.set(this.playerFacing === 'left' ? -sc : sc, sc);
+
+    this.playerHalo.clear();
+    if (this.playerPromoted) {
+      const gp = 0.55 + Math.sin(this.elapsed * 4.5) * 0.2;
+      this.playerHalo.ellipse(0, 8, 20, 8.5);
+      this.playerHalo.stroke({ color: 0xf0c75e, width: 1.8, alpha: gp });
+    }
+
+    // Sync local player live state over WebSocket multiplayer transport!
+    transport.syncLocalPlayer({
+      name: this.playerName,
+      title: this.playerTitle,
+      vocationId: this.playerVocation,
+      isPromoted: this.playerPromoted,
+      x: this.playerX,
+      y: this.playerY,
+      facing: this.playerFacing,
+      isMoving: len > 0.01,
+    });
 
     if (this.playerSpeechRemaining > 0) {
       this.playerSpeechRemaining = Math.max(0, this.playerSpeechRemaining - dt);
@@ -516,21 +551,23 @@ export class SanctuaryRenderer {
       let vis = this.peerVisuals.get(peer.id);
       if (!vis) {
         const container = new Container();
+        const halo = new Graphics();
         const peerTex =
           peer.id === 'npc_lyssa' ? this.sprites.priestess_lyssa : this.getVocTex(peer.vocationId);
         const sprite = new Sprite(peerTex);
         sprite.anchor.set(0.5, 0.72);
         const nameTag = new Text({
-          text: peer.name,
+          text: peer.title ? `${peer.name}\n<${peer.title}>` : peer.name,
           style: new TextStyle({
             fontFamily: 'Silkscreen, monospace',
             fontSize: 8,
-            fill: peer.isNpc ? '#f0c75e' : '#93c5fd',
+            fill: peer.isNpc ? '#f0c75e' : peer.isRemotePlayer ? '#86efac' : '#93c5fd',
             stroke: { color: '#09070c', width: 3 },
+            align: 'center',
           }),
         });
         nameTag.anchor.set(0.5);
-        nameTag.y = -44;
+        nameTag.y = -46;
         const speechBg = new Graphics();
         const speechText = new Text({
           text: '',
@@ -545,11 +582,25 @@ export class SanctuaryRenderer {
           }),
         });
         speechText.anchor.set(0.5, 1);
-        speechText.y = -55;
-        container.addChild(sprite, nameTag, speechBg, speechText);
+        speechText.y = -58;
+        container.addChild(halo, sprite, nameTag, speechBg, speechText);
         this.ySortedLayer.addChild(container);
-        vis = { container, sprite, nameTag, speechBg, speechText };
+        vis = { container, halo, sprite, nameTag, speechBg, speechText };
         this.peerVisuals.set(peer.id, vis);
+      }
+
+      // Live update remote peer texture, name/title, and Promotion halo!
+      if (!peer.isNpc) {
+        const wantedTex = this.getVocTex(peer.vocationId);
+        if (vis.sprite.texture !== wantedTex) vis.sprite.texture = wantedTex;
+        const wantedLabel = peer.title ? `${peer.name}\n<${peer.title}>` : peer.name;
+        if (vis.nameTag.text !== wantedLabel) vis.nameTag.text = wantedLabel;
+        vis.halo.clear();
+        if (peer.isPromoted) {
+          const gp = 0.55 + Math.sin(this.elapsed * 4.5) * 0.2;
+          vis.halo.ellipse(0, 8, 20, 8.5);
+          vis.halo.stroke({ color: 0xf0c75e, width: 1.8, alpha: gp });
+        }
       }
 
       const psc = 50 / Math.max(1, vis.sprite.texture.height);
@@ -571,6 +622,15 @@ export class SanctuaryRenderer {
       } else {
         vis.speechText.visible = false;
         vis.speechBg.clear();
+      }
+    }
+
+    // Remove disconnected remote players cleanly!
+    for (const [id, vis] of this.peerVisuals) {
+      if (!seenIds.has(id)) {
+        this.ySortedLayer.removeChild(vis.container);
+        vis.container.destroy({ children: true });
+        this.peerVisuals.delete(id);
       }
     }
 

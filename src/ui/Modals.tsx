@@ -430,6 +430,22 @@ export function PauseModal({
             />
           </div>
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+            <span>DUNGEON MUSIC</span>
+            <TogglePill active={!settings.musicMuted} onClick={() => onUpdateSettings({ musicMuted: !settings.musicMuted })} />
+          </div>
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '12px' }}>
+            <span>MUSIC VOLUME ({Math.round(settings.musicVolume * 100)}%)</span>
+            <input
+              type="range"
+              min={0}
+              max={1}
+              step={0.05}
+              value={settings.musicVolume}
+              onChange={(e) => onUpdateSettings({ musicVolume: Number(e.target.value) })}
+              style={{ width: '150px', accentColor: '#c89b3c', cursor: 'pointer' }}
+            />
+          </div>
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
             <span>CAMERA KICK / SHAKE</span>
             <TogglePill active={settings.screenShake} onClick={() => onUpdateSettings({ screenShake: !settings.screenShake })} />
           </div>

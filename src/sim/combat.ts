@@ -1,3 +1,4 @@
+import { getBestiaryDamageMult } from '../data/bestiary';
 import { getItemDef } from '../data/items';
 import { getMonsterDef } from '../data/monsters';
 import type { ElementType, StatusEffectType } from '../data/types';
@@ -407,7 +408,8 @@ export function applyDamageToMonster(
     return 0;
   }
 
-  const finalDamage = Math.max(1, Math.round(rawDamage * (1 - resist)));
+  const charmMult = getBestiaryDamageMult(monster.defId, sim.getSpeciesKills(monster.defId));
+  const finalDamage = Math.max(1, Math.round(rawDamage * (1 - resist) * charmMult));
   monster.hp -= finalDamage;
   monster.hitFlashTimer = 0.09;
 

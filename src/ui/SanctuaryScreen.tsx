@@ -15,8 +15,9 @@ import {
   type SanctuaryStationZone,
 } from '../sanctuary/sanctuaryRenderer';
 import {
-  LocalSanctuaryTransport,
+  HybridSanctuaryTransport,
   type SanctuaryChatMessage,
+  type SanctuaryPresenceTransport,
   type SanctuaryStationId,
 } from '../sanctuary/sanctuaryTransport';
 import type { InventoryStack } from '../sim/types';
@@ -27,13 +28,16 @@ import {
   type DepotState,
 } from '../storage/persistence';
 import { BaroqueCorners } from './BaroqueFrame';
+import { BestiaryDrawer } from './BestiaryDrawer';
 import { FloatingJoystick } from './FloatingJoystick';
-import { ShieldIcon, SkullIcon, SwordIcon } from './PixelIcons';
+import { ShieldIcon, SkullIcon, SoundIcon, SwordIcon } from './PixelIcons';
 import { getActionIconUrl, getItemIconUrl } from './spellIcons';
 
 export interface SanctuaryScreenProps {
   depot: DepotState;
   touchControlsActive?: boolean;
+  musicMuted?: boolean;
+  onToggleMusic?: () => void;
   onBackToTitle: () => void;
   onUpdateDepot: (next: DepotState) => void;
   onStartRun: (
@@ -92,6 +96,8 @@ function formatItemStats(def: ItemDef): string {
 export function SanctuaryScreen({
   depot,
   touchControlsActive = false,
+  musicMuted = false,
+  onToggleMusic,
   onBackToTitle,
   onUpdateDepot,
   onStartRun,
@@ -106,6 +112,7 @@ export function SanctuaryScreen({
   const [chatInput, setChatInput] = useState('');
   const [chatMessages, setChatMessages] = useState<SanctuaryChatMessage[]>([]);
   const [peerCount, setPeerCount] = useState(5);
+  const [connectionMode, setConnectionMode] = useState<'online' | 'local'>('local');
   const [inspected, setInspected] = useState<
     | { kind: 'item'; def: ItemDef; hint: string }
     | { kind: 'spell'; spell: SpellDef }
@@ -114,7 +121,7 @@ export function SanctuaryScreen({
 
   const hostRef = useRef<HTMLDivElement | null>(null);
   const rendererRef = useRef<SanctuaryRenderer | null>(null);
-  const transportRef = useRef<LocalSanctuaryTransport | null>(null);
+  const transportRef = useRef<SanctuaryPresenceTransport | null>(null);
   const keysRef = useRef<Set<string>>(new Set());
   const virtualMoveRef = useRef<{ x: number; y: number }>({ x: 0, y: 0 });
   const activeDrawerRef = useRef<DrawerId>(null);
@@ -229,11 +236,44 @@ export function SanctuaryScreen({
   const activateStationRef = useRef(activateStation);
   activateStationRef.current = activateStation;
 
-  // Live vocation swap inside Sanctuary Hall (triggers golden transformation cast sigil!)
-  const selectVocation = useCallback((vid: VocationId) => {
-    setVocationId(vid);
-    rendererRef.current?.setPlayerVocation(vid);
-  }, []);
+  const selectVocation = useCallback(
+    (vid: VocationId) => {
+      setVocationId(vid);
+      rendererRef.current?.setPlayerVocation(vid);
+      rendererRef.current?.setPlayerIdentity(
+        depot.heroName,
+        depot.activeTitle,
+        depot.promotedVocations.includes(vid),
+      );
+    },
+    [depot.heroName, depot.activeTitle, depot.promotedVocations],
+  );
+
+  const updateProfile = useCallback(
+    (patch: { heroName?: string; activeTitle?: string }) => {
+      const next: DepotState = {
+        ...depot,
+        heroName: patch.heroName ?? depot.heroName,
+        activeTitle: patch.activeTitle !== undefined ? patch.activeTitle : depot.activeTitle,
+      };
+      saveDepot(next);
+      onUpdateDepot(next);
+      rendererRef.current?.setPlayerIdentity(
+        next.heroName,
+        next.activeTitle,
+        next.promotedVocations.includes(vocationId),
+      );
+    },
+    [depot, onUpdateDepot, vocationId],
+  );
+
+  useEffect(() => {
+    rendererRef.current?.setPlayerIdentity(
+      depot.heroName,
+      depot.activeTitle,
+      depot.promotedVocations.includes(vocationId),
+    );
+  }, [depot.heroName, depot.activeTitle, depot.promotedVocations, vocationId]);
 
   // Auto-scroll Sanctuary Chat whenever new lines arrive
   useEffect(() => {
@@ -249,10 +289,11 @@ export function SanctuaryScreen({
     let cancelled = false;
     let rafId = 0;
 
-    const transport = new LocalSanctuaryTransport(depot.runHistory);
+    const transport = new HybridSanctuaryTransport(depot.runHistory);
     transportRef.current = transport;
     setChatMessages([...transport.getMessages()]);
-    setPeerCount(transport.getPeers().length + 1);
+    setPeerCount(transport.getHallCount());
+    setConnectionMode(transport.getConnectionMode());
 
     const onKeyDown = (e: KeyboardEvent) => {
       const targetTag = (e.target as HTMLElement | null)?.tagName;
@@ -311,6 +352,11 @@ export function SanctuaryScreen({
         return;
       }
       rendererRef.current = renderer;
+      renderer.setPlayerIdentity(
+        depot.heroName,
+        depot.activeTitle,
+        depot.promotedVocations.includes(vocationId),
+      );
 
       const canvas = renderer.getCanvas();
       onCanvasClick = (ev: MouseEvent) => {
@@ -326,6 +372,11 @@ export function SanctuaryScreen({
       let lastTime = performance.now();
       let lastNearestId: SanctuaryStationId | null = null;
       let lastMsgId = transport.getMessages().at(-1)?.id ?? 0;
+      let lastHallCount = transport.getHallCount();
+      let lastConnMode = transport.getConnectionMode();
+      setPeerCount(lastHallCount);
+      setConnectionMode(lastConnMode);
+      setChatMessages([...transport.getMessages()]);
 
       const loop = (now: number) => {
         if (cancelled) return;
@@ -365,6 +416,18 @@ export function SanctuaryScreen({
           lastMsgId = newestId;
           setChatMessages([...msgs]);
         }
+
+        const hc = transport.getHallCount();
+        if (hc !== lastHallCount) {
+          lastHallCount = hc;
+          setPeerCount(hc);
+        }
+
+        const cm = transport.getConnectionMode();
+        if (cm !== lastConnMode) {
+          lastConnMode = cm;
+          setConnectionMode(cm);
+        }
       };
 
       rafId = requestAnimationFrame(loop);
@@ -379,6 +442,7 @@ export function SanctuaryScreen({
       if (onCanvasClick && rendererRef.current) {
         rendererRef.current.getCanvas().removeEventListener('click', onCanvasClick);
       }
+      transport.destroy();
       rendererRef.current?.destroy();
       rendererRef.current = null;
       transportRef.current = null;
@@ -393,7 +457,7 @@ export function SanctuaryScreen({
     const trimmed = chatInput.trim();
     if (!trimmed || !transportRef.current) return;
 
-    const playerName = voc.name;
+    const playerName = depot.heroName || voc.name;
     const res = transportRef.current.sendPlayerChat(playerName, trimmed);
     rendererRef.current?.showPlayerSpeech(trimmed);
     setChatMessages([...transportRef.current.getMessages()]);
@@ -567,6 +631,7 @@ export function SanctuaryScreen({
                 { id: 'merchant' as const, label: 'MERCHANT', accent: '#4ade80', badge: null },
                 { id: 'vocation' as const, label: 'VOCATIONS', accent: '#60a5fa', badge: depot.promotedVocations.includes(vocationId) ? `★${voc.name.slice(0, 3).toUpperCase()}` : voc.name.slice(0, 3).toUpperCase() },
                 { id: 'blessings' as const, label: 'BLESSINGS', accent: '#f97316', badge: `${depot.activeBlessings.length}/3` },
+                { id: 'bestiary' as const, label: 'BESTIARY', accent: '#c084fc', badge: null },
               ]
             ).map((btn) => {
               const active = activeDrawer === btn.id;
@@ -608,8 +673,18 @@ export function SanctuaryScreen({
             })}
           </div>
 
-          {/* Right: Vault Gold + Direct Catacombs Descent CTA */}
-          <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
+          {/* Right: Music Toggle + Vault Gold + Direct Catacombs Descent CTA */}
+          <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+            {onToggleMusic && (
+              <button
+                type="button"
+                onClick={onToggleMusic}
+                className="rpg-icon-btn"
+                title={musicMuted ? 'Unmute Sanctuary Music' : 'Mute Sanctuary Music'}
+              >
+                <SoundIcon size={14} muted={musicMuted} />
+              </button>
+            )}
             <div
               className="rpg-well"
               style={{
@@ -679,7 +754,16 @@ export function SanctuaryScreen({
           }}
         >
           <span>SANCTUARY CHAT</span>
-          <span style={{ color: '#4ade80', fontSize: '8px' }}>● {peerCount} IN HALL</span>
+          <span
+            style={{
+              color: connectionMode === 'online' ? '#4ade80' : '#93c5fd',
+              fontSize: '8px',
+            }}
+          >
+            {connectionMode === 'online'
+              ? `● ONLINE • ${peerCount} PLAYER${peerCount === 1 ? '' : 'S'}`
+              : `● LOCAL HALL • ${peerCount}`}
+          </span>
         </div>
 
         <div
@@ -705,9 +789,11 @@ export function SanctuaryScreen({
                     ? '#fef08a'
                     : msg.tone === 'npc'
                       ? '#4ade80'
-                      : msg.tone === 'adventurer'
-                        ? '#93c5fd'
-                        : '#b5acc2',
+                      : msg.tone === 'announce'
+                        ? '#f97316'
+                        : msg.tone === 'adventurer'
+                          ? '#93c5fd'
+                          : '#b5acc2',
               }}
             >
               <strong style={{ color: msg.tone === 'player' ? '#facc15' : undefined }}>
@@ -897,9 +983,11 @@ export function SanctuaryScreen({
                       ? 'MERCHANT ALDRIC — TEMPLE SUPPLIES'
                       : activeDrawer === 'blessings'
                         ? 'PRIESTESS LYSSA — TEMPLE BLESSINGS'
-                        : activeDrawer === 'stairs'
-                          ? 'CATACOMBS STAIRS — CHOOSE DESCENT FLOOR'
-                          : 'VOCATION & PROMOTION ALTAR'}
+                        : activeDrawer === 'bestiary'
+                          ? 'BESTIARY TOME & RELIC CODEX'
+                          : activeDrawer === 'stairs'
+                            ? 'CATACOMBS STAIRS — CHOOSE DESCENT FLOOR'
+                            : 'VOCATION & PROMOTION ALTAR'}
                 </h2>
                 <div style={{ fontSize: '9px', color: '#b5acc2', marginTop: '2px' }}>
                   {activeDrawer === 'vault'
@@ -908,9 +996,11 @@ export function SanctuaryScreen({
                       ? 'PURCHASES ARE STORED SAFELY IN YOUR IRON DEPOT VAULT'
                       : activeDrawer === 'blessings'
                         ? 'PER-RUN DIVINE PROTECTIONS — CONSUMED ONLY IF YOU FALL IN THE DEPTHS'
-                        : activeDrawer === 'stairs'
-                          ? 'DESCEND DIRECTLY TO ANY UNLOCKED BIOME OR IRONMAN FROM FLOOR -1'
-                          : 'SWITCH CLASS LIVE OR PURCHASE PERMANENT VOCATION PROMOTIONS'}
+                        : activeDrawer === 'bestiary'
+                          ? 'PERMANENT ACCOUNT PROGRESSION — MASTER MONSTERS FOR +10% DAMAGE & +15% RARE LOOT'
+                          : activeDrawer === 'stairs'
+                            ? 'DESCEND DIRECTLY TO ANY UNLOCKED BIOME OR IRONMAN FROM FLOOR -1'
+                            : 'SWITCH CLASS LIVE OR PURCHASE PERMANENT VOCATION PROMOTIONS'}
                 </div>
               </div>
 
@@ -1440,6 +1530,11 @@ export function SanctuaryScreen({
                   DESCEND INTO FLOOR -{selectedFloor}: {FLOORS[selectedFloor - 1]?.name.toUpperCase()} →
                 </button>
               </div>
+            )}
+
+            {/* BESTIARY & RELIC CODEX DRAWER */}
+            {activeDrawer === 'bestiary' && (
+              <BestiaryDrawer depot={depot} onUpdateProfile={updateProfile} />
             )}
 
             {/* Shared Gilded Item / Spell Inspector Bar */}

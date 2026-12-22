@@ -7,6 +7,8 @@ export type TouchControlsMode = 'auto' | 'on' | 'off';
 export interface UserSettings {
   muted: boolean;
   sfxVolume: number;
+  musicMuted: boolean;
+  musicVolume: number;
   screenShake: boolean;
   hitStop: boolean;
   autoLockTarget: boolean;
@@ -18,6 +20,12 @@ export interface DepotState {
   gold: number;
   stash: InventoryStack[];
   bestiaryKills: Record<string, number>;
+  /** Permanent list of discovered Rare/Epic/Legendary relic IDs */
+  discoveredRelics: string[];
+  /** Custom Sanctuary hero nickname (synced across live multiplayer Sanctuary Hall!) */
+  heroName: string;
+  /** Equipped earned Bestiary/Boss title shown in Sanctuary Hall */
+  activeTitle: string;
   runHistory: RunSummary[];
   settings: UserSettings;
   lastVocation: VocationId;
@@ -43,10 +51,15 @@ export function createDefaultDepot(): DepotState {
       { itemId: 'rune_death', count: 2 },
     ],
     bestiaryKills: {},
+    discoveredRelics: [],
+    heroName: 'Adventurer',
+    activeTitle: '',
     runHistory: [],
     settings: {
       muted: false,
       sfxVolume: 0.55,
+      musicMuted: false,
+      musicVolume: 0.38,
       screenShake: true,
       hitStop: true,
       autoLockTarget: true,
@@ -87,6 +100,14 @@ export function loadDepot(): DepotState {
       gold: typeof parsed.gold === 'number' ? parsed.gold : base.gold,
       stash,
       bestiaryKills: parsed.bestiaryKills ?? {},
+      discoveredRelics: Array.isArray(parsed.discoveredRelics)
+        ? parsed.discoveredRelics.filter((x): x is string => typeof x === 'string')
+        : [],
+      heroName:
+        typeof parsed.heroName === 'string' && parsed.heroName.trim().length > 0
+          ? parsed.heroName.trim().slice(0, 18)
+          : base.heroName,
+      activeTitle: typeof parsed.activeTitle === 'string' ? parsed.activeTitle.slice(0, 24) : '',
       runHistory: Array.isArray(parsed.runHistory) ? parsed.runHistory.slice(0, 20) : [],
       settings: { ...base.settings, ...(parsed.settings ?? {}) },
       lastVocation:
@@ -170,12 +191,32 @@ export function bankRunLootToDepot(
   backpack: InventoryStack[],
   summary: RunSummary,
   saveItems: boolean,
-  options?: { died?: boolean; preservationActive?: boolean },
+  options?: {
+    died?: boolean;
+    preservationActive?: boolean;
+    runBestiaryKills?: Record<string, number>;
+    runDiscoveredRelics?: string[];
+  },
 ): DepotState {
   let stash = depot.stash.map((s) => ({ ...s }));
   let gold = depot.gold;
   const died = options?.died ?? !saveItems;
   const preservation = Boolean(options?.preservationActive);
+
+  // Merge Bestiary Kills & Discovered Relics permanently even on Hardcore death!
+  const bestiaryKills: Record<string, number> = { ...depot.bestiaryKills };
+  if (options?.runBestiaryKills) {
+    for (const [mid, count] of Object.entries(options.runBestiaryKills)) {
+      if (count > 0) bestiaryKills[mid] = (bestiaryKills[mid] ?? 0) + count;
+    }
+  }
+  const relicSet = new Set<string>(depot.discoveredRelics);
+  if (options?.runDiscoveredRelics) {
+    for (const rid of options.runDiscoveredRelics) relicSet.add(rid);
+  }
+  for (const itemId of Object.values(equipment)) {
+    if (itemId && !STARTER_ITEM_IDS.has(itemId)) relicSet.add(itemId);
+  }
 
   if (saveItems) {
     gold += goldEarned;
@@ -209,6 +250,8 @@ export function bankRunLootToDepot(
     ...depot,
     gold,
     stash,
+    bestiaryKills,
+    discoveredRelics: [...relicSet],
     activeBlessings: died ? [] : depot.activeBlessings,
     unlockedMaxFloor,
     cinderlordDefeated,

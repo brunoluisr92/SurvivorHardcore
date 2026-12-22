@@ -1,5 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { DarkMedievalMusicEngine, type MusicTheme } from './audio/music';
 import { RetroSfxEngine } from './audio/sfx';
+import { getFloorDef } from './data/floors';
 import type { BlessingId, EquipmentSlot, VocationId } from './data/types';
 import { InputManager } from './input/inputManager';
 import { GameRenderer } from './render/gameRenderer';
@@ -44,6 +46,7 @@ export function App() {
   const rendererRef = useRef<GameRenderer | null>(null);
   const inputRef = useRef<InputManager>(new InputManager());
   const sfxRef = useRef<RetroSfxEngine>(new RetroSfxEngine());
+  const musicRef = useRef<DarkMedievalMusicEngine>(new DarkMedievalMusicEngine());
   const pausedRef = useRef(false);
   const bankedRef = useRef(false);
   const logIdRef = useRef(1);
@@ -63,9 +66,21 @@ export function App() {
   }, [paused, hud?.phase]);
 
   useEffect(() => {
+    const unlock = () => musicRef.current.unlock();
+    window.addEventListener('pointerdown', unlock, { passive: true });
+    window.addEventListener('keydown', unlock, { passive: true });
+    return () => {
+      window.removeEventListener('pointerdown', unlock);
+      window.removeEventListener('keydown', unlock);
+      musicRef.current.destroy();
+    };
+  }, []);
+
+  useEffect(() => {
     settingsRef.current = depot.settings;
     sfxRef.current.muted = depot.settings.muted;
     sfxRef.current.volume = depot.settings.sfxVolume;
+    musicRef.current.updateSettings(depot.settings.musicMuted, depot.settings.musicVolume);
     if (rendererRef.current) {
       rendererRef.current.enableShake = depot.settings.screenShake;
       rendererRef.current.enableHitStop = depot.settings.hitStop;
@@ -74,6 +89,22 @@ export function App() {
       simRef.current.autoLockTarget = depot.settings.autoLockTarget;
     }
   }, [depot.settings]);
+
+  // Adaptive Dark-Medieval Soundtrack theme switcher (Sanctuary -> Biome -1..-4 -> Raid Boss!)
+  useEffect(() => {
+    let desired: MusicTheme = 'sanctuary';
+    if (!activeRun) {
+      desired = 'sanctuary';
+    } else if (hud?.phase === 'dead' || hud?.phase === 'extracted') {
+      desired = 'silent';
+    } else if (hud?.bossSpawned && !hud?.bossDefeated) {
+      desired = 'boss';
+    } else {
+      const fl = getFloorDef(hud?.floorNumber ?? activeRun.floorNumber);
+      desired = fl.biome;
+    }
+    musicRef.current.setTheme(desired);
+  }, [activeRun, hud?.phase, hud?.bossSpawned, hud?.bossDefeated, hud?.floorNumber]);
 
   const updateSettings = useCallback((patch: Partial<UserSettings>) => {
     setDepot((prev) => {
@@ -134,6 +165,7 @@ export function App() {
       floorNumber: activeRun.floorNumber,
       isPromoted: activeRun.isPromoted,
       activeBlessings: activeRun.activeBlessings,
+      bestiaryKills: depot.bestiaryKills,
     });
     sim.autoLockTarget = settingsRef.current.autoLockTarget;
     simRef.current = sim;
@@ -227,6 +259,8 @@ export function App() {
           const phaseAfter = sim.phase as RunPhase;
           if ((phaseAfter === 'dead' || phaseAfter === 'extracted') && !bankedRef.current) {
             bankedRef.current = true;
+            if (phaseAfter === 'extracted') musicRef.current.playVictoryFanfare();
+            else musicRef.current.playDeathRequiem();
             const saveItems = phaseAfter === 'extracted' || sim.protectedByAoL;
             const preservationActive = sim.player.activeBlessings.includes('preservation');
             setDepot((prev) =>
@@ -237,7 +271,12 @@ export function App() {
                 sim.player.backpack,
                 sim.getSummary(),
                 saveItems,
-                { died: phaseAfter === 'dead', preservationActive },
+                {
+                  died: phaseAfter === 'dead',
+                  preservationActive,
+                  runBestiaryKills: sim.runBestiaryKills,
+                  runDiscoveredRelics: [...sim.runDiscoveredRelics],
+                },
               ),
             );
             setHud(buildHudSnapshot(sim));
@@ -292,6 +331,8 @@ export function App() {
       <SanctuaryScreen
         depot={depot}
         touchControlsActive={touchInfo.showTouchControls}
+        musicMuted={depot.settings.musicMuted}
+        onToggleMusic={() => updateSettings({ musicMuted: !depot.settings.musicMuted })}
         onBackToTitle={() => setScreen('landing')}
         onUpdateDepot={setDepot}
         onStartRun={(vocationId, carriedEquipment, carriedBackpack, floorNumber) =>
@@ -376,6 +417,7 @@ export function App() {
             if (simRef.current && !bankedRef.current) {
               simRef.current.extractToDepot();
               bankedRef.current = true;
+              musicRef.current.playVictoryFanfare();
               setDepot((prev) =>
                 bankRunLootToDepot(
                   prev,
@@ -384,7 +426,11 @@ export function App() {
                   simRef.current!.player.backpack,
                   simRef.current!.getSummary(),
                   true,
-                  { died: false },
+                  {
+                    died: false,
+                    runBestiaryKills: simRef.current!.runBestiaryKills,
+                    runDiscoveredRelics: [...simRef.current!.runDiscoveredRelics],
+                  },
                 ),
               );
               setHud(buildHudSnapshot(simRef.current));
@@ -419,7 +465,12 @@ export function App() {
                   simRef.current!.player.backpack,
                   simRef.current!.getSummary(),
                   hasAoL,
-                  { died: true, preservationActive },
+                  {
+                    died: true,
+                    preservationActive,
+                    runBestiaryKills: simRef.current!.runBestiaryKills,
+                    runDiscoveredRelics: [...simRef.current!.runDiscoveredRelics],
+                  },
                 ),
               );
               setHud(buildHudSnapshot(simRef.current));

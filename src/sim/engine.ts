@@ -1,3 +1,4 @@
+import { getBestiaryRareLootMult } from '../data/bestiary';
 import { getWaypointStartLevel } from '../data/blessings';
 import { getFloorDef } from '../data/floors';
 import { getItemDef } from '../data/items';
@@ -58,6 +59,8 @@ export interface RunStartOptions {
   startingGold?: number;
   isPromoted?: boolean;
   activeBlessings?: BlessingId[];
+  /** Existing account Bestiary kill counts (for live Tier II/III Charm bonuses!) */
+  bestiaryKills?: Record<string, number>;
 }
 
 export interface RunSummary {
@@ -121,12 +124,16 @@ export class GameSimulation {
   private volleyHits = new Map<number, Set<number>>();
   private lastCastFailTime = -10;
   private briarHealCooldown = 0;
+  private initialBestiaryKills: Record<string, number> = {};
+  readonly runBestiaryKills: Record<string, number> = {};
+  readonly runDiscoveredRelics = new Set<string>();
   /** Toggleable Smart Auto-Lock Nearest (synced from Pause Settings) */
   autoLockTarget = true;
   private queryScratch: MonsterEntity[] = [];
 
   constructor(options: RunStartOptions) {
     this.rng = new SeededRng(options.seed ?? (Date.now() & 0xffffffff));
+    this.initialBestiaryKills = { ...(options.bestiaryKills ?? {}) };
     this.floor = getFloorDef(options.floorNumber ?? 1);
     this.map = new DungeonMap(this.floor);
 
@@ -240,6 +247,10 @@ export class GameSimulation {
 
   emit(event: SimEvent): void {
     this.events.push(event);
+  }
+
+  getSpeciesKills(monsterId: string): number {
+    return (this.initialBestiaryKills[monsterId] ?? 0) + (this.runBestiaryKills[monsterId] ?? 0);
   }
 
   allocateVolleyCastId(): number {
@@ -1308,6 +1319,8 @@ export class GameSimulation {
     const def = getMonsterDef(m.defId);
     const p = this.player;
     this.totalKills += 1;
+    this.runBestiaryKills[m.defId] = (this.runBestiaryKills[m.defId] ?? 0) + 1;
+    const rareLootMult = getBestiaryRareLootMult(m.defId, this.getSpeciesKills(m.defId));
 
     if (p.lockedTargetId === m.id) p.lockedTargetId = null;
 
@@ -1362,14 +1375,15 @@ export class GameSimulation {
     }
 
     for (const entry of def.lootTable) {
-      if (!this.rng.chance(entry.chance)) continue;
       const itemDef = getItemDef(entry.itemId);
       if (!itemDef) continue;
-      const count = this.rng.int(entry.minCount, entry.maxCount);
       const isRare =
         itemDef.rarity === 'rare' ||
         itemDef.rarity === 'epic' ||
         itemDef.rarity === 'legendary';
+      const chance = isRare ? Math.min(0.98, entry.chance * rareLootMult) : entry.chance;
+      if (!this.rng.chance(chance)) continue;
+      const count = this.rng.int(entry.minCount, entry.maxCount);
 
       lootSummary.push(count > 1 ? `${count}x ${itemDef.name.toLowerCase()}` : `a ${itemDef.name.toLowerCase()}`);
 
@@ -1537,6 +1551,9 @@ export class GameSimulation {
       const dx = p.x - drop.x;
       const dy = p.y - drop.y;
       if (dx * dx + dy * dy <= pickupDist * pickupDist) {
+        if (drop.isRare) {
+          this.runDiscoveredRelics.add(drop.itemId);
+        }
         this.collectLootDrop(drop);
         this.lootDrops.splice(i, 1);
       }
