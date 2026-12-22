@@ -1,4 +1,6 @@
-import { getActiveCharacter, type DepotState } from '../storage/persistence';
+import { getDailyGauntletSpec } from '../data/gauntlet';
+import { VOCATIONS } from '../data/vocations';
+import { getActiveCharacter, hasActiveGauntletCrown, type DepotState } from '../storage/persistence';
 import { BaroqueCorners } from './BaroqueFrame';
 import { ShieldIcon, StarIcon, SwordIcon } from './PixelIcons';
 
@@ -7,6 +9,7 @@ interface LandingScreenProps {
   onEnterTemple: () => void;
   onOpenCharacters: () => void;
   onQuickDescend: () => void;
+  onOpenDailyGauntlet: () => void;
 }
 
 export function LandingScreen({
@@ -14,8 +17,13 @@ export function LandingScreen({
   onEnterTemple,
   onOpenCharacters,
   onQuickDescend,
+  onOpenDailyGauntlet,
 }: LandingScreenProps) {
   const activeChar = getActiveCharacter(depot);
+  const dailySpec = getDailyGauntletSpec();
+  const dailyVoc = VOCATIONS[dailySpec.vocationId];
+  const officialAvailable = depot.dailyGauntlet.lastOfficialDate !== dailySpec.dateKey;
+  const hasCrown = hasActiveGauntletCrown(depot);
   const bestRun = depot.runHistory.reduce<{ level: number; kills: number } | null>((best, r) => {
     if (!best || r.level > best.level || (r.level === best.level && r.kills > best.kills)) {
       return { level: r.level, kills: r.kills };
@@ -239,6 +247,46 @@ export function LandingScreen({
               : 'BEGIN LV.1 TRIAL →'}
           </button>
         </div>
+
+        {/* Daily Seeded Sunken Gauntlet Direct Banner CTA */}
+        <button
+          type="button"
+          onClick={onOpenDailyGauntlet}
+          className="rpg-gold-frame rpg-cta"
+          style={{
+            marginTop: '12px',
+            padding: '10px 20px',
+            background: 'linear-gradient(90deg, rgba(120,53,15,0.78) 0%, rgba(30,20,38,0.94) 50%, rgba(120,53,15,0.78) 100%)',
+            color: '#fef08a',
+            cursor: 'pointer',
+            display: 'inline-flex',
+            alignItems: 'center',
+            gap: '10px',
+            flexWrap: 'wrap',
+            justifyContent: 'center',
+            boxShadow: '0 6px 20px rgba(0,0,0,0.78)',
+          }}
+        >
+          <span style={{ fontFamily: 'var(--font-title)', fontSize: '12.5px', fontWeight: 700, letterSpacing: '1.2px', color: '#facc15' }}>
+            {hasCrown ? '👑' : '✦'} DAILY SUNKEN GAUNTLET
+          </span>
+          <span style={{ fontSize: '11.5px', color: '#e2dce9' }}>
+            {dailySpec.title} • <strong style={{ color: dailyVoc.accentColor }}>Lv.{dailySpec.startingLevel} {dailyVoc.name}</strong>
+          </span>
+          <span
+            style={{
+              fontSize: '9.5px',
+              fontWeight: 700,
+              padding: '2px 7px',
+              borderRadius: '99px',
+              background: officialAvailable ? 'rgba(74,222,128,0.2)' : 'rgba(96,165,250,0.2)',
+              border: `1px solid ${officialAvailable ? '#4ade80' : '#60a5fa'}`,
+              color: officialAvailable ? '#86efac' : '#93c5fd',
+            }}
+          >
+            {officialAvailable ? 'OFFICIAL ATTEMPT READY' : `PRACTICE • ${depot.dailyGauntlet.officialScore.toLocaleString()} PTS`}
+          </span>
+        </button>
       </div>
 
       {/* BOTTOM: 3 Hardcore Pillars Strip */}

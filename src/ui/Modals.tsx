@@ -1202,6 +1202,13 @@ export function PauseModal({
                 <TogglePill active={settings.autoLockTarget} onClick={() => onUpdateSettings({ autoLockTarget: !settings.autoLockTarget })} />
               </div>
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                <span>SHOW HAUNTED GHOSTS</span>
+                <TogglePill
+                  active={settings.showHauntedGhosts}
+                  onClick={() => onUpdateSettings({ showHauntedGhosts: !settings.showHauntedGhosts })}
+                />
+              </div>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
                 <span>TOUCH CONTROLS</span>
                 <div style={{ display: 'flex', gap: '4px' }}>
                   {(['auto', 'on', 'off'] as const).map((m) => (
@@ -1492,12 +1499,14 @@ export function RunEndModal({
   hud,
   heroName,
   consecrationKarma,
+  gauntletReward,
   onQuickRedescend,
   onReturnToDepot,
 }: {
   hud: HudSnapshot;
   heroName: string;
   consecrationKarma: number;
+  gauntletReward?: { bountyAwarded: number; earnedCrown: boolean; rank?: number } | null;
   onQuickRedescend: () => void;
   onReturnToDepot: () => void;
 }) {
@@ -1626,12 +1635,40 @@ export function RunEndModal({
         </div>
 
         <div style={{ padding: '18px 24px 22px', overflowY: 'auto' }}>
+          {hud.gauntlet && (
+            <div
+              className="rpg-gold-frame"
+              style={{
+                padding: '10px 14px',
+                marginBottom: '12px',
+                background: 'linear-gradient(90deg, rgba(120,53,15,0.45), rgba(20,14,28,0.95), rgba(120,53,15,0.45))',
+                textAlign: 'center',
+              }}
+            >
+              <div style={{ fontSize: '10px', fontWeight: 700, letterSpacing: '1.6px', color: '#facc15' }}>
+                ✦ {hud.gauntlet.isOfficial ? 'OFFICIAL DAILY SUNKEN GAUNTLET' : 'GAUNTLET PRACTICE RUN'} • {hud.gauntlet.dateKey}
+              </div>
+              <div style={{ fontFamily: 'var(--font-title)', fontSize: '22px', color: '#fef08a', marginTop: '2px' }}>
+                {hud.gauntlet.score.toLocaleString()} PTS
+                {hud.gauntlet.tier !== 'none' ? ` • ${hud.gauntlet.tier.toUpperCase()} TIER` : ''}
+                {gauntletReward?.rank ? ` • RANK #${gauntletReward.rank}` : ''}
+              </div>
+              <div style={{ fontSize: '11.5px', color: '#86efac', marginTop: '2px' }}>
+                Zero Vault gear risked!
+                {gauntletReward?.bountyAwarded ? ` +${gauntletReward.bountyAwarded} gp Daily Bounty deposited!` : ''}
+                {gauntletReward?.earnedCrown ? ' 👑 24h Golden Champion Crown Aura unlocked in Ashgate Temple!' : ''}
+              </div>
+            </div>
+          )}
+
           <div style={{ fontSize: '13.5px', color: '#dcd5e6', lineHeight: 1.45 }}>
-            {extracted
-              ? 'All Gold, extracted relics, supplies, and Hero progression have been safely banked into your Iron Vault!'
-              : hud.protectedByAoL
-                ? `Your Amulet of Loss shattered to protect your equipped gear and backpack! (10% current-level XP penalty; Level ${hud.level} preserved.)`
-                : `Carried gear, backpack loot, and unbanked Gold were lost to the Catacombs. (10% current-level XP penalty; Level ${hud.level} preserved.)`}
+            {hud.gauntlet
+              ? 'Your Haunted Ghost trail has been recorded for today’s seed — replay in Practice mode anytime to beat your own Ghost!'
+              : extracted
+                ? 'All Gold, extracted relics, supplies, and Hero progression have been safely banked into your Iron Vault!'
+                : hud.protectedByAoL
+                  ? `Your Amulet of Loss shattered to protect your equipped gear and backpack! (10% current-level XP penalty; Level ${hud.level} preserved.)`
+                  : `Carried gear, backpack loot, and unbanked Gold were lost to the Catacombs. (10% current-level XP penalty; Level ${hud.level} preserved.)`}
           </div>
 
           <div

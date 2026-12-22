@@ -44,6 +44,7 @@ const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const DATA_DIR = path.join(__dirname, 'data');
 const NAMES_FILE = path.join(DATA_DIR, 'names.json');
 const GRAVES_FILE = path.join(DATA_DIR, 'graves.json');
+const GAUNTLET_FILE = path.join(DATA_DIR, 'gauntlet.json');
 
 let nextClientId = 1;
 /** @type {Map<string, { id: string; ip: string; socket: import('node:net').Socket; peer: any; buffer: Buffer; lastSeen: number; chatTimes: number[]; moveTimes: number[]; profileTimes: number[] }>} */
@@ -141,6 +142,42 @@ function savePersistedGraves() {
 }
 
 loadPersistedGraves();
+
+/**
+ * Daily Sunken Gauntlet Leaderboard + Compact Haunted Ghost Trails (keyed by UTC date YYYY-MM-DD)
+ * @type {Record<string, Array<any>>}
+ */
+let gauntletByDate = {};
+
+function loadPersistedGauntlet() {
+  try {
+    if (!fs.existsSync(GAUNTLET_FILE)) return;
+    const raw = JSON.parse(fs.readFileSync(GAUNTLET_FILE, 'utf8'));
+    if (raw && typeof raw === 'object') {
+      gauntletByDate = raw;
+    }
+  } catch {
+    gauntletByDate = {};
+  }
+}
+
+function savePersistedGauntlet() {
+  try {
+    fs.mkdirSync(DATA_DIR, { recursive: true });
+    // Retain only the 7 most recent UTC dates to bound disk footprint cleanly
+    const keys = Object.keys(gauntletByDate).sort().slice(-7);
+    const trimmed = {};
+    for (const k of keys) trimmed[k] = gauntletByDate[k];
+    gauntletByDate = trimmed;
+    const tmp = `${GAUNTLET_FILE}.tmp`;
+    fs.writeFileSync(tmp, JSON.stringify(gauntletByDate, null, 2), 'utf8');
+    fs.renameSync(tmp, GAUNTLET_FILE);
+  } catch {
+    // Ignore disk errors
+  }
+}
+
+loadPersistedGauntlet();
 
 function isAllowedOrigin(origin) {
   if (!origin) return true; // Direct non-browser health checks / curl
@@ -415,6 +452,7 @@ const server = http.createServer((req, res) => {
         online: clients.size,
         registeredHeroes: claimedNames.size,
         gravesApi: true,
+        gauntletApi: true,
       }),
     );
     return;
@@ -622,6 +660,117 @@ const server = http.createServer((req, res) => {
       } catch {
         res.writeHead(400, corsHeaders);
         res.end(JSON.stringify({ ok: false, gold: 0 }));
+      }
+    });
+    return;
+  }
+
+  if (url.pathname === '/api/gauntlet/daily' && req.method === 'GET') {
+    const dateKey = sanitizeStr(url.searchParams.get('date') || '', 12, '');
+    const entries = Array.isArray(gauntletByDate[dateKey]) ? gauntletByDate[dateKey] : [];
+    const sorted = [...entries].sort((a, b) => b.score - a.score).slice(0, 20);
+    res.writeHead(200, corsHeaders);
+    res.end(JSON.stringify({ dateKey, entries: sorted }));
+    return;
+  }
+
+  if (url.pathname === '/api/gauntlet/daily' && req.method === 'POST') {
+    if (!isAllowedOrigin(origin)) {
+      res.writeHead(403, corsHeaders);
+      res.end(JSON.stringify({ ok: false, reason: 'origin_denied' }));
+      return;
+    }
+    const ip = getClientIp(req);
+    const ipTimes = httpClaimRateByIp.get(ip) ?? [];
+    if (!allowSlidingRate(ipTimes, 12, 60_000)) {
+      res.writeHead(429, corsHeaders);
+      res.end(JSON.stringify({ ok: false, reason: 'rate_limited' }));
+      return;
+    }
+    httpClaimRateByIp.set(ip, ipTimes);
+
+    let body = '';
+    req.on('data', (chunk) => {
+      body += chunk;
+      if (body.length > 48_000) req.destroy();
+    });
+    req.on('end', () => {
+      try {
+        const p = JSON.parse(body || '{}');
+        const dateKey = sanitizeStr(p.dateKey || '', 12, '');
+        const heroName = sanitizeStr(p.heroName || '', 18, '');
+        if (!/^\d{4}-\d{2}-\d{2}$/.test(dateKey) || !heroName) {
+          res.writeHead(400, corsHeaders);
+          res.end(JSON.stringify({ ok: false, reason: 'invalid' }));
+          return;
+        }
+        const list = Array.isArray(gauntletByDate[dateKey]) ? gauntletByDate[dateKey] : [];
+        // Enforce 1 official leaderboard entry per heroName per UTC day!
+        if (list.some((e) => e.heroName.toLowerCase() === heroName.toLowerCase())) {
+          const sorted = [...list].sort((a, b) => b.score - a.score);
+          const rank = sorted.findIndex((e) => e.heroName.toLowerCase() === heroName.toLowerCase()) + 1;
+          res.writeHead(200, corsHeaders);
+          res.end(JSON.stringify({ ok: true, alreadySubmitted: true, rank, entries: sorted.slice(0, 20) }));
+          return;
+        }
+        const rawSamples = Array.isArray(p.ghost?.samples) ? p.ghost.samples.slice(0, 960) : [];
+        const cleanSamples = rawSamples
+          .filter((s) => s && Number.isFinite(Number(s.t)) && Number.isFinite(Number(s.x)) && Number.isFinite(Number(s.y)))
+          .map((s) => ({
+            t: Math.max(0, Math.min(600, Number(s.t))),
+            x: Math.max(0, Math.min(2400, Math.round(Number(s.x)))),
+            y: Math.max(0, Math.min(2400, Math.round(Number(s.y)))),
+            facing: sanitizeFacing(s.facing),
+            floor: Math.max(1, Math.min(8, Math.floor(Number(s.floor) || 1))),
+          }));
+
+        const score = Math.max(0, Math.min(250_000, Math.floor(Number(p.score) || 0)));
+        const tier = p.tier === 'gold' || p.tier === 'silver' || p.tier === 'bronze' ? p.tier : 'none';
+        const entry = {
+          id: `gd_${Date.now()}_${crypto.randomBytes(3).toString('hex')}`,
+          dateKey,
+          heroName,
+          vocationId: sanitizeVoc(p.vocationId),
+          score,
+          tier,
+          floorReached: Math.max(1, Math.min(10, Math.floor(Number(p.floorReached) || 1))),
+          kills: Math.max(0, Math.min(9999, Math.floor(Number(p.kills) || 0))),
+          gold: Math.max(0, Math.min(999_999, Math.floor(Number(p.gold) || 0))),
+          elapsedSeconds: Math.max(0, Math.min(3600, Math.round(Number(p.elapsedSeconds) || 0))),
+          bossDefeated: Boolean(p.bossDefeated),
+          createdAt: Date.now(),
+          ghost:
+            cleanSamples.length > 2
+              ? {
+                  id: `gh_${Date.now()}_${crypto.randomBytes(2).toString('hex')}`,
+                  heroName,
+                  vocationId: sanitizeVoc(p.vocationId),
+                  score,
+                  tier,
+                  diedAt:
+                    p.ghost?.diedAt && Number.isFinite(Number(p.ghost.diedAt.x))
+                      ? {
+                          x: Math.round(Number(p.ghost.diedAt.x)),
+                          y: Math.round(Number(p.ghost.diedAt.y)),
+                          floor: Math.max(1, Math.min(8, Math.floor(Number(p.ghost.diedAt.floor) || 1))),
+                          killerName: sanitizeStr(p.ghost.diedAt.killerName, 40, 'Catacombs'),
+                          t: Math.max(0, Math.min(600, Number(p.ghost.diedAt.t) || 0)),
+                        }
+                      : undefined,
+                  samples: cleanSamples,
+                }
+              : undefined,
+        };
+        list.push(entry);
+        list.sort((a, b) => b.score - a.score);
+        gauntletByDate[dateKey] = list.slice(0, 40);
+        savePersistedGauntlet();
+        const rank = gauntletByDate[dateKey].findIndex((e) => e.id === entry.id) + 1;
+        res.writeHead(200, corsHeaders);
+        res.end(JSON.stringify({ ok: true, rank, entries: gauntletByDate[dateKey].slice(0, 20) }));
+      } catch {
+        res.writeHead(400, corsHeaders);
+        res.end(JSON.stringify({ ok: false, reason: 'bad_json' }));
       }
     });
     return;

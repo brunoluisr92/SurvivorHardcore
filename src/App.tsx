@@ -2,10 +2,17 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { DarkMedievalMusicEngine, type MusicTheme } from './audio/music';
 import { RetroSfxEngine } from './audio/sfx';
 import { getFloorDef } from './data/floors';
+import {
+  getDailyGauntletSpec,
+  getGauntletTierForScore,
+  type GauntletLeaderboardEntry,
+  type HauntedGhostTrail,
+} from './data/gauntlet';
 import type { FallenHeroGrave } from './data/graves';
 import type { AbyssalSealId, BlessingId, EquipmentSlot, VocationId } from './data/types';
 import { InputManager } from './input/inputManager';
 import { GameRenderer } from './render/gameRenderer';
+import { submitDailyGauntletRun } from './sanctuary/gauntletService';
 import { fetchOnlineGraves, notifyGraveConsecrated, publishOnlineGrave } from './sanctuary/graveService';
 import { computePlayerStats } from './sim/combat';
 import { FIXED_DT, GameSimulation } from './sim/engine';
@@ -15,6 +22,7 @@ import {
   bankRunLootToDepot,
   getActiveCharacter,
   loadDepot,
+  recordDailyGauntletResult,
   saveDepot,
   type DepotState,
   type UserSettings,
@@ -49,17 +57,32 @@ interface ActiveRunConfig {
   carriedEquipment: Partial<Record<EquipmentSlot, string>>;
   carriedBackpack: InventoryStack[];
   floorNumber: number;
+  seed?: number;
   isPromoted: boolean;
   activeBlessings: BlessingId[];
   activeSeals: AbyssalSealId[];
+  gauntletMeta?: {
+    dateKey: string;
+    seedCode: string;
+    title: string;
+    isOfficial: boolean;
+    startingFloor: number;
+  };
+  hauntedGhosts?: HauntedGhostTrail[];
   runId: number;
 }
 
 export function App() {
   const [depot, setDepot] = useState<DepotState>(() => loadDepot());
   const [screen, setScreen] = useState<'landing' | 'characters' | 'depot'>('landing');
+  const [templeInitialDrawer, setTempleInitialDrawer] = useState<'gauntlet' | null>(null);
   const [activeRun, setActiveRun] = useState<ActiveRunConfig | null>(null);
   const [hud, setHud] = useState<HudSnapshot | null>(null);
+  const [gauntletReward, setGauntletReward] = useState<{
+    bountyAwarded: number;
+    earnedCrown: boolean;
+    rank?: number;
+  } | null>(null);
   const [paused, setPaused] = useState(false);
   const [controlsOpen, setControlsOpen] = useState(false);
   const [chatOpen, setChatOpen] = useState(false);
@@ -116,6 +139,7 @@ export function App() {
     if (rendererRef.current) {
       rendererRef.current.enableShake = depot.settings.screenShake;
       rendererRef.current.enableHitStop = depot.settings.hitStop;
+      rendererRef.current.enableHauntedGhosts = depot.settings.showHauntedGhosts;
     }
     if (simRef.current) {
       simRef.current.autoLockTarget = depot.settings.autoLockTarget;
@@ -194,6 +218,7 @@ export function App() {
 
     const sim = new GameSimulation({
       vocationId: activeRun.vocationId,
+      seed: activeRun.seed,
       carriedEquipment: activeRun.carriedEquipment,
       carriedBackpack: activeRun.carriedBackpack,
       floorNumber: activeRun.floorNumber,
@@ -206,6 +231,8 @@ export function App() {
       bestiaryKills: depot.bestiaryKills,
       availableGraves: [...onlineGraves, ...depot.fallenGraves],
       consecrationKarma: depot.consecrationKarma,
+      gauntletMeta: activeRun.gauntletMeta,
+      hauntedGhosts: activeRun.hauntedGhosts,
     });
     sim.autoLockTarget = settingsRef.current.autoLockTarget;
     simRef.current = sim;
@@ -243,6 +270,7 @@ export function App() {
       rendererRef.current = renderer;
       renderer.enableShake = settingsRef.current.screenShake;
       renderer.enableHitStop = settingsRef.current.hitStop;
+      renderer.enableHauntedGhosts = settingsRef.current.showHauntedGhosts;
 
       detachInput = inputRef.current.attach(
         renderer.getCanvas(),
@@ -313,44 +341,84 @@ export function App() {
             bankedRef.current = true;
             if (phaseAfter === 'extracted') musicRef.current.playVictoryFanfare();
             else musicRef.current.playDeathRequiem();
-            const saveItems = phaseAfter === 'extracted' || sim.protectedByAoL;
-            const preservationActive = sim.player.activeBlessings.includes('preservation');
-            for (const remoteGrave of sim.consecratedRemoteGraves) {
-              void notifyGraveConsecrated(remoteGrave.id);
-            }
-            setDepot((prev) => {
-              const updated = bankRunLootToDepot(
-                prev,
-                sim.player.gold,
-                sim.player.equipment,
-                sim.player.backpack,
-                sim.getSummary(),
-                saveItems,
-                {
-                  died: phaseAfter === 'dead',
-                  preservationActive,
-                  runBestiaryKills: sim.runBestiaryKills,
-                  runDiscoveredRelics: [...sim.runDiscoveredRelics],
-                  consecratedCount: sim.consecratedThisRun,
+
+            if (sim.gauntletMeta) {
+              const score = sim.getGauntletScore();
+              const tier = getGauntletTierForScore(score);
+              const ghost = sim.buildRecordedGhost(activeRun.heroName);
+              const isOfficial = sim.gauntletMeta.isOfficial;
+              const dateKey = sim.gauntletMeta.dateKey;
+              setDepot((prev) => {
+                const { nextDepot, bountyAwarded, earnedCrown } = recordDailyGauntletResult(prev, {
+                  dateKey,
+                  isOfficial,
+                  score,
+                  tier,
+                  ghost,
+                });
+                setGauntletReward({ bountyAwarded, earnedCrown });
+                return nextDepot;
+              });
+              if (isOfficial) {
+                void submitDailyGauntletRun({
+                  dateKey,
                   heroName: activeRun.heroName,
-                  characterProgress: {
-                    level: sim.player.level,
-                    xp: sim.player.xp,
-                    xpToNext: sim.player.xpToNext,
-                    vocationId: sim.player.vocationId,
-                    meleeSkill: sim.player.meleeSkill,
-                    distanceSkill: sim.player.distanceSkill,
-                    shieldingSkill: sim.player.shieldingSkill,
-                    magicLevel: sim.player.magicLevel,
-                  },
-                },
-              );
-              if (phaseAfter === 'dead' && !saveItems && updated.fallenGraves[0]) {
-                void publishOnlineGrave(updated.fallenGraves[0]);
+                  vocationId: sim.player.vocationId === 'adventurer' ? 'knight' : sim.player.vocationId,
+                  score,
+                  tier,
+                  floorReached: sim.floor.floorNumber,
+                  kills: sim.totalKills,
+                  gold: sim.player.gold,
+                  elapsedSeconds: Math.round(sim.elapsedTime),
+                  bossDefeated: sim.bossDefeated,
+                  ghost,
+                }).then((res) => {
+                  if (res.rank) {
+                    setGauntletReward((cur) => (cur ? { ...cur, rank: res.rank } : { bountyAwarded: 0, earnedCrown: res.rank === 1, rank: res.rank }));
+                  }
+                });
               }
-              return updated;
-            });
-            setHud(buildHudSnapshot(sim));
+              setHud(buildHudSnapshot(sim));
+            } else {
+              const saveItems = phaseAfter === 'extracted' || sim.protectedByAoL;
+              const preservationActive = sim.player.activeBlessings.includes('preservation');
+              for (const remoteGrave of sim.consecratedRemoteGraves) {
+                void notifyGraveConsecrated(remoteGrave.id);
+              }
+              setDepot((prev) => {
+                const updated = bankRunLootToDepot(
+                  prev,
+                  sim.player.gold,
+                  sim.player.equipment,
+                  sim.player.backpack,
+                  sim.getSummary(),
+                  saveItems,
+                  {
+                    died: phaseAfter === 'dead',
+                    preservationActive,
+                    runBestiaryKills: sim.runBestiaryKills,
+                    runDiscoveredRelics: [...sim.runDiscoveredRelics],
+                    consecratedCount: sim.consecratedThisRun,
+                    heroName: activeRun.heroName,
+                    characterProgress: {
+                      level: sim.player.level,
+                      xp: sim.player.xp,
+                      xpToNext: sim.player.xpToNext,
+                      vocationId: sim.player.vocationId,
+                      meleeSkill: sim.player.meleeSkill,
+                      distanceSkill: sim.player.distanceSkill,
+                      shieldingSkill: sim.player.shieldingSkill,
+                      magicLevel: sim.player.magicLevel,
+                    },
+                  },
+                );
+                if (phaseAfter === 'dead' && !saveItems && updated.fallenGraves[0]) {
+                  void publishOnlineGrave(updated.fallenGraves[0]);
+                }
+                return updated;
+              });
+              setHud(buildHudSnapshot(sim));
+            }
           }
         }
 
@@ -387,6 +455,7 @@ export function App() {
     floorNumber: number,
     activeSeals: AbyssalSealId[] = [],
   ) => {
+    setGauntletReward(null);
     const ch = getActiveCharacter(depot);
     const vocToUse = ch ? ch.vocationId : vocationId;
     setActiveRun({
@@ -413,13 +482,68 @@ export function App() {
     });
   };
 
+  const launchGauntletRun = (isOfficial: boolean, onlineEntries: GauntletLeaderboardEntry[] = []) => {
+    setGauntletReward(null);
+    const spec = getDailyGauntletSpec();
+    const ch = getActiveCharacter(depot);
+    const heroName = ch?.name ?? depot.heroName;
+    const ghosts: HauntedGhostTrail[] = [];
+    // Include personal prior attempt Ghost on Practice runs so you race yourself!
+    if (
+      depot.dailyGauntlet.savedGhost &&
+      depot.dailyGauntlet.lastOfficialDate === spec.dateKey
+    ) {
+      ghosts.push({ ...depot.dailyGauntlet.savedGhost, isPersonalBest: true });
+    }
+    for (const e of onlineEntries) {
+      if (ghosts.length >= 3) break;
+      if (e.ghost && e.ghost.samples.length > 2) {
+        ghosts.push(e.ghost);
+      }
+    }
+    setActiveRun({
+      characterId: ch?.id,
+      heroName,
+      vocationId: spec.vocationId,
+      seed: spec.seed,
+      startingLevel: spec.startingLevel,
+      startingXp: 0,
+      carriedEquipment: spec.presetEquipment,
+      carriedBackpack: spec.presetBackpack,
+      floorNumber: spec.floorNumber,
+      isPromoted: false,
+      activeBlessings: [],
+      activeSeals: spec.activeSeals,
+      gauntletMeta: {
+        dateKey: spec.dateKey,
+        seedCode: spec.seedCode,
+        title: spec.title,
+        isOfficial,
+        startingFloor: spec.floorNumber,
+      },
+      hauntedGhosts: ghosts,
+      runId: Date.now(),
+    });
+  };
+
   if (!activeRun) {
     if (screen === 'landing') {
       return (
         <LandingScreen
           depot={depot}
-          onEnterTemple={() => setScreen(depot.characters.length === 0 ? 'characters' : 'depot')}
+          onEnterTemple={() => {
+            setTempleInitialDrawer(null);
+            setScreen(depot.characters.length === 0 ? 'characters' : 'depot');
+          }}
           onOpenCharacters={() => setScreen('characters')}
+          onOpenDailyGauntlet={() => {
+            if (depot.characters.length === 0) {
+              setScreen('characters');
+              return;
+            }
+            setTempleInitialDrawer('gauntlet');
+            setScreen('depot');
+          }}
           onQuickDescend={() => {
             if (!activeChar) {
               setScreen('characters');
@@ -435,7 +559,10 @@ export function App() {
         <CharacterCreateScreen
           depot={depot}
           onUpdateDepot={setDepot}
-          onEnterSanctuary={() => setScreen('depot')}
+          onEnterSanctuary={() => {
+            setTempleInitialDrawer(null);
+            setScreen('depot');
+          }}
           onBackToTitle={() => setScreen(depot.characters.length > 0 ? 'depot' : 'landing')}
         />
       );
@@ -445,13 +572,18 @@ export function App() {
         depot={depot}
         touchControlsActive={touchInfo.showTouchControls}
         musicMuted={depot.settings.musicMuted}
+        initialDrawer={templeInitialDrawer}
         onToggleMusic={() => updateSettings({ musicMuted: !depot.settings.musicMuted })}
-        onBackToTitle={() => setScreen('landing')}
+        onBackToTitle={() => {
+          setTempleInitialDrawer(null);
+          setScreen('landing');
+        }}
         onOpenHeroes={() => setScreen('characters')}
         onUpdateDepot={setDepot}
         onStartRun={(vocationId, carriedEquipment, carriedBackpack, floorNumber, activeSeals) =>
           launchActiveRun(vocationId, carriedEquipment, carriedBackpack, floorNumber, activeSeals)
         }
+        onStartGauntlet={(isOfficial, entries) => launchGauntletRun(isOfficial, entries)}
       />
     );
   }
@@ -669,16 +801,22 @@ export function App() {
           hud={hud}
           heroName={activeRun.heroName}
           consecrationKarma={depot.consecrationKarma}
+          gauntletReward={gauntletReward}
           onQuickRedescend={() => {
             setPaused(false);
-    setControlsOpen(false);
-    setChatOpen(false);
-            launchActiveRun(hud.vocationId, {}, [], 1);
+            setControlsOpen(false);
+            setChatOpen(false);
+            if (activeRun.gauntletMeta) {
+              launchGauntletRun(false, []);
+            } else {
+              launchActiveRun(hud.vocationId, {}, [], 1);
+            }
           }}
           onReturnToDepot={() => {
             setPaused(false);
-    setControlsOpen(false);
-    setChatOpen(false);
+            setControlsOpen(false);
+            setChatOpen(false);
+            setTempleInitialDrawer(activeRun.gauntletMeta ? 'gauntlet' : null);
             setScreen('depot');
             setActiveRun(null);
           }}

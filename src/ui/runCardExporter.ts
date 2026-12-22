@@ -118,9 +118,11 @@ export async function renderRunChronicleCanvas(
   ctx.fillStyle = extracted ? '#86efac' : '#fca5a5';
   ctx.font = '700 13px "Plus Jakarta Sans", system-ui, sans-serif';
   ctx.fillText(
-    extracted
-      ? `✦ SURVIVOR HARDCORE • EXTRACTION CHRONICLE • FLOOR -${hud.floorNumber} ✦`
-      : `✦ SURVIVOR HARDCORE • HARDCORE DEATH CERTIFICATE • FLOOR -${hud.floorNumber} ✦`,
+    hud.gauntlet
+      ? `✦ DAILY SUNKEN GAUNTLET (${hud.gauntlet.dateKey} • ${hud.gauntlet.seedCode}) • ${hud.gauntlet.score.toLocaleString()} PTS ✦`
+      : extracted
+        ? `✦ SURVIVOR HARDCORE • EXTRACTION CHRONICLE • FLOOR -${hud.floorNumber} ✦`
+        : `✦ SURVIVOR HARDCORE • HARDCORE DEATH CERTIFICATE • FLOOR -${hud.floorNumber} ✦`,
     W * 0.5,
     54,
   );
@@ -374,9 +376,13 @@ export async function renderRunChronicleCanvas(
   ctx.font = '700 10px "Cinzel", Georgia, serif';
   ctx.fillText('ASHGATE', wx, wy - 10);
   ctx.font = '700 13px "Cinzel", Georgia, serif';
-  ctx.fillText(extracted ? 'SURVIVED' : 'FALLEN', wx, wy + 8);
+  ctx.fillText(
+    hud.gauntlet ? (hud.gauntlet.tier === 'none' ? 'GAUNTLET' : hud.gauntlet.tier.toUpperCase()) : extracted ? 'SURVIVED' : 'FALLEN',
+    wx,
+    wy + 8,
+  );
   ctx.font = '700 9px "Plus Jakarta Sans", system-ui, sans-serif';
-  ctx.fillText(`FLOOR -${hud.floorNumber}`, wx, wy + 24);
+  ctx.fillText(hud.gauntlet ? `${hud.gauntlet.score} PTS` : `FLOOR -${hud.floorNumber}`, wx, wy + 24);
   ctx.restore();
 
   return canvas;

@@ -142,6 +142,7 @@ export class SanctuaryRenderer {
   playerTitle = '';
   playerPromoted = false;
   playerHasKarmaHalo = false;
+  playerHasGauntletCrown = false;
   playerCloakColor = 0xc89b3c;
 
   private peerVisuals = new Map<string, PeerVisual>();
@@ -255,12 +256,14 @@ export class SanctuaryRenderer {
     cloakHex?: string,
     nameToken?: string,
     hasKarmaHalo = false,
+    hasGauntletCrown = false,
   ): void {
     this.playerName = name || 'Adventurer';
     this.playerNameToken = nameToken;
     this.playerTitle = title;
     this.playerPromoted = isPromoted;
     this.playerHasKarmaHalo = hasKarmaHalo;
+    this.playerHasGauntletCrown = hasGauntletCrown;
     if (cloakHex) {
       const parsed = Number.parseInt(cloakHex.replace('#', ''), 16);
       if (!Number.isNaN(parsed)) this.playerCloakColor = parsed;
@@ -446,6 +449,21 @@ export class SanctuaryRenderer {
       this.playerHalo.stroke({ color: 0xfef08a, width: 2.4, alpha: 0.85 + Math.sin(this.elapsed * 5) * 0.12 });
       this.playerHalo.ellipse(0, haloY, 19, 6.2);
       this.playerHalo.stroke({ color: 0xfacc15, width: 1.0, alpha: 0.42 });
+    }
+    // 24h Daily Sunken Gauntlet Champion Crown Aura (gleaming 3-point golden crown above hero!)
+    if (this.playerHasGauntletCrown) {
+      const cy = (this.playerHasKarmaHalo ? -74 : -64) - bob + Math.sin(this.elapsed * 3.2) * 2.0;
+      const g = this.playerHalo;
+      g.moveTo(-10, cy + 4);
+      g.lineTo(-12, cy - 5);
+      g.lineTo(-5, cy - 1);
+      g.lineTo(0, cy - 9);
+      g.lineTo(5, cy - 1);
+      g.lineTo(12, cy - 5);
+      g.lineTo(10, cy + 4);
+      g.closePath();
+      g.fill({ color: 0xfacc15, alpha: 0.94 });
+      g.stroke({ color: 0xfef9c3, width: 1.4, alpha: 0.98 });
     }
 
     // Sync local player over WebSocket multiplayer transport

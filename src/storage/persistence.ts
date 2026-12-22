@@ -1,3 +1,10 @@
+import {
+  getBountyDelta,
+  getPreviousUtcDateKey,
+  getUtcDateKey,
+  type GauntletTier,
+  type HauntedGhostTrail,
+} from '../data/gauntlet';
 import { resolveKillerMonsterId, type FallenHeroGrave } from '../data/graves';
 import { getItemDef } from '../data/items';
 import { MONSTERS } from '../data/monsters';
@@ -54,6 +61,25 @@ export interface CharacterProfile {
   createdAt: number;
 }
 
+export interface DailyGauntletProfile {
+  /** UTC date key (YYYY-MM-DD) of the player's latest official Gauntlet attempt */
+  lastOfficialDate: string;
+  /** Official scored run score for `lastOfficialDate` */
+  officialScore: number;
+  /** Best score achieved today (official or practice) */
+  bestTodayScore: number;
+  /** Highest reward tier already paid out today */
+  claimedTier: GauntletTier;
+  /** Consecutive UTC days completing a Daily Sunken Gauntlet attempt */
+  streak: number;
+  /** UTC date key of the latest streak increment */
+  lastStreakDate: string;
+  /** Epoch ms when the gleaming 24h Golden Gauntlet Crown Aura expires */
+  crownExpiresAt: number;
+  /** Player's latest recorded Ghost trail for today's seed (raced in Practice runs!) */
+  savedGhost?: HauntedGhostTrail;
+}
+
 export interface UserSettings {
   muted: boolean;
   sfxVolume: number;
@@ -62,6 +88,7 @@ export interface UserSettings {
   screenShake: boolean;
   hitStop: boolean;
   autoLockTarget: boolean;
+  showHauntedGhosts: boolean;
   touchControlsMode: TouchControlsMode;
 }
 
@@ -95,6 +122,8 @@ export interface DepotState {
   consecrationKarma: number;
   /** Local history of unprotected Fallen Hero Graves (spawnable in future runs!) */
   fallenGraves: FallenHeroGrave[];
+  /** Daily Seeded Sunken Gauntlet progress, Streak, Bounty & 24h Champion Crown */
+  dailyGauntlet: DailyGauntletProfile;
 }
 
 const STORAGE_KEY = 'survivor_hardcore_depot_v1';
@@ -150,6 +179,7 @@ export function createDefaultDepot(): DepotState {
       screenShake: true,
       hitStop: true,
       autoLockTarget: true,
+      showHauntedGhosts: true,
       touchControlsMode: 'auto',
     },
     lastVocation: 'adventurer',
@@ -159,6 +189,15 @@ export function createDefaultDepot(): DepotState {
     cinderlordDefeated: false,
     consecrationKarma: 0,
     fallenGraves: [],
+    dailyGauntlet: {
+      lastOfficialDate: '',
+      officialScore: 0,
+      bestTodayScore: 0,
+      claimedTier: 'none',
+      streak: 0,
+      lastStreakDate: '',
+      crownExpiresAt: 0,
+    },
   };
 }
 
@@ -338,6 +377,24 @@ export function loadDepot(): DepotState {
               createdAt: clampFiniteInt(g.createdAt, 0, Number.MAX_SAFE_INTEGER, Date.now()),
             }))
         : [],
+      dailyGauntlet: (() => {
+        const dg = parsed.dailyGauntlet;
+        const validTier = (t: unknown): GauntletTier =>
+          t === 'bronze' || t === 'silver' || t === 'gold' ? t : 'none';
+        return {
+          lastOfficialDate: typeof dg?.lastOfficialDate === 'string' ? dg.lastOfficialDate.slice(0, 12) : '',
+          officialScore: clampFiniteInt(dg?.officialScore, 0, 999_999, 0),
+          bestTodayScore: clampFiniteInt(dg?.bestTodayScore, 0, 999_999, 0),
+          claimedTier: validTier(dg?.claimedTier),
+          streak: clampFiniteInt(dg?.streak, 0, 9999, 0),
+          lastStreakDate: typeof dg?.lastStreakDate === 'string' ? dg.lastStreakDate.slice(0, 12) : '',
+          crownExpiresAt: clampFiniteInt(dg?.crownExpiresAt, 0, Number.MAX_SAFE_INTEGER, 0),
+          savedGhost:
+            dg?.savedGhost && Array.isArray(dg.savedGhost.samples)
+              ? { ...dg.savedGhost, samples: dg.savedGhost.samples.slice(0, 960) }
+              : undefined,
+        };
+      })(),
     };
   } catch {
     return createDefaultDepot();
@@ -565,4 +622,88 @@ export function bankRunLootToDepot(
   };
   saveDepot(next);
   return next;
+}
+
+export function hasActiveGauntletCrown(depot: DepotState, nowMs = Date.now()): boolean {
+  return (depot.dailyGauntlet?.crownExpiresAt ?? 0) > nowMs;
+}
+
+/**
+ * Records a completed Daily Sunken Gauntlet attempt (Official or Practice):
+ * - Zero Vault gear/blessings are ever lost or deducted!
+ * - Official 1st attempt of the UTC day locks `officialScore`, increments `streak`,
+ *   awards Bronze/Silver/Gold Vault Gold Bounty (+150/+350/+650 gp), and grants the
+ *   gleaming 24h Golden Gauntlet Crown Aura when reaching Gold Tier (or holding #1).
+ * - Practice runs never overwrite Official score, never risk Depot gear, and update
+ *   `savedGhost` + `bestTodayScore` so you can race your own PB Ghost!
+ */
+export function recordDailyGauntletResult(
+  depot: DepotState,
+  result: {
+    dateKey?: string;
+    isOfficial: boolean;
+    score: number;
+    tier: GauntletTier;
+    isLeaderRankOne?: boolean;
+    ghost?: HauntedGhostTrail;
+    nowMs?: number;
+  },
+): { nextDepot: DepotState; bountyAwarded: number; earnedCrown: boolean } {
+  const dateKey = result.dateKey ?? getUtcDateKey();
+  const nowMs = result.nowMs ?? Date.now();
+  const prev = depot.dailyGauntlet;
+  const isNewDay = prev.lastOfficialDate !== dateKey;
+
+  const prevClaimedTier: GauntletTier = isNewDay ? 'none' : prev.claimedTier;
+  const prevBestToday = isNewDay ? 0 : prev.bestTodayScore;
+
+  let bountyAwarded = 0;
+  let claimedTier: GauntletTier = prevClaimedTier;
+  let streak = prev.streak;
+  let lastStreakDate = prev.lastStreakDate;
+  let officialScore = isNewDay ? 0 : prev.officialScore;
+  let lastOfficialDate = prev.lastOfficialDate;
+  let crownExpiresAt = prev.crownExpiresAt;
+  let earnedCrown = false;
+
+  if (result.isOfficial && isNewDay) {
+    lastOfficialDate = dateKey;
+    officialScore = result.score;
+    const yesterday = getPreviousUtcDateKey(dateKey);
+    if (prev.lastStreakDate === yesterday) {
+      streak = prev.streak + 1;
+    } else if (prev.lastStreakDate !== dateKey) {
+      streak = 1;
+    }
+    lastStreakDate = dateKey;
+
+    bountyAwarded = getBountyDelta(prevClaimedTier, result.tier);
+    if (bountyAwarded > 0) {
+      claimedTier = result.tier;
+    }
+    if (result.tier === 'gold' || result.isLeaderRankOne) {
+      crownExpiresAt = Math.max(crownExpiresAt, nowMs + 24 * 60 * 60 * 1000);
+      earnedCrown = true;
+    }
+  } else if (!result.isOfficial && prev.lastOfficialDate === dateKey) {
+    // Allow Practice runs to still unlock a higher daily bounty tier if missed on run 1?
+    // Keep Official run authoritative for Leaderboard & Crown, while saving your latest Ghost for racing!
+  }
+
+  const nextDepot: DepotState = {
+    ...depot,
+    gold: Math.min(9_999_999, depot.gold + bountyAwarded),
+    dailyGauntlet: {
+      lastOfficialDate,
+      officialScore,
+      bestTodayScore: Math.max(prevBestToday, result.score),
+      claimedTier,
+      streak,
+      lastStreakDate,
+      crownExpiresAt,
+      savedGhost: result.ghost ?? (isNewDay ? undefined : prev.savedGhost),
+    },
+  };
+  saveDepot(nextDepot);
+  return { nextDepot, bountyAwarded, earnedCrown };
 }

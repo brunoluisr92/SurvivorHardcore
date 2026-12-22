@@ -1,6 +1,13 @@
 import { getBestiaryRareLootMult } from '../data/bestiary';
 import { getWaypointStartLevel } from '../data/blessings';
 import { getFloorDef } from '../data/floors';
+import {
+  buildPaceSetterGhosts,
+  computeGauntletScore,
+  getDailyGauntletSpec,
+  getGauntletTierForScore,
+  type HauntedGhostTrail,
+} from '../data/gauntlet';
 import type { FallenHeroGrave } from '../data/graves';
 import { getItemDef } from '../data/items';
 import { getMonsterDef } from '../data/monsters';
@@ -36,6 +43,7 @@ import {
   removeStatus,
 } from './combat';
 import { DungeonMap } from './mapGrid';
+import { GhostRecorder } from './ghosts';
 import {
   findNearestInteractableProp,
   handleCursedGuardianKilled,
@@ -94,6 +102,16 @@ export interface RunStartOptions {
   availableGraves?: FallenHeroGrave[];
   /** Account Consecration Karma (15+ grants +5% Shrine Heal efficacy) */
   consecrationKarma?: number;
+  /** Daily Seeded Sunken Gauntlet metadata (enables scoring, Ghost recording & playback) */
+  gauntletMeta?: {
+    dateKey: string;
+    seedCode: string;
+    title: string;
+    isOfficial: boolean;
+    startingFloor: number;
+  };
+  /** Up to 3 Haunted Ghost trails to display inside a Daily Sunken Gauntlet run */
+  hauntedGhosts?: HauntedGhostTrail[];
 }
 
 export function computeXpToNext(level: number, vocationId: VocationId): number {
@@ -178,6 +196,9 @@ export class GameSimulation {
   consecratedThisRun = 0;
   consecratedRemoteGraves: FallenHeroGrave[] = [];
   pendingTombstonePropId: number | null = null;
+  readonly gauntletMeta: RunStartOptions['gauntletMeta'];
+  readonly hauntedGhosts: HauntedGhostTrail[] = [];
+  readonly ghostRecorder = new GhostRecorder();
   private initialBestiaryKills: Record<string, number> = {};
   readonly runBestiaryKills: Record<string, number> = {};
   readonly runDiscoveredRelics = new Set<string>();
@@ -191,6 +212,7 @@ export class GameSimulation {
     this.initialBestiaryKills = { ...(options.bestiaryKills ?? {}) };
     this.availableGraves = [...(options.availableGraves ?? [])];
     this.consecrationKarma = Math.max(0, Math.floor(options.consecrationKarma ?? 0));
+    this.gauntletMeta = options.gauntletMeta ? { ...options.gauntletMeta } : undefined;
     this.activeSeals = sanitizeSeals(options.activeSeals);
     const sealMods = computeSealModifiers(this.activeSeals);
     this.floor = getFloorDef(options.floorNumber ?? 1);
@@ -332,6 +354,61 @@ export class GameSimulation {
     this.player.mana = initialStats.maxMana;
 
     spawnFloorProps(this);
+
+    // Populate up to 3 Haunted Ghosts in Daily Sunken Gauntlet (online/personal + deterministic Ashgate pace-setters!)
+    if (this.gauntletMeta) {
+      const provided = (options.hauntedGhosts ?? []).filter((g) => g.samples.length > 1);
+      for (const g of provided.slice(0, 3)) {
+        this.hauntedGhosts.push(g);
+      }
+      if (this.hauntedGhosts.length < 3) {
+        const spec = getDailyGauntletSpec(this.gauntletMeta.dateKey);
+        const paceSetters = buildPaceSetterGhosts(spec, center.x, center.y);
+        for (const ps of paceSetters) {
+          if (this.hauntedGhosts.length >= 3) break;
+          if (!this.hauntedGhosts.some((g) => g.id === ps.id)) {
+            this.hauntedGhosts.push(ps);
+          }
+        }
+      }
+    }
+  }
+
+  getGauntletScore(): number {
+    if (!this.gauntletMeta) return 0;
+    return computeGauntletScore({
+      kills: this.totalKills,
+      gold: this.player.gold,
+      floorNumber: this.floor.floorNumber,
+      startingFloor: this.gauntletMeta.startingFloor,
+      bossDefeated: this.bossDefeated,
+      extracted: this.phase === 'extracted',
+      elapsedSeconds: this.elapsedTime,
+    });
+  }
+
+  buildRecordedGhost(heroName: string): HauntedGhostTrail {
+    const score = this.getGauntletScore();
+    const voc: ChosenVocationId =
+      this.player.vocationId === 'adventurer' ? 'knight' : this.player.vocationId;
+    return this.ghostRecorder.buildTrail({
+      id: `pb_${this.gauntletMeta?.dateKey ?? 'run'}_${Date.now()}`,
+      heroName,
+      vocationId: voc,
+      score,
+      tier: getGauntletTierForScore(score),
+      isPersonalBest: true,
+      diedAt:
+        this.phase === 'dead'
+          ? {
+              x: Math.round(this.player.x),
+              y: Math.round(this.player.y),
+              floor: this.floor.floorNumber,
+              killerName: this.killerName || 'Catacombs',
+              t: Number(this.elapsedTime.toFixed(2)),
+            }
+          : undefined,
+    });
   }
 
   allocateEntityId(): number {
@@ -516,6 +593,18 @@ export class GameSimulation {
 
     // 10. Wave Director & Demodras Raid Boss
     this.updateWaveDirector(dt);
+
+    // 11. Record compact 4 Hz Haunted Ghost trail during Daily Sunken Gauntlet runs
+    if (this.gauntletMeta) {
+      this.ghostRecorder.recordStep(
+        dt,
+        this.elapsedTime,
+        this.player.x,
+        this.player.y,
+        this.player.facing,
+        this.floor.floorNumber,
+      );
+    }
   }
 
   private tickTimers(dt: number): void {

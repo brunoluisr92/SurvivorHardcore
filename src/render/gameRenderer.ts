@@ -13,6 +13,7 @@ import { computeSealModifiers } from '../data/seals';
 import type { ElementType, VocationId } from '../data/types';
 import { computePlayerStats, hasStatus } from '../sim/combat';
 import type { GameSimulation } from '../sim/engine';
+import { sampleGhostPose } from '../sim/ghosts';
 import { TILE_DIRT, TILE_GRATE, TILE_MOSS, TILE_WALL } from '../sim/mapGrid';
 import type { SimEvent } from '../sim/types';
 import { loadSpriteBundle, type SpriteBundle } from './assetLoader';
@@ -147,6 +148,10 @@ export class GameRenderer {
     number,
     { container: Container; sprite: Sprite; hpBar: Graphics; eliteLabel?: Text }
   >();
+  private ghostSprites = new Map<
+    string,
+    { container: Container; aura: Graphics; sprite: Sprite; label: Text }
+  >();
   private propSprites = new Map<
     number,
     { container: Container; sprite: Sprite; aura: Graphics; promptText?: Text }
@@ -203,6 +208,7 @@ export class GameRenderer {
   hitStopRemaining = 0;
   enableShake = true;
   enableHitStop = true;
+  enableHauntedGhosts = true;
 
   private currentFloorKey = '';
   private destroyed = false;
@@ -2141,6 +2147,81 @@ export class GameRenderer {
         this.ySortedLayer.removeChild(entry.container);
         entry.container.destroy({ children: true });
         this.propSprites.delete(id);
+      }
+    }
+
+    // Sync Haunted Run Ghosts (Daily Sunken Gauntlet spectral replays!)
+    const activeGhostIds = new Set<string>();
+    if (this.enableHauntedGhosts && sim.hauntedGhosts.length > 0) {
+      for (const trail of sim.hauntedGhosts) {
+        const pose = sampleGhostPose(trail, sim.elapsedTime, sim.floor.floorNumber);
+        if (!pose.visible) continue;
+        activeGhostIds.add(trail.id);
+
+        let gEntry = this.ghostSprites.get(trail.id);
+        if (!gEntry) {
+          const container = new Container();
+          const aura = new Graphics();
+          const sprite = new Sprite(this.getPlayerTexture(trail.vocationId, false));
+          sprite.anchor.set(0.5, 0.8);
+          const label = new Text({
+            text: trail.heroName,
+            style: new TextStyle({
+              fontFamily: 'Plus Jakarta Sans, system-ui, sans-serif',
+              fontSize: 9,
+              fontWeight: '700',
+              fill: trail.isPersonalBest ? '#86efac' : trail.tier === 'gold' ? '#fef08a' : '#7dd3fc',
+              stroke: { color: '#09070c', width: 2.8 },
+            }),
+          });
+          label.anchor.set(0.5);
+          label.y = -50;
+          container.addChild(aura, sprite, label);
+          this.ySortedLayer.addChild(container);
+          gEntry = { container, aura, sprite, label };
+          this.ghostSprites.set(trail.id, gEntry);
+        }
+
+        const pulse = 0.65 + Math.sin(sim.elapsedTime * 5 + pose.x * 0.02) * 0.22;
+        gEntry.container.x = pose.x;
+        gEntry.container.y = pose.y;
+        gEntry.container.zIndex = pose.y - 4;
+        gEntry.aura.clear();
+
+        if (pose.hasFallen) {
+          const tombTex = this.sprites.propTombstone ?? this.sprites.corpseBones ?? this.sprites.lootBag;
+          if (tombTex && gEntry.sprite.texture !== tombTex) gEntry.sprite.texture = tombTex;
+          const sc = 42 / Math.max(1, gEntry.sprite.texture.height);
+          gEntry.sprite.scale.set(sc, sc);
+          gEntry.sprite.alpha = 0.56 * pulse;
+          gEntry.sprite.tint = 0x93c5fd;
+          gEntry.sprite.y = 0;
+          gEntry.label.text = `☠ ${trail.heroName} fell here`;
+          gEntry.label.y = -44;
+          gEntry.aura.ellipse(0, 4, 18, 7);
+          gEntry.aura.stroke({ color: 0x60a5fa, width: 1.5, alpha: 0.55 * pulse });
+        } else {
+          const heroTex = this.getPlayerTexture(trail.vocationId, false);
+          if (gEntry.sprite.texture !== heroTex) gEntry.sprite.texture = heroTex;
+          const sc = 62 / Math.max(1, heroTex.height);
+          const flipX = pose.facing === 'left' ? -1 : 1;
+          gEntry.sprite.scale.set(flipX * sc, sc);
+          gEntry.sprite.alpha = 0.36 + Math.sin(sim.elapsedTime * 4) * 0.06;
+          gEntry.sprite.tint = trail.isPersonalBest ? 0x86efac : trail.tier === 'gold' ? 0xfef08a : 0x7dd3fc;
+          gEntry.sprite.y = -Math.abs(Math.sin(sim.elapsedTime * 7)) * 2.5;
+          gEntry.label.text = `✦ ${trail.heroName}${trail.isPersonalBest ? ' (PB)' : ''}`;
+          gEntry.label.y = -52;
+          gEntry.aura.ellipse(0, 3, 18, 7);
+          gEntry.aura.fill({ color: trail.tier === 'gold' ? 0xfacc15 : 0x38bdf8, alpha: 0.16 * pulse });
+          gEntry.aura.stroke({ color: trail.tier === 'gold' ? 0xfef08a : 0x7dd3fc, width: 1.3, alpha: 0.45 * pulse });
+        }
+      }
+    }
+    for (const [gid, gEntry] of this.ghostSprites) {
+      if (!activeGhostIds.has(gid)) {
+        this.ySortedLayer.removeChild(gEntry.container);
+        gEntry.container.destroy({ children: true });
+        this.ghostSprites.delete(gid);
       }
     }
 

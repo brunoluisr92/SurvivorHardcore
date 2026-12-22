@@ -1,3 +1,4 @@
+import { getGauntletTierForScore, type GauntletTier } from '../data/gauntlet';
 import type { FallenHeroGrave } from '../data/graves';
 import { getMonsterDef } from '../data/monsters';
 import type {
@@ -79,6 +80,14 @@ export interface HudSnapshot {
   phoenixSparkAvailable: boolean;
   pendingTombstone: { propId: number; grave: FallenHeroGrave } | null;
   consecratedThisRun: number;
+  gauntlet?: {
+    dateKey: string;
+    seedCode: string;
+    title: string;
+    isOfficial: boolean;
+    score: number;
+    tier: GauntletTier;
+  };
   nearestPropLabel?: string;
   nearestPropKind?: DungeonPropKind;
 }
@@ -148,6 +157,19 @@ export function buildHudSnapshot(sim: GameSimulation): HudSnapshot {
       return pr?.grave ? { propId: pr.id, grave: pr.grave } : null;
     })(),
     consecratedThisRun: sim.consecratedThisRun,
+    gauntlet: sim.gauntletMeta
+      ? (() => {
+          const score = sim.getGauntletScore();
+          return {
+            dateKey: sim.gauntletMeta.dateKey,
+            seedCode: sim.gauntletMeta.seedCode,
+            title: sim.gauntletMeta.title,
+            isOfficial: sim.gauntletMeta.isOfficial,
+            score,
+            tier: getGauntletTierForScore(score),
+          };
+        })()
+      : undefined,
     nearestPropLabel: nearestProp?.label,
     nearestPropKind: nearestProp?.kind,
   };

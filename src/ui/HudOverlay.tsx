@@ -519,6 +519,27 @@ export function HudOverlay({
               )}
             </div>
 
+            {/* Active Daily Sunken Gauntlet Live Score & Tier Banner */}
+            {hud.gauntlet && (
+              <div
+                style={{
+                  fontSize: '10px',
+                  fontWeight: 700,
+                  letterSpacing: '0.8px',
+                  padding: '3px 12px',
+                  borderRadius: '99px',
+                  background: 'linear-gradient(90deg, rgba(120,53,15,0.92), rgba(180,83,9,0.92), rgba(120,53,15,0.92))',
+                  border: '1px solid #facc15',
+                  color: '#fef08a',
+                  boxShadow: '0 2px 10px rgba(0,0,0,0.75)',
+                }}
+              >
+                ✦ {hud.gauntlet.isOfficial ? 'DAILY GAUNTLET' : 'GAUNTLET PRACTICE'} •{' '}
+                {hud.gauntlet.score.toLocaleString()} PTS
+                {hud.gauntlet.tier !== 'none' ? ` • ${hud.gauntlet.tier.toUpperCase()}` : ''}
+              </div>
+            )}
+
             {/* Active Abyssal Seal Crimson Wax-Seal Pills */}
             {hud.activeSeals.length > 0 && (
               <div style={{ display: 'flex', flexWrap: 'wrap', justifyContent: 'center', gap: '5px' }}>

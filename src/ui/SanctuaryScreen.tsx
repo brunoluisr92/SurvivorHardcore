@@ -6,6 +6,7 @@ import {
   PROMOTION_PASSIVES,
 } from '../data/blessings';
 import { FLOORS } from '../data/floors';
+import { getDailyGauntletSpec, type GauntletLeaderboardEntry } from '../data/gauntlet';
 import { getKarmaTier } from '../data/graves';
 import { getItemDef } from '../data/items';
 import { ABYSSAL_SEAL_LIST, computeSealModifiers, MAX_ACTIVE_SEALS } from '../data/seals';
@@ -37,6 +38,7 @@ import {
   applyCharacterVocationChoice,
   type CloakAccentId,
   getActiveCharacter,
+  hasActiveGauntletCrown,
   removeItemFromStash,
   saveDepot,
   type DepotState,
@@ -44,6 +46,7 @@ import {
 import { BaroqueCorners } from './BaroqueFrame';
 import { BestiaryDrawer } from './BestiaryDrawer';
 import { FloatingJoystick } from './FloatingJoystick';
+import { GauntletDrawer } from './GauntletDrawer';
 import { VocationAwakeningModal } from './Modals';
 import { ShieldIcon, SkullIcon, SoundIcon, SwordIcon } from './PixelIcons';
 import { getActionIconUrl, getItemIconUrl } from './spellIcons';
@@ -52,6 +55,7 @@ export interface SanctuaryScreenProps {
   depot: DepotState;
   touchControlsActive?: boolean;
   musicMuted?: boolean;
+  initialDrawer?: SanctuaryStationId | 'gauntlet' | null;
   onToggleMusic?: () => void;
   onBackToTitle: () => void;
   onOpenHeroes: () => void;
@@ -63,9 +67,10 @@ export interface SanctuaryScreenProps {
     floorNumber: number,
     activeSeals: AbyssalSealId[],
   ) => void;
+  onStartGauntlet: (isOfficial: boolean, onlineEntries: GauntletLeaderboardEntry[]) => void;
 }
 
-type DrawerId = SanctuaryStationId | null;
+type DrawerId = SanctuaryStationId | 'gauntlet' | null;
 
 const TEMPLE_SHOP_IDS = [
   'health_potion',
@@ -116,11 +121,13 @@ export function SanctuaryScreen({
   depot,
   touchControlsActive = false,
   musicMuted = false,
+  initialDrawer = null,
   onToggleMusic,
   onBackToTitle,
   onOpenHeroes,
   onUpdateDepot,
   onStartRun,
+  onStartGauntlet,
 }: SanctuaryScreenProps) {
   const activeChar = getActiveCharacter(depot);
   const [vocationId, setVocationId] = useState<VocationId>(
@@ -131,7 +138,7 @@ export function SanctuaryScreen({
   // Transactional staging: NEVER mutates depot.stash until handleLaunch()!
   const [stagedEquipment, setStagedEquipment] = useState<Partial<Record<EquipmentSlot, string>>>({});
   const [stagedBackpack, setStagedBackpack] = useState<InventoryStack[]>([]);
-  const [activeDrawer, setActiveDrawer] = useState<DrawerId>(null);
+  const [activeDrawer, setActiveDrawer] = useState<DrawerId>(initialDrawer);
   const [bestiaryTab, setBestiaryTab] = useState<'monsters' | 'codex'>('monsters');
   const [selectedSeals, setSelectedSeals] = useState<AbyssalSealId[]>([]);
   const [mobileChatOpen, setMobileChatOpen] = useState(false);
@@ -294,6 +301,9 @@ export function SanctuaryScreen({
   const activeHeroLevel = activeChar?.level ?? 1;
   const karmaTier = getKarmaTier(depot.consecrationKarma);
   const hasKarmaHalo = Boolean(karmaTier?.hasSanctuaryHalo);
+  const hasGauntletCrown = hasActiveGauntletCrown(depot);
+  const gauntletOfficialReady =
+    depot.dailyGauntlet.lastOfficialDate !== getDailyGauntletSpec().dateKey;
   const displayedTitle = depot.activeTitle || karmaTier?.title || '';
   const cloakHexMap: Record<CloakAccentId, string> = {
     crimson: '#dc2626',
@@ -318,6 +328,7 @@ export function SanctuaryScreen({
       activeCloakHex,
       activeChar?.nameToken,
       hasKarmaHalo,
+      hasGauntletCrown,
     );
   }, [
     activeChar?.vocationId,
@@ -328,6 +339,7 @@ export function SanctuaryScreen({
     depot.promotedVocations,
     activeCloakHex,
     hasKarmaHalo,
+    hasGauntletCrown,
   ]);
 
   // Claim any online Consecration Gold tributes left by other heroes who honored your Tombstone!
@@ -441,6 +453,7 @@ export function SanctuaryScreen({
         activeCloakHex,
         activeChar?.nameToken,
         hasKarmaHalo,
+        hasGauntletCrown,
       );
 
       const canvas = renderer.getCanvas();
@@ -768,6 +781,12 @@ export function SanctuaryScreen({
                 },
                 { id: 'blessings' as const, label: 'BLESSINGS', accent: '#f97316', badge: `${depot.activeBlessings.length}/3` },
                 { id: 'bestiary' as const, label: 'BESTIARY', accent: '#c084fc', badge: null },
+                {
+                  id: 'gauntlet' as const,
+                  label: 'GAUNTLET',
+                  accent: '#facc15',
+                  badge: hasGauntletCrown ? '👑' : gauntletOfficialReady ? 'DAILY' : null,
+                },
               ]
             ).map((btn) => {
               const active = activeDrawer === btn.id;
@@ -1146,9 +1165,11 @@ export function SanctuaryScreen({
                         ? 'PRIESTESS LYSSA — BLESSINGS SHRINE'
                         : activeDrawer === 'bestiary'
                           ? 'BESTIARY TOME & RELIC CODEX'
-                          : activeDrawer === 'stairs'
-                            ? 'CATACOMBS STAIRS — CHOOSE DESCENT FLOOR'
-                            : 'THE ORACLE OF ASHGATE — VOCATIONS & PROMOTION'}
+                          : activeDrawer === 'gauntlet'
+                            ? 'DAILY SUNKEN GAUNTLET — SEEDED TRIAL'
+                            : activeDrawer === 'stairs'
+                              ? 'CATACOMBS STAIRS — CHOOSE DESCENT FLOOR'
+                              : 'THE ORACLE OF ASHGATE — VOCATIONS & PROMOTION'}
                 </h2>
                 <div style={{ fontSize: '11.5px', fontWeight: 500, color: '#e5ddcf', marginTop: '3px', textShadow: '0 1px 6px #000' }}>
                   {activeDrawer === 'vault'
@@ -1159,9 +1180,11 @@ export function SanctuaryScreen({
                         ? 'Per-run divine protections — consumed only if you fall in the depths'
                         : activeDrawer === 'bestiary'
                           ? 'Permanent account progression — master monsters for +10% damage & +15% rare loot'
-                          : activeDrawer === 'stairs'
-                            ? 'Descend directly to any unlocked biome or Ironman from Floor -1'
-                            : 'Reach Level 8 to swear your Vocation Oath, or Level 20 / slay Cinderlord to purchase Promotion'}
+                          : activeDrawer === 'gauntlet'
+                            ? 'Shared UTC Seed • Balanced Lv.10 Mirror Kit • Haunted Run Ghosts • Zero Vault Gear Risked'
+                            : activeDrawer === 'stairs'
+                              ? 'Descend directly to any unlocked biome or Ironman from Floor -1'
+                              : 'Reach Level 8 to swear your Vocation Oath, or Level 20 / slay Cinderlord to purchase Promotion'}
                 </div>
               </div>
 
@@ -2001,6 +2024,14 @@ export function SanctuaryScreen({
                     setInspected({ kind: 'item', def, hint: 'Permanent Relic Codex Discovery' });
                   }
                 }}
+              />
+            )}
+
+            {activeDrawer === 'gauntlet' && (
+              <GauntletDrawer
+                depot={depot}
+                heroName={activeHeroName}
+                onStartGauntlet={onStartGauntlet}
               />
             )}
 
