@@ -2,10 +2,11 @@ import { describe, expect, it } from 'vitest';
 import { LocalSanctuaryTransport } from '../src/sanctuary/sanctuaryTransport';
 
 describe('Ashgate Temple Sanctuary presence & chat transport', () => {
-  it('spawns Merchant Aldric plus 4 ambient adventurers and promotes runHistory echoes', () => {
+  it('spawns Merchant Aldric, Priestess Lyssa, plus 4 ambient adventurers and promotes runHistory echoes', () => {
     const fresh = new LocalSanctuaryTransport([]);
-    expect(fresh.getPeers().length).toBe(5);
+    expect(fresh.getPeers().length).toBe(6);
     expect(fresh.getPeers().find((p) => p.id === 'npc_aldric')?.isNpc).toBe(true);
+    expect(fresh.getPeers().find((p) => p.id === 'npc_lyssa')?.isNpc).toBe(true);
     expect(fresh.getMessages().length).toBe(1);
 
     const withHistory = new LocalSanctuaryTransport([
@@ -35,6 +36,7 @@ describe('Ashgate Temple Sanctuary presence & chat transport', () => {
     expect(transport.sendPlayerChat('Knight', 'trade').openStation).toBe('merchant');
     expect(transport.sendPlayerChat('Knight', 'vault').openStation).toBe('vault');
     expect(transport.sendPlayerChat('Knight', 'vocation').openStation).toBe('vocation');
+    expect(transport.sendPlayerChat('Knight', 'bless').openStation).toBe('blessings');
     expect(transport.sendPlayerChat('Knight', 'descend').openStation).toBe('stairs');
     expect(transport.sendPlayerChat('Knight', 'help').openStation).toBeUndefined();
     expect(transport.getMessages().some((m) => m.text.includes('Commands:'))).toBe(true);

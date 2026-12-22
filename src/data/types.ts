@@ -9,6 +9,10 @@ export type ElementType =
 
 export type VocationId = 'knight' | 'sorcerer' | 'paladin' | 'druid';
 
+export type BlessingId = 'preservation' | 'phoenix' | 'wisdom';
+
+export type BiomeId = 'catacombs' | 'necropolis' | 'caldera' | 'sanctum';
+
 export type CooldownGroup = 'attack' | 'healing' | 'support' | 'potion';
 
 export type SpellShape =
@@ -33,7 +37,8 @@ export type StatusEffectType =
   | 'paralyze'
   | 'poison'
   | 'burn'
-  | 'drunk';
+  | 'drunk'
+  | 'invisible';
 
 export type EquipmentSlot =
   | 'helmet'
@@ -156,7 +161,9 @@ export interface MonsterAttackDef {
     | 'summon'
     | 'self_heal'
     | 'haste_burst'
-    | 'mana_drain';
+    | 'mana_drain'
+    | 'life_drain'
+    | 'invisibility_blink';
   element: ElementType;
   minDamage: number;
   maxDamage: number;
@@ -229,8 +236,11 @@ export interface ItemDef {
     hybridElement?: ElementType;
     fireResist?: number;
     earthResist?: number;
+    deathResist?: number;
     physicalResist?: number;
+    manaRegenBonus?: number;
     preventsDrunk?: boolean;
+    grantsStealth?: boolean;
     protectsLootOnDeath?: boolean;
     magicShieldOnEquip?: boolean;
   };
@@ -263,6 +273,7 @@ export interface WavePhase {
 export interface FloorDef {
   id: string;
   floorNumber: number;
+  biome: BiomeId;
   name: string;
   subtitle: string;
   widthTiles: number;

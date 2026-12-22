@@ -1,4 +1,5 @@
-import type { EquipmentSlot, StatusEffectType, UpgradeDef, VocationId } from '../data/types';
+import { getMonsterDef } from '../data/monsters';
+import type { BlessingId, EquipmentSlot, StatusEffectType, UpgradeDef, VocationId } from '../data/types';
 import { computePlayerStats, type DerivedPlayerStats } from '../sim/combat';
 import type { GameSimulation } from '../sim/engine';
 import type { InventoryStack, RunPhase } from '../sim/types';
@@ -58,6 +59,9 @@ export interface HudSnapshot {
   lastLevelManaGain: number;
   killerName: string;
   protectedByAoL: boolean;
+  isPromoted: boolean;
+  activeBlessings: BlessingId[];
+  phoenixSparkAvailable: boolean;
 }
 
 export function buildHudSnapshot(sim: GameSimulation): HudSnapshot {
@@ -85,7 +89,7 @@ export function buildHudSnapshot(sim: GameSimulation): HudSnapshot {
     bossDefeated: sim.bossDefeated,
     bossHp: boss ? Math.ceil(boss.hp) : 0,
     bossMaxHp: boss ? Math.ceil(boss.maxHp) : 0,
-    bossName: boss ? 'CINDERLORD' : '',
+    bossName: boss ? getMonsterDef(boss.defId).name.toUpperCase() : '',
     shieldedHitsThisCycle: p.shieldedHitsThisCycle,
     unlockedSpells: [...p.unlockedSpells],
     groupCooldowns: { ...p.groupCooldowns },
@@ -107,5 +111,8 @@ export function buildHudSnapshot(sim: GameSimulation): HudSnapshot {
     lastLevelManaGain: sim.lastLevelManaGain,
     killerName: sim.killerName,
     protectedByAoL: sim.protectedByAoL,
+    isPromoted: p.isPromoted,
+    activeBlessings: [...p.activeBlessings],
+    phoenixSparkAvailable: p.phoenixSparkAvailable,
   };
 }

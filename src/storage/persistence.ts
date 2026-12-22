@@ -1,4 +1,4 @@
-import type { EquipmentSlot, VocationId } from '../data/types';
+import type { BlessingId, EquipmentSlot, VocationId } from '../data/types';
 import type { RunSummary } from '../sim/engine';
 import type { InventoryStack } from '../sim/types';
 
@@ -21,6 +21,14 @@ export interface DepotState {
   runHistory: RunSummary[];
   settings: UserSettings;
   lastVocation: VocationId;
+  /** Permanently promoted vocations purchased at the Sanctuary Vocation Altar */
+  promotedVocations: VocationId[];
+  /** Active per-run Temple Blessings purchased from Priestess Lyssa (consumed on death) */
+  activeBlessings: BlessingId[];
+  /** Highest floor unlocked for direct Catacombs Stairs waypoint descent (1..4) */
+  unlockedMaxFloor: number;
+  /** True once player has slain at least one Raid Boss (unlocks permanent Promotions) */
+  cinderlordDefeated: boolean;
 }
 
 const STORAGE_KEY = 'survivor_hardcore_depot_v1';
@@ -45,6 +53,10 @@ export function createDefaultDepot(): DepotState {
       touchControlsMode: 'auto',
     },
     lastVocation: 'knight',
+    promotedVocations: [],
+    activeBlessings: [],
+    unlockedMaxFloor: 1,
+    cinderlordDefeated: false,
   };
 }
 
@@ -83,6 +95,21 @@ export function loadDepot(): DepotState {
         parsed.lastVocation === 'druid'
           ? parsed.lastVocation
           : 'knight',
+      promotedVocations: Array.isArray(parsed.promotedVocations)
+        ? (parsed.promotedVocations.filter(
+            (v) => v === 'knight' || v === 'sorcerer' || v === 'paladin' || v === 'druid',
+          ) as VocationId[])
+        : [],
+      activeBlessings: Array.isArray(parsed.activeBlessings)
+        ? (parsed.activeBlessings.filter(
+            (b) => b === 'preservation' || b === 'phoenix' || b === 'wisdom',
+          ) as BlessingId[])
+        : [],
+      unlockedMaxFloor:
+        typeof parsed.unlockedMaxFloor === 'number'
+          ? Math.max(1, Math.min(4, Math.floor(parsed.unlockedMaxFloor)))
+          : 1,
+      cinderlordDefeated: Boolean(parsed.cinderlordDefeated),
     };
   } catch {
     return createDefaultDepot();
@@ -118,9 +145,23 @@ export function removeItemFromStash(
   return next;
 }
 
+const STARTER_ITEM_IDS = new Set([
+  'spike_sword',
+  'dwarven_shield',
+  'plate_armor',
+  'wand_of_vortex',
+  'spellbook_enlightenment',
+  'spirit_cloak',
+  'hunting_spear',
+  'hunting_bow',
+  'ranger_jerkin',
+  'hailstorm_rod',
+  'mossbound_robe',
+]);
+
 /**
- * Banks extracted (or Amulet-of-Loss-protected) equipment, backpack items,
- * and gold back into the persistent Depot.
+ * Banks extracted (or Amulet-of-Loss / Blessing-of-Preservation protected) equipment,
+ * backpack items, and gold back into the persistent Depot, and updates floor/boss unlocks.
  */
 export function bankRunLootToDepot(
   depot: DepotState,
@@ -129,28 +170,18 @@ export function bankRunLootToDepot(
   backpack: InventoryStack[],
   summary: RunSummary,
   saveItems: boolean,
+  options?: { died?: boolean; preservationActive?: boolean },
 ): DepotState {
   let stash = depot.stash.map((s) => ({ ...s }));
   let gold = depot.gold;
+  const died = options?.died ?? !saveItems;
+  const preservation = Boolean(options?.preservationActive);
 
   if (saveItems) {
     gold += goldEarned;
     for (const itemId of Object.values(equipment)) {
       if (!itemId) continue;
-      // Don't flood stash with default starter white items unless players want them — keep upgrades & rare gear
-      if (
-        itemId !== 'spike_sword' &&
-        itemId !== 'dwarven_shield' &&
-        itemId !== 'plate_armor' &&
-        itemId !== 'wand_of_vortex' &&
-        itemId !== 'spellbook_enlightenment' &&
-        itemId !== 'spirit_cloak' &&
-        itemId !== 'hunting_spear' &&
-        itemId !== 'hunting_bow' &&
-        itemId !== 'ranger_jerkin' &&
-        itemId !== 'hailstorm_rod' &&
-        itemId !== 'mossbound_robe'
-      ) {
+      if (!STARTER_ITEM_IDS.has(itemId)) {
         stash = addItemToStash(stash, itemId, 1);
       }
     }
@@ -159,12 +190,28 @@ export function bankRunLootToDepot(
         stash = addItemToStash(stash, stack.itemId, stack.count);
       }
     }
+  } else if (preservation) {
+    // Blessing of Preservation rescues 50% unbanked Gold + equipped non-starter Weapon on Hardcore death!
+    gold += Math.floor(goldEarned * 0.5);
+    const wep = equipment.weapon;
+    if (wep && !STARTER_ITEM_IDS.has(wep)) {
+      stash = addItemToStash(stash, wep, 1);
+    }
   }
+
+  const unlockedMaxFloor = Math.max(
+    depot.unlockedMaxFloor,
+    summary.bossDefeated ? Math.min(4, summary.floorNumber + 1) : summary.floorNumber,
+  );
+  const cinderlordDefeated = depot.cinderlordDefeated || summary.bossDefeated;
 
   const next: DepotState = {
     ...depot,
     gold,
     stash,
+    activeBlessings: died ? [] : depot.activeBlessings,
+    unlockedMaxFloor,
+    cinderlordDefeated,
     runHistory: [summary, ...depot.runHistory].slice(0, 20),
   };
   saveDepot(next);

@@ -1,7 +1,7 @@
 import type { Direction4, VocationId } from '../data/types';
 import type { RunSummary } from '../sim/engine';
 
-export type SanctuaryStationId = 'vault' | 'merchant' | 'vocation' | 'stairs';
+export type SanctuaryStationId = 'vault' | 'merchant' | 'vocation' | 'blessings' | 'stairs';
 
 export interface SanctuaryPeer {
   id: string;
@@ -87,6 +87,24 @@ export class LocalSanctuaryTransport implements SanctuaryPresenceTransport {
       targetY: 252,
       waitTimer: 999,
       chatTimer: 16,
+    });
+
+    // 1b. Stationary Temple Priestess Lyssa (North-East Blessings Shrine)
+    this.peers.push({
+      id: 'npc_lyssa',
+      name: 'Priestess Lyssa',
+      vocationId: 'druid',
+      x: 616,
+      y: 118,
+      facing: 'left',
+      isMoving: false,
+      animTimer: 0,
+      isNpc: true,
+      speechRemaining: 0,
+      targetX: 616,
+      targetY: 118,
+      waitTimer: 999,
+      chatTimer: 26,
     });
 
     // 2. Lively Sanctuary Adventurers (blending veteran townsfolk with echoes of your past runs!)
@@ -182,9 +200,20 @@ export class LocalSanctuaryTransport implements SanctuaryPresenceTransport {
       return { openStation: 'vault' };
     }
 
-    if (lower === 'vocation' || lower === 'class' || lower === 'altar') {
-      this.pushMessage('Sanctuary', 'system', 'Approaching the Vocation Altar...');
+    if (lower === 'vocation' || lower === 'class' || lower === 'altar' || lower === 'promote') {
+      this.pushMessage('Sanctuary', 'system', 'Approaching the Vocation & Promotion Altar...');
       return { openStation: 'vocation' };
+    }
+
+    if (lower === 'bless' || lower === 'blessing' || lower === 'blessings' || lower === 'lyssa' || lower === 'phoenix') {
+      const lyssa = this.peers.find((p) => p.id === 'npc_lyssa');
+      const reply = 'May Ashgate shield your soul—choose your Temple Blessings before descending.';
+      if (lyssa) {
+        lyssa.speechText = reply;
+        lyssa.speechRemaining = 5.0;
+      }
+      this.pushMessage('Priestess Lyssa', 'npc', reply);
+      return { openStation: 'blessings' };
     }
 
     if (lower === 'descend' || lower === 'hunt') {
@@ -205,7 +234,7 @@ export class LocalSanctuaryTransport implements SanctuaryPresenceTransport {
       this.pushMessage(
         'Sanctuary',
         'system',
-        'Commands: "hi", "trade", "vault", "vocation", "descend", "heal" — or walk up to any glowing station and press [E].',
+        'Commands: "hi", "trade", "vault", "vocation", "bless", "descend", "heal" — or press [E] at any station.',
       );
       return {};
     }
@@ -223,8 +252,11 @@ export class LocalSanctuaryTransport implements SanctuaryPresenceTransport {
       if (peer.isNpc) {
         peer.chatTimer -= dt;
         if (peer.chatTimer <= 0) {
-          peer.chatTimer = 20;
-          peer.speechText = 'Fresh Mana Potions & Arcane Walls! Say "trade" anytime.';
+          peer.chatTimer = peer.id === 'npc_lyssa' ? 28 : 22;
+          peer.speechText =
+            peer.id === 'npc_lyssa'
+              ? 'Seek the Phoenix & Preservation Blessings before Floors -2 to -4!'
+              : 'Fresh Frost Nova & Vitality Runes! Say "trade" anytime.';
           peer.speechRemaining = 5.0;
         }
         continue;

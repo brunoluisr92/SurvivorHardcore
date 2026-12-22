@@ -22,11 +22,31 @@ export interface SpriteBundle {
   giant_spider: Texture;
   dragon: Texture;
   cinderlord: Texture;
+  vampire: Texture;
+  necromancer: Texture;
+  banshee: Texture;
+  arch_lich: Texture;
+  magma_elemental: Texture;
+  venom_wyvern: Texture;
+  pyre_wyrm: Texture;
+  hellhound: Texture;
+  shadow_warlock: Texture;
+  abyssal_overlord: Texture;
+  priestess_lyssa: Texture;
   tileFloor: Texture;
   tileMoss: Texture;
   tileDirt: Texture;
   tileGrate: Texture;
   tileWall: Texture;
+  tileFloorNecropolis: Texture;
+  tileMossNecropolis: Texture;
+  tileWallNecropolis: Texture;
+  tileFloorCaldera: Texture;
+  tileWallCaldera: Texture;
+  tileFloorSanctum: Texture;
+  tileGrateSanctum: Texture;
+  tileWallSanctum: Texture;
+  tileBlessingShrine: Texture | null;
   vfxFirePlume: Texture | null;
   vfxLightningBolt: Texture | null;
   vfxSteelSlash: Texture | null;
@@ -496,11 +516,45 @@ export async function loadSpriteBundle(): Promise<SpriteBundle> {
     dragon: (await tryLoadManifestTexture(manifest.sprites['dragon'])) ?? createDragonSprite(false),
     cinderlord:
       (await tryLoadManifestTexture(manifest.sprites['cinderlord'])) ?? createDragonSprite(true),
+    vampire: (await tryLoadManifestTexture(manifest.sprites['vampire'])) ?? createSkeletonSprite(),
+    necromancer:
+      (await tryLoadManifestTexture(manifest.sprites['necromancer'])) ?? createSorcererSprite(),
+    banshee: (await tryLoadManifestTexture(manifest.sprites['banshee'])) ?? createSkeletonSprite(),
+    arch_lich: (await tryLoadManifestTexture(manifest.sprites['arch_lich'])) ?? createDragonSprite(true),
+    magma_elemental:
+      (await tryLoadManifestTexture(manifest.sprites['magma_elemental'])) ?? createCyclopsSprite(),
+    venom_wyvern:
+      (await tryLoadManifestTexture(manifest.sprites['venom_wyvern'])) ?? createDragonSprite(false),
+    pyre_wyrm: (await tryLoadManifestTexture(manifest.sprites['pyre_wyrm'])) ?? createDragonSprite(true),
+    hellhound: (await tryLoadManifestTexture(manifest.sprites['hellhound'])) ?? createRatSprite(),
+    shadow_warlock:
+      (await tryLoadManifestTexture(manifest.sprites['shadow_warlock'])) ?? createSorcererSprite(),
+    abyssal_overlord:
+      (await tryLoadManifestTexture(manifest.sprites['abyssal_overlord'])) ?? createDragonSprite(true),
+    priestess_lyssa:
+      (await tryLoadManifestTexture(manifest.sprites['priestess_lyssa'])) ?? createSorcererSprite(),
     tileFloor: (await tryLoadManifestTexture(manifest.tiles['floor'])) ?? createFloorTile('stone'),
     tileMoss: (await tryLoadManifestTexture(manifest.tiles['moss'])) ?? createFloorTile('moss'),
     tileDirt: (await tryLoadManifestTexture(manifest.tiles['dirt'])) ?? createFloorTile('dirt'),
     tileGrate: (await tryLoadManifestTexture(manifest.tiles['grate'])) ?? createFloorTile('grate'),
     tileWall: (await tryLoadManifestTexture(manifest.tiles['wall'])) ?? createObliqueWallTile(),
+    tileFloorNecropolis:
+      (await tryLoadManifestTexture(manifest.tiles['floor_necropolis'])) ?? createFloorTile('stone'),
+    tileMossNecropolis:
+      (await tryLoadManifestTexture(manifest.tiles['moss_necropolis'])) ?? createFloorTile('moss'),
+    tileWallNecropolis:
+      (await tryLoadManifestTexture(manifest.tiles['wall_necropolis'])) ?? createObliqueWallTile(),
+    tileFloorCaldera:
+      (await tryLoadManifestTexture(manifest.tiles['floor_caldera'])) ?? createFloorTile('dirt'),
+    tileWallCaldera:
+      (await tryLoadManifestTexture(manifest.tiles['wall_caldera'])) ?? createObliqueWallTile(),
+    tileFloorSanctum:
+      (await tryLoadManifestTexture(manifest.tiles['floor_sanctum'])) ?? createFloorTile('stone'),
+    tileGrateSanctum:
+      (await tryLoadManifestTexture(manifest.tiles['grate_sanctum'])) ?? createFloorTile('grate'),
+    tileWallSanctum:
+      (await tryLoadManifestTexture(manifest.tiles['wall_sanctum'])) ?? createObliqueWallTile(),
+    tileBlessingShrine: await tryLoadManifestTexture(manifest.tiles['blessing_shrine']),
     vfxFirePlume: await tryLoadManifestTexture('/assets/vfx/fire_plume.png'),
     vfxLightningBolt: await tryLoadManifestTexture('/assets/vfx/lightning_bolt.png'),
     vfxSteelSlash: await tryLoadManifestTexture('/assets/vfx/steel_slash.png'),

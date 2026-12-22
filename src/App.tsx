@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { RetroSfxEngine } from './audio/sfx';
-import type { EquipmentSlot, VocationId } from './data/types';
+import type { BlessingId, EquipmentSlot, VocationId } from './data/types';
 import { InputManager } from './input/inputManager';
 import { GameRenderer } from './render/gameRenderer';
 import { computePlayerStats } from './sim/combat';
@@ -24,6 +24,9 @@ interface ActiveRunConfig {
   vocationId: VocationId;
   carriedEquipment: Partial<Record<EquipmentSlot, string>>;
   carriedBackpack: InventoryStack[];
+  floorNumber: number;
+  isPromoted: boolean;
+  activeBlessings: BlessingId[];
   runId: number;
 }
 
@@ -128,6 +131,9 @@ export function App() {
       vocationId: activeRun.vocationId,
       carriedEquipment: activeRun.carriedEquipment,
       carriedBackpack: activeRun.carriedBackpack,
+      floorNumber: activeRun.floorNumber,
+      isPromoted: activeRun.isPromoted,
+      activeBlessings: activeRun.activeBlessings,
     });
     sim.autoLockTarget = settingsRef.current.autoLockTarget;
     simRef.current = sim;
@@ -222,6 +228,7 @@ export function App() {
           if ((phaseAfter === 'dead' || phaseAfter === 'extracted') && !bankedRef.current) {
             bankedRef.current = true;
             const saveItems = phaseAfter === 'extracted' || sim.protectedByAoL;
+            const preservationActive = sim.player.activeBlessings.includes('preservation');
             setDepot((prev) =>
               bankRunLootToDepot(
                 prev,
@@ -230,6 +237,7 @@ export function App() {
                 sim.player.backpack,
                 sim.getSummary(),
                 saveItems,
+                { died: phaseAfter === 'dead', preservationActive },
               ),
             );
             setHud(buildHudSnapshot(sim));
@@ -271,6 +279,9 @@ export function App() {
               vocationId: depot.lastVocation,
               carriedEquipment: {},
               carriedBackpack: [],
+              floorNumber: 1,
+              isPromoted: depot.promotedVocations.includes(depot.lastVocation),
+              activeBlessings: [...depot.activeBlessings],
               runId: Date.now(),
             })
           }
@@ -283,11 +294,14 @@ export function App() {
         touchControlsActive={touchInfo.showTouchControls}
         onBackToTitle={() => setScreen('landing')}
         onUpdateDepot={setDepot}
-        onStartRun={(vocationId, carriedEquipment, carriedBackpack) =>
+        onStartRun={(vocationId, carriedEquipment, carriedBackpack, floorNumber) =>
           setActiveRun({
             vocationId,
             carriedEquipment,
             carriedBackpack,
+            floorNumber,
+            isPromoted: depot.promotedVocations.includes(vocationId),
+            activeBlessings: [...depot.activeBlessings],
             runId: Date.now(),
           })
         }
@@ -370,6 +384,7 @@ export function App() {
                   simRef.current!.player.backpack,
                   simRef.current!.getSummary(),
                   true,
+                  { died: false },
                 ),
               );
               setHud(buildHudSnapshot(simRef.current));
@@ -393,16 +408,18 @@ export function App() {
           onAbandon={() => {
             if (simRef.current && !bankedRef.current) {
               const hasAoL = computePlayerStats(simRef.current.player).protectsLootOnDeath;
+              const preservationActive = simRef.current.player.activeBlessings.includes('preservation');
               simRef.current.handlePlayerDeath('Abandonment', hasAoL);
               bankedRef.current = true;
               setDepot((prev) =>
                 bankRunLootToDepot(
                   prev,
-                  hasAoL ? simRef.current!.player.gold : 0,
-                  hasAoL ? simRef.current!.player.equipment : {},
-                  hasAoL ? simRef.current!.player.backpack : [],
+                  simRef.current!.player.gold,
+                  simRef.current!.player.equipment,
+                  simRef.current!.player.backpack,
                   simRef.current!.getSummary(),
                   hasAoL,
+                  { died: true, preservationActive },
                 ),
               );
               setHud(buildHudSnapshot(simRef.current));
@@ -421,6 +438,9 @@ export function App() {
               vocationId: hud.vocationId,
               carriedEquipment: {},
               carriedBackpack: [],
+              floorNumber: 1,
+              isPromoted: depot.promotedVocations.includes(hud.vocationId),
+              activeBlessings: [...depot.activeBlessings],
               runId: Date.now(),
             });
           }}

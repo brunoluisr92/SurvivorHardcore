@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { getFloorDef } from '../data/floors';
 import { getItemDef } from '../data/items';
 import { getSpellDef } from '../data/spells';
 import type { UpgradeDef } from '../data/types';
@@ -16,7 +17,10 @@ const SHRINE_ITEMS = [
   'dragon_ham',
   'rune_death',
   'rune_fireball',
+  'rune_frost_nova',
+  'rune_vitality',
   'rune_barrier',
+  'stealth_ring',
   'elven_crossbow',
   'glacial_rod',
   'dragon_shield',
@@ -349,10 +353,15 @@ export function ShrineModal({
           >
             <span style={{ display: 'inline-flex', alignItems: 'center', gap: '7px' }}>
               <SkullIcon size={13} color="#fef08a" />
-              DESCEND TO FLOOR -{hud.floorNumber + 1}
+              DESCEND TO FLOOR -{hud.floorNumber + 1}:{' '}
+              {hud.floorNumber < 4
+                ? getFloorDef(hud.floorNumber + 1).name.toUpperCase()
+                : `ABYSSAL DEPTHS`}
             </span>
             <div style={{ fontFamily: 'var(--font-log)', fontSize: '14px', marginTop: '4px', color: '#fecaca' }}>
-              +25% Monster HP, +15% Damage, +20% Gold — risk everything!
+              {hud.floorNumber < 4
+                ? `New Biome, Monsters & Raid Boss — risk everything for legendary Tier ${Math.min(4, hud.floorNumber + 2)} Relics!`
+                : '+12% Endless scaling — test your promoted hero against the deepest Abyss!'}
             </div>
           </button>
         </div>

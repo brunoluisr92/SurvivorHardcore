@@ -221,14 +221,42 @@ export class GameRenderer {
 
     const map = sim.map;
     const ts = map.tileSize;
+    const biome = sim.floor.biome;
+
+    const biomeFloor =
+      biome === 'necropolis'
+        ? this.sprites.tileFloorNecropolis
+        : biome === 'caldera'
+          ? this.sprites.tileFloorCaldera
+          : biome === 'sanctum'
+            ? this.sprites.tileFloorSanctum
+            : this.sprites.tileFloor;
+    const biomeMoss =
+      biome === 'necropolis'
+        ? this.sprites.tileMossNecropolis
+        : biome === 'caldera'
+          ? this.sprites.tileFloorCaldera
+          : biome === 'sanctum'
+            ? this.sprites.tileGrateSanctum
+            : this.sprites.tileMoss;
+    const biomeGrate =
+      biome === 'sanctum' ? this.sprites.tileGrateSanctum : this.sprites.tileGrate;
+    const biomeWall =
+      biome === 'necropolis'
+        ? this.sprites.tileWallNecropolis
+        : biome === 'caldera'
+          ? this.sprites.tileWallCaldera
+          : biome === 'sanctum'
+            ? this.sprites.tileWallSanctum
+            : this.sprites.tileWall;
 
     for (let ty = 0; ty < map.heightTiles; ty++) {
       for (let tx = 0; tx < map.widthTiles; tx++) {
         const tile = map.tiles[ty * map.widthTiles + tx]!;
-        let tex = this.sprites.tileFloor;
-        if (tile === TILE_MOSS) tex = this.sprites.tileMoss;
-        else if (tile === TILE_DIRT) tex = this.sprites.tileDirt;
-        else if (tile === TILE_GRATE) tex = this.sprites.tileGrate;
+        let tex = biomeFloor;
+        if (tile === TILE_MOSS) tex = biomeMoss;
+        else if (tile === TILE_DIRT) tex = biome === 'catacombs' ? this.sprites.tileDirt : biomeMoss;
+        else if (tile === TILE_GRATE) tex = biomeGrate;
 
         const floorSprite = new Sprite(tex);
         floorSprite.x = tx * ts;
@@ -238,7 +266,7 @@ export class GameRenderer {
         this.floorLayer.addChild(floorSprite);
 
         if (tile === TILE_WALL) {
-          const wallSprite = new Sprite(this.sprites.tileWall);
+          const wallSprite = new Sprite(biomeWall);
           // 2.5D Oblique wall extends 16px upward for vertical stone depth
           wallSprite.x = tx * ts;
           wallSprite.y = ty * ts - 16;
@@ -297,6 +325,26 @@ export class GameRenderer {
         return this.sprites.dragon;
       case 'cinderlord':
         return this.sprites.cinderlord;
+      case 'vampire':
+        return this.sprites.vampire;
+      case 'necromancer':
+        return this.sprites.necromancer;
+      case 'banshee':
+        return this.sprites.banshee;
+      case 'arch_lich':
+        return this.sprites.arch_lich;
+      case 'magma_elemental':
+        return this.sprites.magma_elemental;
+      case 'venom_wyvern':
+        return this.sprites.venom_wyvern;
+      case 'pyre_wyrm':
+        return this.sprites.pyre_wyrm;
+      case 'hellhound':
+        return this.sprites.hellhound;
+      case 'shadow_warlock':
+        return this.sprites.shadow_warlock;
+      case 'abyssal_overlord':
+        return this.sprites.abyssal_overlord;
       default:
         return this.sprites.rat;
     }
@@ -1173,12 +1221,18 @@ export class GameRenderer {
     this.playerSprite.zIndex = p.y;
     this.playerSprite.scale.set(p.facing === 'left' ? -pScale : pScale, pScale);
     this.playerSprite.rotation = tilt;
-    this.playerSprite.tint = p.hitFlashTimer > 0 ? 0xff9999 : 0xffffff;
+    this.playerSprite.tint = p.hitFlashTimer > 0 ? 0xff9999 : p.invulnTimer > 0 ? 0xfef08a : 0xffffff;
+    this.playerSprite.alpha = p.equipment.ring === 'stealth_ring' ? 0.52 : 1;
 
-    // Player active status auras (utamo vita sapphire bubble, utito tempo crimson ring, haste cyan)
+    // Player active status auras (Promotion gold halo, utamo vita sapphire, utito tempo crimson, haste cyan)
     const aura = this.playerAuraGraphics;
     aura.clear();
     aura.zIndex = p.y - 1;
+    if (p.isPromoted) {
+      const gp = 0.45 + Math.sin(sim.elapsedTime * 4) * 0.18;
+      aura.ellipse(p.x, p.y + 8, 20, 8.5);
+      aura.stroke({ color: 0xf0c75e, width: 1.8, alpha: gp });
+    }
     if (hasStatus(p.statuses, 'magic_shield')) {
       const pulse = 20 + Math.sin(sim.elapsedTime * 8) * 2;
       aura.circle(p.x, p.y - 6, pulse);
@@ -1290,6 +1344,8 @@ export class GameRenderer {
       entry.sprite.y = -mbob;
       entry.sprite.scale.set(m.facing === 'left' ? -mScale : mScale, mScale);
       entry.sprite.rotation = mtilt;
+      const isInvis = hasStatus(m.statuses, 'invisible');
+      entry.sprite.alpha = isInvis ? 0.14 : 1;
       entry.sprite.tint =
         m.hitFlashTimer > 0
           ? 0xffcccc
@@ -1304,6 +1360,7 @@ export class GameRenderer {
       // Classic Tibia overhead HP bar + red target-lock square!
       const bar = entry.hpBar;
       bar.clear();
+      if (isInvis) continue;
       const bw = m.isBoss ? 56 : 30;
       const by = m.isBoss ? -58 : m.radius > 20 ? -42 : -30;
       const ratio = Math.max(0, m.hp / m.maxHp);

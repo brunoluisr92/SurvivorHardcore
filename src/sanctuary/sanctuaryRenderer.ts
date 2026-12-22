@@ -39,16 +39,25 @@ export const SANCTUARY_STATIONS: SanctuaryStationZone[] = [
   {
     id: 'vocation',
     label: 'VOCATION ALTAR',
-    sublabel: '[E] Switch Class Live',
+    sublabel: '[E] Class & Promotions',
     x: 384,
     y: 126,
     radius: 78,
     accent: 0x60a5fa,
   },
   {
+    id: 'blessings',
+    label: 'BLESSINGS SHRINE',
+    sublabel: '[E] Priestess Lyssa',
+    x: 616,
+    y: 122,
+    radius: 68,
+    accent: 0xf97316,
+  },
+  {
     id: 'stairs',
     label: 'CATACOMBS STAIRS',
-    sublabel: '[E] Descend to Floor -1',
+    sublabel: '[E] Choose Floor & Descend',
     x: 384,
     y: 432,
     radius: 64,
@@ -350,6 +359,18 @@ export class SanctuaryRenderer {
       this.ySortedLayer.addChild(st);
     });
 
+    // 3b. North-East Alcove: Carved Marble & Gold Temple Blessing Shrine
+    if (this.sprites.tileBlessingShrine) {
+      const shrine = new Sprite(this.sprites.tileBlessingShrine);
+      shrine.anchor.set(0.5, 0.72);
+      shrine.x = 668;
+      shrine.y = 122;
+      shrine.width = 58;
+      shrine.height = 58;
+      shrine.zIndex = 122;
+      this.ySortedLayer.addChild(shrine);
+    }
+
     // 4. South Gate: Glowing Catacombs Descent Stairs
     if (this.stairsDownTex) {
       const stairs = new Sprite(this.stairsDownTex);
@@ -374,7 +395,16 @@ export class SanctuaryRenderer {
       });
       lbl.anchor.set(0.5);
       lbl.x = st.id === 'vault' ? 102 : st.x;
-      lbl.y = st.id === 'vocation' ? 62 : st.id === 'stairs' ? 476 : st.id === 'vault' ? 162 : 318;
+      lbl.y =
+        st.id === 'vocation'
+          ? 62
+          : st.id === 'blessings'
+            ? 156
+            : st.id === 'stairs'
+              ? 476
+              : st.id === 'vault'
+                ? 162
+                : 318;
       this.labelLayer.addChild(lbl);
       this.stationPrompts.set(st.id, lbl);
     }
@@ -486,7 +516,9 @@ export class SanctuaryRenderer {
       let vis = this.peerVisuals.get(peer.id);
       if (!vis) {
         const container = new Container();
-        const sprite = new Sprite(this.getVocTex(peer.vocationId));
+        const peerTex =
+          peer.id === 'npc_lyssa' ? this.sprites.priestess_lyssa : this.getVocTex(peer.vocationId);
+        const sprite = new Sprite(peerTex);
         sprite.anchor.set(0.5, 0.72);
         const nameTag = new Text({
           text: peer.name,

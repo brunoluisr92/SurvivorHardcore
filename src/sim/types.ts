@@ -1,4 +1,5 @@
 import type {
+  BlessingId,
   CooldownGroup,
   Direction4,
   ElementType,
@@ -71,11 +72,27 @@ export interface PlayerState {
   isMoving: boolean;
   /** Brief attack lunge recoil visual timer */
   attackRecoilTimer: number;
+  /** True when promoted (Elite Knight / Master Sorcerer / Royal Paladin / Elder Druid) */
+  isPromoted: boolean;
+  /** Active Temple Blessings carried into this expedition */
+  activeBlessings: BlessingId[];
+  /** 1-time Cheat-Death Spark granted by Blessing of the Phoenix */
+  phoenixSparkAvailable: boolean;
+  /** Brief post-Phoenix invulnerability timer */
+  invulnTimer: number;
 }
 
 export interface TelegraphState {
   attackId: string;
-  kind: 'fire_wave' | 'poison_field' | 'projectile' | 'summon' | 'haste_burst' | 'mana_drain';
+  kind:
+    | 'fire_wave'
+    | 'poison_field'
+    | 'projectile'
+    | 'summon'
+    | 'haste_burst'
+    | 'mana_drain'
+    | 'life_drain'
+    | 'invisibility_blink';
   remaining: number;
   duration: number;
   angle: number;

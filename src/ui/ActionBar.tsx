@@ -48,6 +48,8 @@ export function ActionBar({ hud, onTriggerAction }: ActionBarProps) {
   const deathRuneCount = getBackpackCount(hud, 'rune_death');
   const fireballRuneCount = getBackpackCount(hud, 'rune_fireball');
   const wallRuneCount = getBackpackCount(hud, 'rune_barrier');
+  const frostNovaRuneCount = getBackpackCount(hud, 'rune_frost_nova');
+  const vitalityRuneCount = getBackpackCount(hud, 'rune_vitality');
   const extraRingCount = hud.backpack.filter((s) => getItemDef(s.itemId)?.slot === 'ring').length;
 
   const hpPct = (hud.hp / Math.max(1, hud.maxHp)) * 100;
@@ -293,6 +295,34 @@ export function ActionBar({ hud, onTriggerAction }: ActionBarProps) {
             maxCd={2.5}
             accent="#38bdf8"
             onTrigger={() => onTriggerAction('rune_barrier')}
+            onHover={setTooltip}
+          />
+          <SupplyIconSlot
+            actionId="rune_frost_nova"
+            hotkey="G"
+            title="Frost Nova Rune"
+            tag="ICE RUNE"
+            tagColor="#38bdf8"
+            description="Wide Ice AoE blast + Chill (-35% speed) at cursor. Shreds Fire-immune Dragons & Caldera foes!"
+            count={frostNovaRuneCount}
+            cd={Math.max(hud.groupCooldowns.attack, hud.spellCooldowns['rune_frost_nova'] ?? 0)}
+            maxCd={2.2}
+            accent="#38bdf8"
+            onTrigger={() => onTriggerAction('rune_frost_nova')}
+            onHover={setTooltip}
+          />
+          <SupplyIconSlot
+            actionId="rune_vitality"
+            hotkey="B"
+            title="Vitality Rune"
+            tag="HEAL RUNE"
+            tagColor="#4ade80"
+            description="Massive instant UH burst heal scaling with Magic Level + cleanses Paralyze."
+            count={vitalityRuneCount}
+            cd={Math.max(hud.groupCooldowns.healing, hud.spellCooldowns['rune_vitality'] ?? 0)}
+            maxCd={2.0}
+            accent="#4ade80"
+            onTrigger={() => onTriggerAction('rune_vitality')}
             onHover={setTooltip}
           />
           <SupplyIconSlot

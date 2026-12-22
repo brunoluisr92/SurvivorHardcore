@@ -1,8 +1,16 @@
+import { getWaypointStartLevel } from '../data/blessings';
 import { getFloorDef } from '../data/floors';
 import { getItemDef } from '../data/items';
 import { getMonsterDef } from '../data/monsters';
 import { SPELLS } from '../data/spells';
-import type { Direction4, EquipmentSlot, FloorDef, UpgradeDef, VocationId } from '../data/types';
+import type {
+  BlessingId,
+  Direction4,
+  EquipmentSlot,
+  FloorDef,
+  UpgradeDef,
+  VocationId,
+} from '../data/types';
 import { UPGRADES } from '../data/upgrades';
 import { getVocationDef } from '../data/vocations';
 import {
@@ -48,6 +56,8 @@ export interface RunStartOptions {
   carriedEquipment?: Partial<Record<EquipmentSlot, string>>;
   carriedBackpack?: InventoryStack[];
   startingGold?: number;
+  isPromoted?: boolean;
+  activeBlessings?: BlessingId[];
 }
 
 export interface RunSummary {
@@ -110,6 +120,7 @@ export class GameSimulation {
   private nextVolleyCastId = 1;
   private volleyHits = new Map<number, Set<number>>();
   private lastCastFailTime = -10;
+  private briarHealCooldown = 0;
   /** Toggleable Smart Auto-Lock Nearest (synced from Pause Settings) */
   autoLockTarget = true;
   private queryScratch: MonsterEntity[] = [];
@@ -152,6 +163,29 @@ export class GameSimulation {
       }
     }
 
+    const startFloor = Math.max(1, options.floorNumber ?? 1);
+    const startLevel = getWaypointStartLevel(startFloor);
+    const activeBlessings: BlessingId[] = [...(options.activeBlessings ?? [])];
+
+    // Unlock baseline spells for Waypoint starts (Floors -2..-4)
+    const initialUnlocked = [...voc.startingSpells];
+    if (startLevel > 1) {
+      for (const spell of Object.values(SPELLS)) {
+        const matchesVoc =
+          spell.vocation === options.vocationId ||
+          spell.vocation === 'shared' ||
+          (Array.isArray(spell.vocation) && spell.vocation.includes(options.vocationId));
+        if (
+          matchesVoc &&
+          !spell.runeItemId &&
+          spell.unlockLevel <= startLevel &&
+          !initialUnlocked.includes(spell.id)
+        ) {
+          initialUnlocked.push(spell.id);
+        }
+      }
+    }
+
     this.player = {
       vocationId: options.vocationId,
       x: center.x,
@@ -161,9 +195,9 @@ export class GameSimulation {
       radius: PLAYER_RADIUS,
       facing: 'down',
       aimAngle: Math.PI / 2,
-      level: 1,
+      level: startLevel,
       xp: 0,
-      xpToNext: 100,
+      xpToNext: Math.round(100 * Math.pow(1.45, startLevel - 1)),
       hp: voc.baseHp,
       maxHp: voc.baseHp,
       mana: voc.baseMana,
@@ -171,10 +205,10 @@ export class GameSimulation {
       gold: options.startingGold ?? 0,
       foodTimer: 35, // Start fed for 35s
       foodRegenAccum: 0,
-      meleeSkill: voc.baseMeleeSkill,
-      distanceSkill: voc.baseDistanceSkill,
-      shieldingSkill: voc.baseShieldingSkill,
-      magicLevel: voc.baseMagicLevel,
+      meleeSkill: voc.baseMeleeSkill + (startLevel - 1) * 1.5,
+      distanceSkill: voc.baseDistanceSkill + (startLevel - 1) * 1.5,
+      shieldingSkill: voc.baseShieldingSkill + (startLevel - 1) * 1.2,
+      magicLevel: voc.baseMagicLevel + (startLevel - 1) * 1.4,
       shieldedHitsThisCycle: 0,
       shieldCycleTimer: 1.0,
       hitFlashTimer: 0,
@@ -182,7 +216,7 @@ export class GameSimulation {
       autoAttackTimer: 0.35,
       groupCooldowns: { attack: 0, healing: 0, support: 0, potion: 0 },
       spellCooldowns: {},
-      unlockedSpells: [...voc.startingSpells],
+      unlockedSpells: initialUnlocked,
       equipment: defaultEquip,
       backpack: starterBackpack,
       statuses: [],
@@ -190,6 +224,10 @@ export class GameSimulation {
       animTimer: 0,
       isMoving: false,
       attackRecoilTimer: 0,
+      isPromoted: Boolean(options.isPromoted) || startLevel >= 10,
+      activeBlessings,
+      phoenixSparkAvailable: activeBlessings.includes('phoenix'),
+      invulnTimer: 0,
     };
 
     // Sync initial derived max HP/Mana (in case Depot gear was brought in!)
@@ -338,6 +376,8 @@ export class GameSimulation {
 
     if (p.hitFlashTimer > 0) p.hitFlashTimer = Math.max(0, p.hitFlashTimer - dt);
     if (p.attackRecoilTimer > 0) p.attackRecoilTimer = Math.max(0, p.attackRecoilTimer - dt);
+    if (p.invulnTimer > 0) p.invulnTimer = Math.max(0, p.invulnTimer - dt);
+    if (this.briarHealCooldown > 0) this.briarHealCooldown = Math.max(0, this.briarHealCooldown - dt);
 
     // Cooldown groups
     p.groupCooldowns.attack = Math.max(0, p.groupCooldowns.attack - dt);
@@ -351,24 +391,33 @@ export class GameSimulation {
       else p.spellCooldowns[id] = next;
     }
 
-    // Food regeneration (authentic Tibia slow sustain) + Vampiric Imbuement passive HP regen
+    // Whispering Boots passive arcane regen (works even when hungry!)
+    if (stats.manaRegenBonus > 0) {
+      p.mana = Math.min(p.maxMana, p.mana + stats.manaRegenBonus * dt);
+      p.hp = Math.min(p.maxHp, p.hp + 3.0 * dt);
+    }
+
+    // Food regeneration (authentic Tibia slow sustain + Promotion 1.35x bonus!) + Vampiric Imbuement passive HP regen
     const lifeLeechUp = p.upgradeStacks['life_leech'] ?? 0;
     if (lifeLeechUp > 0) {
       p.hp = Math.min(p.maxHp, p.hp + lifeLeechUp * 2.0 * dt);
     }
     if (p.foodTimer > 0) {
       p.foodTimer = Math.max(0, p.foodTimer - dt);
+      const promoMult = p.isPromoted ? 1.35 : 1.0;
       const manaConsUp = p.upgradeStacks['mana_conservation'] ?? 0;
-      const hpPerSec = p.vocationId === 'knight' ? 2.4 : p.vocationId === 'paladin' ? 1.7 : 1.1;
+      const hpPerSec =
+        (p.vocationId === 'knight' ? 2.4 : p.vocationId === 'paladin' ? 1.7 : 1.1) * promoMult;
       const mpPerSec =
-        (p.vocationId === 'sorcerer'
+        ((p.vocationId === 'sorcerer'
           ? 6.4
           : p.vocationId === 'druid'
             ? 5.2
             : p.vocationId === 'paladin'
               ? 3.4
               : 2.2) +
-        manaConsUp * 2.5;
+          manaConsUp * 2.5) *
+        promoMult;
       p.hp = Math.min(p.maxHp, p.hp + hpPerSec * dt);
       p.mana = Math.min(p.maxMana, p.mana + mpPerSec * dt);
     }
@@ -487,7 +536,9 @@ export class GameSimulation {
   getLockedTarget(): MonsterEntity | null {
     const id = this.player.lockedTargetId;
     if (id === null) return null;
-    const locked = this.monsters.find((m) => m.id === id && m.hp > 0);
+    const locked = this.monsters.find(
+      (m) => m.id === id && m.hp > 0 && !hasStatus(m.statuses, 'invisible'),
+    );
     if (!locked) {
       this.player.lockedTargetId = null;
       return null;
@@ -505,7 +556,7 @@ export class GameSimulation {
     let best: MonsterEntity | null = null;
     let bestScore = Infinity;
     for (const m of this.monsters) {
-      if (m.hp <= 0) continue;
+      if (m.hp <= 0 || hasStatus(m.statuses, 'invisible')) continue;
       const dist = Math.hypot(m.x - p.x, m.y - p.y);
       if (dist > maxRange + m.radius) continue;
       if (!this.map.hasLineOfSight(p.x, p.y, m.x, m.y)) continue;
@@ -612,7 +663,7 @@ export class GameSimulation {
     // Iron Guard temporarily halts auto-attacks in exchange for 60% damage reduction
     if (hasStatus(p.statuses, 'iron_guard')) return;
 
-    const target = this.findAutoAttackTarget(voc.autoAttack.range);
+    const target = this.findAutoAttackTarget(voc.autoAttack.range * stats.weaponRangeMult);
     if (!target) return;
 
     // Authentic Tibia Sorcerer/Druid Wand/Rod Mana Cost — running dry silences your wand!
@@ -761,6 +812,17 @@ export class GameSimulation {
 
       if (m.hp <= 0) continue;
 
+      // Stealth Ring hides player from Tier 1-2 monsters (Tier 3-4 elites & bosses still see through it!)
+      const pStats = computePlayerStats(p);
+      if (pStats.grantsStealth && def.tier <= 2 && !m.isBoss) {
+        m.vx *= 0.85;
+        m.vy *= 0.85;
+        m.x += Math.sin(this.elapsedTime * 1.4 + m.id) * 18 * dt;
+        m.y += Math.cos(this.elapsedTime * 1.2 + m.id) * 18 * dt;
+        this.map.resolveCircleCollision(m, m.radius);
+        continue;
+      }
+
       const dx = p.x - m.x;
       const dy = p.y - m.y;
       const dist = Math.hypot(dx, dy);
@@ -810,6 +872,22 @@ export class GameSimulation {
       m.x += m.vx * dt;
       m.y += m.vy * dt;
       this.map.resolveCircleCollision(m, m.radius);
+
+      // Elder Druid Promotion passive: enemies colliding with Briar Walls mend player HP!
+      if (
+        p.isPromoted &&
+        p.vocationId === 'druid' &&
+        this.briarHealCooldown <= 0 &&
+        this.map.tempWalls.some(
+          (w) => w.kind === 'wild_growth' && Math.hypot(w.x - m.x, w.y - m.y) <= m.radius + 20,
+        )
+      ) {
+        this.briarHealCooldown = 0.65;
+        if (p.hp < p.maxHp) {
+          p.hp = Math.min(p.maxHp, p.hp + 5);
+          this.emit({ type: 'heal', target: 'player', x: p.x, y: p.y, amount: 5 });
+        }
+      }
 
       // Evaluate monster attacks
       this.tryMonsterAttacks(m, dist, Math.atan2(dy, dx));
@@ -954,6 +1032,33 @@ export class GameSimulation {
           );
         }
       }
+      return;
+    }
+
+    if (atk.kind === 'life_drain') {
+      const dx = p.x - m.x;
+      const dy = p.y - m.y;
+      if (Math.hypot(dx, dy) <= atk.range + 32 && this.map.hasLineOfSight(m.x, m.y, p.x, p.y)) {
+        const dmgScale = 1 + Math.max(0, this.floor.floorNumber - 1) * 0.12;
+        const raw = Math.round(this.rng.range(atk.minDamage, atk.maxDamage) * dmgScale);
+        const dealt = applyDamageToPlayer(this, raw, 'death', false, `${def.name}'s Life Drain`);
+        if (dealt > 0) {
+          const heal = Math.round(dealt * 0.65);
+          m.hp = Math.min(m.maxHp, m.hp + heal);
+          this.emit({ type: 'heal', target: 'monster', x: m.x, y: m.y, amount: heal });
+        }
+      }
+      return;
+    }
+
+    if (atk.kind === 'invisibility_blink') {
+      applyStatus(m.statuses, 'invisible', atk.appliesStatus?.duration ?? 3.4, 1);
+      const ang = Math.atan2(m.y - p.y, m.x - p.x) + (this.rng.chance(0.5) ? 1.15 : -1.15);
+      const targetPos = { x: p.x + Math.cos(ang) * 145, y: p.y + Math.sin(ang) * 145 };
+      this.map.resolveCircleCollision(targetPos, m.radius);
+      m.x = targetPos.x;
+      m.y = targetPos.y;
+      if (p.lockedTargetId === m.id) p.lockedTargetId = null;
       return;
     }
 
@@ -1308,12 +1413,24 @@ export class GameSimulation {
 
   private grantXp(amount: number): void {
     const p = this.player;
-    p.xp += amount;
+    const xpMult = p.activeBlessings.includes('wisdom') ? 1.25 : 1.0;
+    p.xp += Math.round(amount * xpMult);
 
     if (p.xp >= p.xpToNext) {
       p.xp -= p.xpToNext;
       p.level += 1;
       p.xpToNext = Math.round(135 * Math.pow(1.45, p.level - 1));
+
+      // Hybrid Level 10 Promotion Awakening for unpromoted heroes!
+      if (p.level >= 10 && !p.isPromoted) {
+        p.isPromoted = true;
+        const voc = getVocationDef(p.vocationId);
+        this.emit({
+          type: 'server_log',
+          tone: 'raid',
+          text: `PROMOTION AWAKENED! You ascend to ${voc.promotedName} (+35% regen & class mastery)!`,
+        });
+      }
 
       // Unlock milestone spells for this vocation
       const newlyUnlocked: string[] = [];
@@ -1549,6 +1666,7 @@ export class GameSimulation {
       statuses: [],
     };
     this.monsters.push(entity);
+    this.spatialHash.insert(entity);
     return entity;
   }
 
@@ -1591,15 +1709,20 @@ export class GameSimulation {
     this.phase = 'extracted';
   }
 
-  /** Descend into a harder Endless floor cycle from the Shrine */
+  /** Descend into the next real Biome Floor (-2 Necropolis -> -3 Caldera -> -4 Abyssal Sanctum -> Endless) */
   descendDeeper(): void {
-    this.floor = {
-      ...this.floor,
-      floorNumber: this.floor.floorNumber + 1,
-      name: `Catacombs Depth -${this.floor.floorNumber + 1}`,
-      subtitle: `Floor -${this.floor.floorNumber + 1} — Escalated Hardcore Descent`,
-      bossSpawnTime: 160,
-    };
+    const nextFloorNum = this.floor.floorNumber + 1;
+    const baseNext = getFloorDef(nextFloorNum);
+    this.floor =
+      nextFloorNum <= 4
+        ? { ...baseNext }
+        : {
+            ...baseNext,
+            floorNumber: nextFloorNum,
+            name: `Abyssal Depths -${nextFloorNum}`,
+            subtitle: `Floor -${nextFloorNum} — Endless Hardcore Descent`,
+            bossSpawnTime: 165,
+          };
     this.map = new DungeonMap(this.floor);
     const center = this.map.getCenterPx();
     this.player.x = center.x;
@@ -1617,7 +1740,7 @@ export class GameSimulation {
     this.emit({
       type: 'server_log',
       tone: 'raid',
-      text: `You descend to Floor -${this.floor.floorNumber}. Monsters grow more relentless!`,
+      text: `You descend to Floor -${this.floor.floorNumber}: ${this.floor.name}!`,
     });
   }
 

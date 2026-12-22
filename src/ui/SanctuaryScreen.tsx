@@ -1,7 +1,14 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import {
+  BLESSING_LIST,
+  getWaypointStartLevel,
+  PROMOTION_COST,
+  PROMOTION_PASSIVES,
+} from '../data/blessings';
+import { FLOORS } from '../data/floors';
 import { getItemDef } from '../data/items';
 import { getSpellDef } from '../data/spells';
-import type { EquipmentSlot, ItemDef, SpellDef, VocationId } from '../data/types';
+import type { BlessingId, EquipmentSlot, ItemDef, SpellDef, VocationId } from '../data/types';
 import { VOCATIONS } from '../data/vocations';
 import {
   SanctuaryRenderer,
@@ -33,18 +40,22 @@ export interface SanctuaryScreenProps {
     vocationId: VocationId,
     carriedEquipment: Partial<Record<EquipmentSlot, string>>,
     carriedBackpack: InventoryStack[],
+    floorNumber: number,
   ) => void;
 }
 
-type DrawerId = Exclude<SanctuaryStationId, 'stairs'> | null;
+type DrawerId = SanctuaryStationId | null;
 
 const TEMPLE_SHOP_IDS = [
   'health_potion',
   'mana_potion',
   'rune_fireball',
+  'rune_frost_nova',
+  'rune_vitality',
   'rune_death',
   'rune_barrier',
   'time_ring',
+  'stealth_ring',
   'amulet_of_loss',
 ];
 
@@ -86,6 +97,7 @@ export function SanctuaryScreen({
   onStartRun,
 }: SanctuaryScreenProps) {
   const [vocationId, setVocationId] = useState<VocationId>(depot.lastVocation);
+  const [selectedFloor, setSelectedFloor] = useState<number>(1);
   // Transactional staging: NEVER mutates depot.stash until handleLaunch()!
   const [stagedEquipment, setStagedEquipment] = useState<Partial<Record<EquipmentSlot, string>>>({});
   const [stagedBackpack, setStagedBackpack] = useState<InventoryStack[]>([]);
@@ -159,28 +171,60 @@ export function SanctuaryScreen({
   }, [voc, previewGear]);
 
   // Commit transactional deductions ONLY when descending into the Catacombs!
-  const handleLaunch = useCallback(() => {
-    const nextDepot: DepotState = {
-      ...depot,
-      stash: displayedStash,
-      lastVocation: vocationId,
-    };
-    saveDepot(nextDepot);
-    onUpdateDepot(nextDepot);
-    onStartRun(vocationId, stagedEquipment, stagedBackpack);
-  }, [depot, displayedStash, vocationId, onUpdateDepot, onStartRun, stagedEquipment, stagedBackpack]);
+  const handleLaunch = useCallback(
+    (floorOverride?: number) => {
+      const targetFloor = Math.max(1, Math.min(depot.unlockedMaxFloor, floorOverride ?? selectedFloor));
+      const nextDepot: DepotState = {
+        ...depot,
+        stash: displayedStash,
+        lastVocation: vocationId,
+      };
+      saveDepot(nextDepot);
+      onUpdateDepot(nextDepot);
+      onStartRun(vocationId, stagedEquipment, stagedBackpack, targetFloor);
+    },
+    [depot, displayedStash, vocationId, selectedFloor, onUpdateDepot, onStartRun, stagedEquipment, stagedBackpack],
+  );
 
   const handleLaunchRef = useRef(handleLaunch);
   handleLaunchRef.current = handleLaunch;
 
-  const activateStation = useCallback((stationId: SanctuaryStationId) => {
-    if (stationId === 'stairs') {
-      handleLaunchRef.current();
+  const activateStation = useCallback(
+    (stationId: SanctuaryStationId) => {
+      if (stationId === 'stairs' && depot.unlockedMaxFloor <= 1) {
+        handleLaunchRef.current(1);
+        return;
+      }
+      setInspected(null);
+      setActiveDrawer(stationId);
+    },
+    [depot.unlockedMaxFloor],
+  );
+
+  const buyBlessing = (blessingId: BlessingId) => {
+    const def = BLESSING_LIST.find((b) => b.id === blessingId);
+    if (!def || depot.activeBlessings.includes(blessingId) || depot.gold < def.cost) return;
+    const next: DepotState = {
+      ...depot,
+      gold: depot.gold - def.cost,
+      activeBlessings: [...depot.activeBlessings, blessingId],
+    };
+    saveDepot(next);
+    onUpdateDepot(next);
+  };
+
+  const purchasePromotion = (vid: VocationId) => {
+    if (!depot.cinderlordDefeated || depot.promotedVocations.includes(vid) || depot.gold < PROMOTION_COST) {
       return;
     }
-    setInspected(null);
-    setActiveDrawer(stationId);
-  }, []);
+    const next: DepotState = {
+      ...depot,
+      gold: depot.gold - PROMOTION_COST,
+      promotedVocations: [...depot.promotedVocations, vid],
+    };
+    saveDepot(next);
+    onUpdateDepot(next);
+  };
 
   const activateStationRef = useRef(activateStation);
   activateStationRef.current = activateStation;
@@ -516,12 +560,13 @@ export function SanctuaryScreen({
           </div>
 
           {/* Center: 1-Click Veteran Quick-Access Station Buttons */}
-          <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: '6px', flexWrap: 'wrap' }}>
             {(
               [
                 { id: 'vault' as const, label: 'IRON VAULT', accent: '#f0c75e', badge: riskedItemCount > 0 ? `+${riskedItemCount}` : null },
                 { id: 'merchant' as const, label: 'MERCHANT', accent: '#4ade80', badge: null },
-                { id: 'vocation' as const, label: 'VOCATIONS', accent: '#60a5fa', badge: voc.name.slice(0, 3).toUpperCase() },
+                { id: 'vocation' as const, label: 'VOCATIONS', accent: '#60a5fa', badge: depot.promotedVocations.includes(vocationId) ? `★${voc.name.slice(0, 3).toUpperCase()}` : voc.name.slice(0, 3).toUpperCase() },
+                { id: 'blessings' as const, label: 'BLESSINGS', accent: '#f97316', badge: `${depot.activeBlessings.length}/3` },
               ]
             ).map((btn) => {
               const active = activeDrawer === btn.id;
@@ -585,7 +630,7 @@ export function SanctuaryScreen({
 
             <button
               type="button"
-              onClick={handleLaunch}
+              onClick={() => (depot.unlockedMaxFloor > 1 ? setActiveDrawer('stairs') : handleLaunch(1))}
               className="rpg-gold-frame rpg-cta"
               style={{
                 padding: '8px 16px',
@@ -600,7 +645,7 @@ export function SanctuaryScreen({
               }}
             >
               <SwordIcon size={12} color="#fef08a" />
-              DESCEND →
+              {depot.unlockedMaxFloor > 1 ? `DESCEND (-${selectedFloor}) →` : 'DESCEND →'}
             </button>
           </div>
         </div>
@@ -850,14 +895,22 @@ export function SanctuaryScreen({
                     ? 'IRON DEPOT VAULT & EXPEDITION PACK'
                     : activeDrawer === 'merchant'
                       ? 'MERCHANT ALDRIC — TEMPLE SUPPLIES'
-                      : 'VOCATION ALTAR — CHOOSE YOUR CALLING'}
+                      : activeDrawer === 'blessings'
+                        ? 'PRIESTESS LYSSA — TEMPLE BLESSINGS'
+                        : activeDrawer === 'stairs'
+                          ? 'CATACOMBS STAIRS — CHOOSE DESCENT FLOOR'
+                          : 'VOCATION & PROMOTION ALTAR'}
                 </h2>
                 <div style={{ fontSize: '9px', color: '#b5acc2', marginTop: '2px' }}>
                   {activeDrawer === 'vault'
                     ? 'TRANSACTIONAL STAGING — YOUR VAULT IS SAFE UNTIL YOU DESCEND'
                     : activeDrawer === 'merchant'
                       ? 'PURCHASES ARE STORED SAFELY IN YOUR IRON DEPOT VAULT'
-                      : 'SWITCH CLASS LIVE IN THE SANCTUARY HALL BEFORE DESCENDING'}
+                      : activeDrawer === 'blessings'
+                        ? 'PER-RUN DIVINE PROTECTIONS — CONSUMED ONLY IF YOU FALL IN THE DEPTHS'
+                        : activeDrawer === 'stairs'
+                          ? 'DESCEND DIRECTLY TO ANY UNLOCKED BIOME OR IRONMAN FROM FLOOR -1'
+                          : 'SWITCH CLASS LIVE OR PURCHASE PERMANENT VOCATION PROMOTIONS'}
                 </div>
               </div>
 
@@ -1172,6 +1225,10 @@ export function SanctuaryScreen({
                 {(['knight', 'sorcerer', 'paladin', 'druid'] as VocationId[]).map((vid) => {
                   const v = VOCATIONS[vid];
                   const selected = vocationId === vid;
+                  const promoted = depot.promotedVocations.includes(vid);
+                  const promoInfo = PROMOTION_PASSIVES[vid];
+                  const canPromote =
+                    depot.cinderlordDefeated && !promoted && depot.gold >= PROMOTION_COST;
                   const starterSpells = v.startingSpells
                     .filter((id) => id !== 'cure_poison' && id !== 'lantern_light' && id !== 'haste')
                     .map((id) => getSpellDef(id))
@@ -1195,15 +1252,15 @@ export function SanctuaryScreen({
                           : undefined,
                       }}
                     >
-                      <div style={{ fontFamily: 'var(--font-title)', fontSize: '14px', color: selected ? '#fef08a' : v.accentColor, letterSpacing: '1.2px' }}>
-                        {v.name.toUpperCase()}
+                      <div style={{ fontFamily: 'var(--font-title)', fontSize: '13px', color: selected ? '#fef08a' : v.accentColor, letterSpacing: '1px', textAlign: 'center' }}>
+                        {promoted ? `★ ${promoInfo.title.toUpperCase()}` : v.name.toUpperCase()}
                       </div>
                       <img
                         src={`/assets/sprites/${vid}.png`}
                         alt={v.name}
-                        style={{ width: '76px', height: '76px', imageRendering: 'pixelated', objectFit: 'contain' }}
+                        style={{ width: '74px', height: '74px', imageRendering: 'pixelated', objectFit: 'contain' }}
                       />
-                      <div style={{ fontFamily: 'var(--font-log)', fontSize: '14px', color: '#d4cedb', textAlign: 'center', lineHeight: 1.15, minHeight: '48px' }}>
+                      <div style={{ fontFamily: 'var(--font-log)', fontSize: '14px', color: '#d4cedb', textAlign: 'center', lineHeight: 1.15, minHeight: '44px' }}>
                         {v.tagline}
                       </div>
                       <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '4px', width: '100%', fontSize: '9px', textAlign: 'center' }}>
@@ -1223,12 +1280,165 @@ export function SanctuaryScreen({
                           </div>
                         ))}
                       </div>
-                      <div style={{ fontSize: '8px', color: selected ? '#4ade80' : '#b5acc2', marginTop: '2px' }}>
+                      {/* Promotion Passive Box + Permanent Unlock CTA */}
+                      <div className="rpg-well" style={{ padding: '5px 6px', width: '100%', fontFamily: 'var(--font-log)', fontSize: '13px', color: promoted ? '#fef08a' : '#b5acc2', textAlign: 'center', lineHeight: 1.12, borderColor: promoted ? '#f0c75e' : undefined }}>
+                        <div style={{ fontFamily: 'var(--font-pixel)', fontSize: '7px', color: promoted ? '#4ade80' : '#f0c75e', marginBottom: '2px' }}>
+                          {promoted ? '★ PROMOTED PERMANENTLY' : promoInfo.title.toUpperCase()}
+                        </div>
+                        {promoInfo.bonus}
+                      </div>
+                      {!promoted && (
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            if (canPromote) purchasePromotion(vid);
+                          }}
+                          aria-disabled={!canPromote}
+                          className={canPromote ? 'rpg-gold-frame' : 'rpg-well'}
+                          style={{
+                            width: '100%',
+                            padding: '5px 4px',
+                            fontSize: '8px',
+                            color: canPromote ? '#fef08a' : '#9c92aa',
+                            cursor: canPromote ? 'pointer' : 'not-allowed',
+                            opacity: canPromote ? 1 : 0.65,
+                          }}
+                        >
+                          {!depot.cinderlordDefeated
+                            ? 'SLAY BOSS TO UNLOCK'
+                            : `PROMOTE (${PROMOTION_COST} GP)`}
+                        </button>
+                      )}
+                      <div style={{ fontSize: '8px', color: selected ? '#4ade80' : '#b5acc2' }}>
                         {selected ? '★ ACTIVE IN HALL' : 'CLICK TO SELECT'}
                       </div>
                     </div>
                   );
                 })}
+              </div>
+            )}
+
+            {/* PRIESTESS LYSSA — TEMPLE BLESSINGS DRAWER */}
+            {activeDrawer === 'blessings' && (
+              <div className="rpg-iron-panel" style={{ padding: '14px', display: 'flex', flexDirection: 'column', gap: '12px' }}>
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '12px' }}>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
+                    <div className="rpg-slot" style={{ width: '48px', height: '48px', display: 'grid', placeItems: 'center', borderColor: '#f97316' }}>
+                      <img src="/assets/sprites/priestess_lyssa.png" alt="Priestess Lyssa" style={{ width: '40px', height: '40px', imageRendering: 'pixelated' }} />
+                    </div>
+                    <div>
+                      <div style={{ fontSize: '11px', color: '#f97316' }}>PRIESTESS LYSSA OF ASHGATE</div>
+                      <div style={{ fontFamily: 'var(--font-log)', fontSize: '15px', color: '#e2dce9' }}>
+                        "The deeper floors show no mercy. Receive Ashgate's Blessings before descending into the Necropolis or Abyss."
+                      </div>
+                    </div>
+                  </div>
+                  <div className="rpg-well" style={{ padding: '6px 12px', borderColor: '#c89b3c', display: 'flex', alignItems: 'center', gap: '7px' }}>
+                    <img src="/assets/loot/loot_gold.png" alt="Gold" style={{ width: '18px', height: '18px', imageRendering: 'pixelated' }} />
+                    <span style={{ fontSize: '13px', color: 'var(--ui-gold-bright)' }}>{depot.gold} gp</span>
+                  </div>
+                </div>
+
+                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: '10px' }}>
+                  {BLESSING_LIST.map((b) => {
+                    const owned = depot.activeBlessings.includes(b.id);
+                    const canAfford = !owned && depot.gold >= b.cost;
+                    return (
+                      <div
+                        key={b.id}
+                        className={owned ? 'rpg-gold-frame' : 'rpg-well'}
+                        style={{
+                          padding: '12px',
+                          display: 'flex',
+                          flexDirection: 'column',
+                          gap: '8px',
+                          borderColor: owned ? '#4ade80' : b.accentColor,
+                        }}
+                      >
+                        <div style={{ fontSize: '11px', color: b.accentColor }}>{b.name}</div>
+                        <div style={{ fontFamily: 'var(--font-log)', fontSize: '15px', color: '#e2dce9', lineHeight: 1.2, flex: 1 }}>
+                          {b.description}
+                        </div>
+                        <button
+                          type="button"
+                          aria-disabled={!canAfford}
+                          onClick={() => canAfford && buyBlessing(b.id)}
+                          className={owned ? 'rpg-well' : canAfford ? 'rpg-gold-frame rpg-cta' : 'rpg-well'}
+                          style={{
+                            padding: '7px',
+                            fontSize: '9px',
+                            color: owned ? '#4ade80' : canAfford ? '#fef08a' : '#9c92aa',
+                            cursor: canAfford ? 'pointer' : 'default',
+                            opacity: owned || canAfford ? 1 : 0.55,
+                          }}
+                        >
+                          {owned ? '✦ BLESSING ACTIVE' : `RECEIVE (${b.cost} GP)`}
+                        </button>
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
+
+            {/* CATACOMBS STAIRS — UNLOCKED DEEP-FLOOR WAYPOINT SELECTOR */}
+            {activeDrawer === 'stairs' && (
+              <div className="rpg-iron-panel" style={{ padding: '14px', display: 'flex', flexDirection: 'column', gap: '10px' }}>
+                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, 1fr)', gap: '10px' }}>
+                  {FLOORS.map((fl) => {
+                    const unlocked = fl.floorNumber <= depot.unlockedMaxFloor;
+                    const chosen = selectedFloor === fl.floorNumber;
+                    const startLvl = getWaypointStartLevel(fl.floorNumber);
+                    return (
+                      <button
+                        key={fl.id}
+                        type="button"
+                        aria-disabled={!unlocked}
+                        onClick={() => {
+                          if (!unlocked) return;
+                          setSelectedFloor(fl.floorNumber);
+                        }}
+                        className={chosen ? 'rpg-gold-frame' : 'rpg-well'}
+                        style={{
+                          padding: '12px',
+                          textAlign: 'left',
+                          cursor: unlocked ? 'pointer' : 'not-allowed',
+                          opacity: unlocked ? 1 : 0.48,
+                          display: 'flex',
+                          flexDirection: 'column',
+                          gap: '5px',
+                        }}
+                      >
+                        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                          <span style={{ fontFamily: 'var(--font-title)', fontSize: '14px', color: unlocked ? '#fef08a' : '#9c92aa' }}>
+                            FLOOR -{fl.floorNumber} • {fl.name.toUpperCase()}
+                          </span>
+                          <span style={{ fontSize: '8px', color: unlocked ? '#4ade80' : '#f87171' }}>
+                            {unlocked ? `START LV.${startLvl}` : `CLEAR -${fl.floorNumber - 1}`}
+                          </span>
+                        </div>
+                        <div style={{ fontFamily: 'var(--font-log)', fontSize: '15px', color: '#d4cedb' }}>
+                          {fl.subtitle} • Boss: <strong style={{ color: '#f87171' }}>{fl.bossId.replace('_', ' ').toUpperCase()}</strong>
+                        </div>
+                      </button>
+                    );
+                  })}
+                </div>
+                <button
+                  type="button"
+                  onClick={() => handleLaunch(selectedFloor)}
+                  className="rpg-gold-frame rpg-cta"
+                  style={{
+                    padding: '11px',
+                    background: 'linear-gradient(180deg, #8b1e24 0%, #5a1015 100%)',
+                    color: '#fef08a',
+                    fontSize: '11px',
+                    cursor: 'pointer',
+                  }}
+                >
+                  DESCEND INTO FLOOR -{selectedFloor}: {FLOORS[selectedFloor - 1]?.name.toUpperCase()} →
+                </button>
               </div>
             )}
 

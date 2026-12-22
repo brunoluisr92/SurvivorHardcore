@@ -1,7 +1,9 @@
 import { useEffect, useRef, useState } from 'react';
+import { BLESSINGS } from '../data/blessings';
 import { getItemDef } from '../data/items';
 import type { EquipmentSlot, ItemDef } from '../data/types';
 import { UPGRADES } from '../data/upgrades';
+import { getVocationDef } from '../data/vocations';
 import type { AimPreviewState } from '../render/gameRenderer';
 import type { GameSimulation } from '../sim/engine';
 import { TILE_WALL } from '../sim/mapGrid';
@@ -279,9 +281,11 @@ export function HudOverlay({
                 }}
               >
                 <BaroqueCorners size={8} />
-                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '5px' }}>
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '5px', gap: '6px' }}>
                   <span style={{ fontFamily: 'var(--font-title)', fontSize: '12px', color: 'var(--ui-gold-bright)', letterSpacing: '1.2px' }}>
-                    {hud.vocationId.toUpperCase()}
+                    {hud.isPromoted
+                      ? `★ ${getVocationDef(hud.vocationId).promotedName.toUpperCase()}`
+                      : hud.vocationId.toUpperCase()}
                   </span>
                   {levelFlash && (
                     <span style={{ fontSize: '8px', color: '#0c0a0e', background: '#f0c75e', padding: '1px 4px' }}>
@@ -311,10 +315,12 @@ export function HudOverlay({
               </div>
             </div>
 
-            {/* Active Status Pills & Prominent Shield-Break Alert */}
-            {(hud.statuses.length > 0 || hud.shieldedHitsThisCycle >= 3) && (
-              <div style={{ display: 'flex', flexWrap: 'wrap', gap: '4px', maxWidth: '290px', paddingLeft: '4px' }}>
-                {hud.shieldedHitsThisCycle >= 3 && (
+            {/* Active Status Pills, Blessings & Prominent Shield-Break Alert */}
+            {(hud.statuses.length > 0 ||
+              hud.activeBlessings.length > 0 ||
+              hud.shieldedHitsThisCycle > hud.stats.maxShieldTargets) && (
+              <div style={{ display: 'flex', flexWrap: 'wrap', gap: '4px', maxWidth: '300px', paddingLeft: '4px' }}>
+                {hud.shieldedHitsThisCycle > hud.stats.maxShieldTargets && (
                   <span
                     style={{
                       fontSize: '9px',
@@ -332,6 +338,25 @@ export function HudOverlay({
                     SHIELD BROKEN!
                   </span>
                 )}
+                {hud.activeBlessings.map((bid) => {
+                  const b = BLESSINGS[bid];
+                  const sparkUsed = bid === 'phoenix' && !hud.phoenixSparkAvailable;
+                  return (
+                    <span
+                      key={bid}
+                      style={{
+                        fontSize: '8px',
+                        padding: '2px 5px',
+                        background: 'rgba(18, 15, 23, 0.92)',
+                        border: `1px solid ${sparkUsed ? '#655b75' : b.accentColor}`,
+                        color: sparkUsed ? '#9c92aa' : b.accentColor,
+                      }}
+                      title={b.description}
+                    >
+                      ✦ {b.shortLabel}
+                    </span>
+                  );
+                })}
                 {hud.statuses.map((st) => {
                   const info = STATUS_LABELS[st.type];
                   if (!info) return null;

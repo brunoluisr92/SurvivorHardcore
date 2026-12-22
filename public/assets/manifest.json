@@ -15,7 +15,18 @@
     "skeleton": "/assets/sprites/skeleton.png",
     "sorcerer": "/assets/sprites/sorcerer.png",
     "druid": "/assets/sprites/druid.png",
-    "paladin": "/assets/sprites/paladin.png"
+    "paladin": "/assets/sprites/paladin.png",
+    "vampire": "/assets/sprites/vampire.png",
+    "necromancer": "/assets/sprites/necromancer.png",
+    "banshee": "/assets/sprites/banshee.png",
+    "arch_lich": "/assets/sprites/arch_lich.png",
+    "magma_elemental": "/assets/sprites/magma_elemental.png",
+    "venom_wyvern": "/assets/sprites/venom_wyvern.png",
+    "pyre_wyrm": "/assets/sprites/pyre_wyrm.png",
+    "hellhound": "/assets/sprites/hellhound.png",
+    "shadow_warlock": "/assets/sprites/shadow_warlock.png",
+    "abyssal_overlord": "/assets/sprites/abyssal_overlord.png",
+    "priestess_lyssa": "/assets/sprites/priestess_lyssa.png"
   },
   "tiles": {
     "floor": "/assets/tiles/floor.png",
@@ -25,6 +36,15 @@
     "temple_floor": "/assets/tiles/temple_floor.png",
     "temple_carpet": "/assets/tiles/temple_carpet.png",
     "depot_chest": "/assets/tiles/depot_chest.png",
-    "stairs_down": "/assets/tiles/stairs_down.png"
+    "stairs_down": "/assets/tiles/stairs_down.png",
+    "floor_necropolis": "/assets/tiles/floor_necropolis.png",
+    "wall_necropolis": "/assets/tiles/wall_necropolis.png",
+    "moss_necropolis": "/assets/tiles/moss_necropolis.png",
+    "floor_caldera": "/assets/tiles/floor_caldera.png",
+    "wall_caldera": "/assets/tiles/wall_caldera.png",
+    "floor_sanctum": "/assets/tiles/floor_sanctum.png",
+    "wall_sanctum": "/assets/tiles/wall_sanctum.png",
+    "grate_sanctum": "/assets/tiles/grate_sanctum.png",
+    "blessing_shrine": "/assets/tiles/blessing_shrine.png"
   }
 }

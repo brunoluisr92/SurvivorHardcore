@@ -18,15 +18,21 @@ export interface DerivedPlayerStats {
   speed: number;
   fireResist: number;
   earthResist: number;
+  deathResist: number;
   physicalResist: number;
+  manaRegenBonus: number;
   attackSpeedMult: number;
   cooldownMult: number;
   manaCostMult: number;
   potionMult: number;
+  maxShieldTargets: number;
+  critChance: number;
+  weaponRangeMult: number;
   elementalOverride?: ElementType;
   hybridElement?: ElementType;
   wandManaCost: number;
   preventsDrunk: boolean;
+  grantsStealth: boolean;
   protectsLootOnDeath: boolean;
   hasEquipmentMagicShield: boolean;
 }
@@ -44,11 +50,14 @@ export function computePlayerStats(player: PlayerState): DerivedPlayerStats {
   let speedBonus = lvlBonus * 2.2;
   let fireResist = 0;
   let earthResist = 0;
+  let deathResist = 0;
   let physicalResist = 0;
+  let manaRegenBonus = 0;
   let elementalOverride: ElementType | undefined;
   let hybridElement: ElementType | undefined;
   let wandManaCost = voc.autoAttack.manaCost ?? 0;
   let preventsDrunk = false;
+  let grantsStealth = false;
   let protectsLootOnDeath = false;
   let hasEquipmentMagicShield = false;
 
@@ -66,11 +75,14 @@ export function computePlayerStats(player: PlayerState): DerivedPlayerStats {
     if (s.speedBonus) speedBonus += s.speedBonus;
     if (s.fireResist) fireResist += s.fireResist;
     if (s.earthResist) earthResist += s.earthResist;
+    if (s.deathResist) deathResist += s.deathResist;
     if (s.physicalResist) physicalResist += s.physicalResist;
+    if (s.manaRegenBonus) manaRegenBonus += s.manaRegenBonus;
     if (s.elementalOverride) elementalOverride = s.elementalOverride;
     if (s.hybridElement) hybridElement = s.hybridElement;
     if (s.wandManaCost !== undefined) wandManaCost = s.wandManaCost;
     if (s.preventsDrunk) preventsDrunk = true;
+    if (s.grantsStealth) grantsStealth = true;
     if (s.protectsLootOnDeath) protectsLootOnDeath = true;
     if (s.magicShieldOnEquip) hasEquipmentMagicShield = true;
   }
@@ -104,8 +116,19 @@ export function computePlayerStats(player: PlayerState): DerivedPlayerStats {
   }
   speedMult = Math.max(0.32, speedMult);
 
+  const baseMaxHp = voc.baseHp + lvlBonus * voc.hpPerLevel + maxHpBonus;
+  const phoenixMult = player.activeBlessings.includes('phoenix') ? 1.15 : 1.0;
+
+  // Vocation Promotion signature passives!
+  const isEliteKnight = player.isPromoted && player.vocationId === 'knight';
+  const isMasterSorc = player.isPromoted && player.vocationId === 'sorcerer';
+  const isRoyalPaladin = player.isPromoted && player.vocationId === 'paladin';
+
+  const baseCdMult = Math.max(0.65, 1 - discUp * 0.1);
+  const cooldownMult = isMasterSorc ? Math.max(0.55, baseCdMult * 0.85) : baseCdMult;
+
   return {
-    maxHp: voc.baseHp + lvlBonus * voc.hpPerLevel + maxHpBonus,
+    maxHp: Math.round(baseMaxHp * phoenixMult),
     maxMana: voc.baseMana + lvlBonus * voc.manaPerLevel + maxManaBonus,
     armor,
     shieldDef,
@@ -117,15 +140,21 @@ export function computePlayerStats(player: PlayerState): DerivedPlayerStats {
     speed: (voc.baseSpeed + speedBonus) * speedMult,
     fireResist: Math.min(0.85, fireResist),
     earthResist: Math.min(0.85, earthResist),
+    deathResist: Math.min(0.85, deathResist),
     physicalResist: Math.min(0.75, physicalResist),
+    manaRegenBonus,
     attackSpeedMult: 1 + meleeUp * 0.08 + distUp * 0.09,
-    cooldownMult: Math.max(0.65, 1 - discUp * 0.1),
+    cooldownMult,
     manaCostMult: Math.max(0.6, 1 - manaConsUp * 0.12),
     potionMult: 1 + discUp * 0.15,
+    maxShieldTargets: isEliteKnight ? 3 : 2,
+    critChance: isRoyalPaladin ? 0.12 : 0,
+    weaponRangeMult: isRoyalPaladin ? 1.2 : 1.0,
     elementalOverride,
     hybridElement,
     wandManaCost,
     preventsDrunk,
+    grantsStealth,
     protectsLootOnDeath,
     hasEquipmentMagicShield,
   };
@@ -177,20 +206,21 @@ export function applyDamageToPlayer(
   killerName: string,
 ): number {
   const player = sim.player;
-  if (sim.phase !== 'playing' || rawDamage <= 0) return 0;
+  if (sim.phase !== 'playing' || rawDamage <= 0 || player.invulnTimer > 0) return 0;
 
   const stats = computePlayerStats(player);
   let remaining = rawDamage;
 
-  // 1. Shielding check (melee/physical attacks only)
+  // 1. Shielding check (melee/physical attacks only — Elite Knight blocks up to 3 targets!)
   if (isMelee && element === 'physical') {
     const shieldDisabled =
       hasStatus(player.statuses, 'blood_rage') || hasStatus(player.statuses, 'eagle_eye');
     player.shieldedHitsThisCycle += 1;
 
-    if (!shieldDisabled && player.shieldedHitsThisCycle <= 2) {
-      // Train shielding skill subtly when blocking
-      player.shieldingSkill += 0.04;
+    if (!shieldDisabled && player.shieldedHitsThisCycle <= stats.maxShieldTargets) {
+      // Train shielding skill subtly when blocking (+25% with Blessing of Wisdom)
+      const trainMult = player.activeBlessings.includes('wisdom') ? 1.25 : 1.0;
+      player.shieldingSkill += 0.04 * trainMult;
       const shieldPower = stats.shieldDef * (1 + stats.shieldingSkill * 0.032);
       const blockRoll = sim.rng.range(0.35, 1.0) * shieldPower;
 
@@ -199,8 +229,8 @@ export function applyDamageToPlayer(
         return 0;
       }
       remaining = Math.max(0, remaining - blockRoll * 0.65);
-    } else if (!shieldDisabled && player.shieldedHitsThisCycle === 3) {
-      // Iconic 3rd-attacker Shield Break!
+    } else if (!shieldDisabled && player.shieldedHitsThisCycle === stats.maxShieldTargets + 1) {
+      // Iconic Shield Break!
       sim.emit({ type: 'shield_broken', x: player.x, y: player.y });
       sim.emit({
         type: 'server_log',
@@ -223,6 +253,7 @@ export function applyDamageToPlayer(
   let resist = 0;
   if (element === 'fire') resist = stats.fireResist;
   else if (element === 'earth') resist = stats.earthResist;
+  else if (element === 'death') resist = stats.deathResist;
   else if (element === 'physical') resist = stats.physicalResist;
 
   let reduced = remaining * (1 - resist);
@@ -295,6 +326,19 @@ export function applyDamageToPlayer(
   }
 
   if (player.hp <= 0) {
+    if (player.phoenixSparkAvailable) {
+      player.phoenixSparkAvailable = false;
+      const reviveHp = Math.max(1, Math.round(stats.maxHp * 0.15));
+      player.hp = reviveHp;
+      player.invulnTimer = 1.5;
+      sim.emit({ type: 'heal', target: 'player', x: player.x, y: player.y, amount: reviveHp });
+      sim.emit({
+        type: 'server_log',
+        tone: 'loot',
+        text: 'BLESSING OF THE PHOENIX ignited! You cheat death with 15% HP!',
+      });
+      return finalDamage;
+    }
     sim.handlePlayerDeath(killerName, stats.protectsLootOnDeath);
   }
 
@@ -366,6 +410,11 @@ export function applyDamageToMonster(
   const finalDamage = Math.max(1, Math.round(rawDamage * (1 - resist)));
   monster.hp -= finalDamage;
   monster.hitFlashTimer = 0.09;
+
+  // AoE / direct spell hits reveal invisible Shadow Warlocks cleanly!
+  if (hasStatus(monster.statuses, 'invisible')) {
+    removeStatus(monster.statuses, 'invisible');
+  }
 
   // Apply crisp knockback (bosses strongly resist knockback)
   const kbMult = monster.isBoss ? 0.18 : 1.0;

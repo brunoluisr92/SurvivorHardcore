@@ -12,6 +12,8 @@ export interface HotkeyConfig {
   rune1: string;
   rune2: string;
   rune3: string;
+  rune4: string;
+  rune5: string;
   quickSwapRing: string;
 }
 
@@ -26,6 +28,8 @@ export const DEFAULT_HOTKEYS: HotkeyConfig = {
   rune1: 'KeyZ',
   rune2: 'KeyX',
   rune3: 'KeyC',
+  rune4: 'KeyG',
+  rune5: 'KeyB',
   quickSwapRing: 'KeyR',
 };
 
@@ -216,6 +220,12 @@ export class InputManager {
           break;
         case DEFAULT_HOTKEYS.rune3:
           this.queuedActions.push('rune_barrier');
+          break;
+        case DEFAULT_HOTKEYS.rune4:
+          this.queuedActions.push('rune_frost_nova');
+          break;
+        case DEFAULT_HOTKEYS.rune5:
+          this.queuedActions.push('rune_vitality');
           break;
         case DEFAULT_HOTKEYS.quickSwapRing:
           this.queuedActions.push('quick_swap_ring');

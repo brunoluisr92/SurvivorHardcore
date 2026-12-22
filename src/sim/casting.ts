@@ -397,10 +397,11 @@ export function tryCastSpell(
     targetY = wall.y;
   }
 
-  // Spend mana & rune charges, train Magic Level
+  // Spend mana & rune charges, train Magic Level (+25% with Blessing of Wisdom)
   player.mana -= manaCost;
   if (manaCost > 0) {
-    player.magicLevel += manaCost * 0.0045;
+    const trainMult = player.activeBlessings.includes('wisdom') ? 1.25 : 1.0;
+    player.magicLevel += manaCost * 0.0045 * trainMult;
   }
   if (spell.runeItemId) {
     consumeBackpackItem(sim, spell.runeItemId, 1);
@@ -488,6 +489,20 @@ function rollSpellPower(sim: GameSimulation, spell: SpellDef): number {
   const wildUp = player.upgradeStacks['wild_sustain'] ?? 0;
   if (spell.id === 'natures_mend' && wildUp > 0) {
     scaled *= 1 + wildUp * 0.25;
+  }
+
+  // Elder Druid Promotion passive: +20% Frost & Nature spell power!
+  if (
+    player.isPromoted &&
+    player.vocationId === 'druid' &&
+    (spell.element === 'ice' || spell.element === 'earth' || spell.id === 'natures_mend')
+  ) {
+    scaled *= 1.2;
+  }
+
+  // Royal Paladin Promotion passive: +12% Critical Strike chance (1.6x damage)!
+  if (spell.group === 'attack' && stats.critChance > 0 && sim.rng.chance(stats.critChance)) {
+    scaled *= 1.6;
   }
 
   return Math.round(scaled);
@@ -661,7 +676,15 @@ function executeSpellEffect(
     for (const m of nearby) {
       const angle = Math.atan2(m.y - cy, m.x - cx);
       const dmg = rollSpellPower(sim, spell);
-      applyDamageToMonster(sim, m, dmg, spell.element, angle, spell.knockback ?? 110, heavy);
+      const dealt = applyDamageToMonster(sim, m, dmg, spell.element, angle, spell.knockback ?? 110, heavy);
+      if (dealt > 0 && spell.appliesStatus) {
+        applyStatus(
+          m.statuses,
+          spell.appliesStatus.type,
+          spell.appliesStatus.duration,
+          spell.appliesStatus.magnitude,
+        );
+      }
     }
     return;
   }
