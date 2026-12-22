@@ -24,7 +24,7 @@ export const SPELLS: Record<string, SpellDef> = {
     cleansesParalyze: true,
     colorHex: '#4ADE80',
     glowHex: '#DCFCE7',
-    description: 'Novice recovery art restoring HP and cleansing Paralyze during Rookgaard hunts.',
+    description: 'Novice recovery art restoring HP and cleansing Paralyze during early Ashgate Trial hunts.',
   },
   adventurer_strike: {
     id: 'adventurer_strike',

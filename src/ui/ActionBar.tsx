@@ -54,6 +54,7 @@ export function ActionBar({ hud, onTriggerAction }: ActionBarProps) {
   const extraRingCount = hud.backpack.filter((s) => getItemDef(s.itemId)?.slot === 'ring').length;
 
   const hpPct = (hud.hp / Math.max(1, hud.maxHp)) * 100;
+  const shieldBroken = hud.shieldedHitsThisCycle > hud.stats.maxShieldTargets;
   const xpPct = Math.max(0, Math.min(100, (hud.xp / Math.max(1, hud.xpToNext)) * 100));
   const arcaneShieldActive = hud.statuses.some((s) => s.type === 'magic_shield');
   const hasAilment = hud.statuses.some(
@@ -155,7 +156,7 @@ export function ActionBar({ hud, onTriggerAction }: ActionBarProps) {
             current={hud.hp}
             max={hud.maxHp}
             size={88}
-            lowAlert={hpPct > 0 && hpPct <= 30}
+            lowAlert={hpPct > 0 && (hpPct <= 30 || shieldBroken)}
           />
         </div>
 
@@ -268,28 +269,30 @@ export function ActionBar({ hud, onTriggerAction }: ActionBarProps) {
 
           <DockDivider />
 
-          {/* Cluster 3: Tactical Runes & Ring Quick-Swap */}
-          <SupplyIconSlot
-            actionId="rune_death"
-            hotkey="Z"
-            title="Death Rune"
-            tag="DEATH RUNE"
-            tagColor="#c084fc"
-            description="Fires a high-burst Death skull projectile toward your cursor. Consumes 1 charge."
-            count={deathRuneCount}
-            cd={Math.max(hud.groupCooldowns.attack, hud.spellCooldowns['rune_death'] ?? 0)}
-            maxCd={2.0}
-            accent="#a855f7"
-            onTrigger={() => onTriggerAction('rune_death')}
-            onHover={setTooltip}
-          />
+          {/* Cluster 3: Tactical Runes & Ring Quick-Swap (hide 0-stock optional slots until carried!) */}
+          {deathRuneCount > 0 && (
+            <SupplyIconSlot
+              actionId="rune_death"
+              hotkey="Z"
+              title="Death Rune"
+              tag="DEATH RUNE"
+              tagColor="#c084fc"
+              description="Fires a high-burst Death skull straight at your locked enemy (or cursor). Consumes 1 charge."
+              count={deathRuneCount}
+              cd={Math.max(hud.groupCooldowns.attack, hud.spellCooldowns['rune_death'] ?? 0)}
+              maxCd={2.0}
+              accent="#a855f7"
+              onTrigger={() => onTriggerAction('rune_death')}
+              onHover={setTooltip}
+            />
+          )}
           <SupplyIconSlot
             actionId="rune_fireball"
             hotkey="X"
             title="Fireball Rune"
             tag="FIRE RUNE"
             tagColor="#fb923c"
-            description="Unleashes a wide Fire AoE explosion at your cursor. Consumes 1 charge."
+            description="Unleashes a wide Fire AoE blast on your locked enemy (or nearest threat). Consumes 1 charge."
             count={fireballRuneCount}
             cd={Math.max(hud.groupCooldowns.attack, hud.spellCooldowns['rune_fireball'] ?? 0)}
             maxCd={2.0}
@@ -303,7 +306,7 @@ export function ActionBar({ hud, onTriggerAction }: ActionBarProps) {
             title="Arcane Wall Rune"
             tag="BARRIER RUNE"
             tagColor="#38bdf8"
-            description="Raises an impassable crystalline wall at your cursor for 8s to seal choke points."
+            description="Raises an impassable crystalline wall between you and threats (or at cursor) for 8s."
             count={wallRuneCount}
             cd={Math.max(hud.groupCooldowns.support, hud.spellCooldowns['rune_barrier'] ?? 0)}
             maxCd={2.5}
@@ -311,48 +314,54 @@ export function ActionBar({ hud, onTriggerAction }: ActionBarProps) {
             onTrigger={() => onTriggerAction('rune_barrier')}
             onHover={setTooltip}
           />
-          <SupplyIconSlot
-            actionId="rune_frost_nova"
-            hotkey="G"
-            title="Frost Nova Rune"
-            tag="ICE RUNE"
-            tagColor="#38bdf8"
-            description="Wide Ice AoE blast + Chill (-35% speed) at cursor. Shreds Fire-immune Dragons & Caldera foes!"
-            count={frostNovaRuneCount}
-            cd={Math.max(hud.groupCooldowns.attack, hud.spellCooldowns['rune_frost_nova'] ?? 0)}
-            maxCd={2.2}
-            accent="#38bdf8"
-            onTrigger={() => onTriggerAction('rune_frost_nova')}
-            onHover={setTooltip}
-          />
-          <SupplyIconSlot
-            actionId="rune_vitality"
-            hotkey="B"
-            title="Vitality Rune"
-            tag="HEAL RUNE"
-            tagColor="#4ade80"
-            description="Massive instant UH burst heal scaling with Magic Level + cleanses Paralyze."
-            count={vitalityRuneCount}
-            cd={Math.max(hud.groupCooldowns.healing, hud.spellCooldowns['rune_vitality'] ?? 0)}
-            maxCd={2.0}
-            accent="#4ade80"
-            onTrigger={() => onTriggerAction('rune_vitality')}
-            onHover={setTooltip}
-          />
-          <SupplyIconSlot
-            actionId="quick_swap_ring"
-            hotkey="R"
-            title="Quick-Swap Ring"
-            tag="RING SWAP"
-            tagColor="#f0c75e"
-            description="Hot-swaps an emergency Ring from your backpack mid-combat (Time, Might, Energy, Dwarven)."
-            count={extraRingCount}
-            cd={0}
-            maxCd={1}
-            accent="#f0c75e"
-            onTrigger={() => onTriggerAction('quick_swap_ring')}
-            onHover={setTooltip}
-          />
+          {frostNovaRuneCount > 0 && (
+            <SupplyIconSlot
+              actionId="rune_frost_nova"
+              hotkey="G"
+              title="Frost Nova Rune"
+              tag="ICE RUNE"
+              tagColor="#38bdf8"
+              description="Wide Ice AoE blast + Chill (-35% speed) at locked target. Shreds Fire-immune foes!"
+              count={frostNovaRuneCount}
+              cd={Math.max(hud.groupCooldowns.attack, hud.spellCooldowns['rune_frost_nova'] ?? 0)}
+              maxCd={2.2}
+              accent="#38bdf8"
+              onTrigger={() => onTriggerAction('rune_frost_nova')}
+              onHover={setTooltip}
+            />
+          )}
+          {vitalityRuneCount > 0 && (
+            <SupplyIconSlot
+              actionId="rune_vitality"
+              hotkey="B"
+              title="Vitality Rune"
+              tag="HEAL RUNE"
+              tagColor="#4ade80"
+              description="Massive instant burst heal scaling with Magic Level + cleanses Paralyze."
+              count={vitalityRuneCount}
+              cd={Math.max(hud.groupCooldowns.healing, hud.spellCooldowns['rune_vitality'] ?? 0)}
+              maxCd={2.0}
+              accent="#4ade80"
+              onTrigger={() => onTriggerAction('rune_vitality')}
+              onHover={setTooltip}
+            />
+          )}
+          {extraRingCount > 0 && (
+            <SupplyIconSlot
+              actionId="quick_swap_ring"
+              hotkey="R"
+              title="Quick-Swap Ring"
+              tag="RING SWAP"
+              tagColor="#f0c75e"
+              description="Hot-swaps an emergency Ring from your backpack mid-combat (Time, Might, Energy, Dwarven)."
+              count={extraRingCount}
+              cd={0}
+              maxCd={1}
+              accent="#f0c75e"
+              onTrigger={() => onTriggerAction('quick_swap_ring')}
+              onHover={setTooltip}
+            />
+          )}
         </div>
 
           {/* Inlaid Molten-Gold Experience Bar along the Console Base */}
@@ -481,17 +490,18 @@ function SpellIconSlot({
         overflow: 'hidden',
       }}
     >
-      {/* Clean unobstructed AI pixel-art RPG icon */}
+      {/* Recessed dark-gold inset bezel harmonizing combat spell icons with HD-2D supply row */}
       <img
         src={iconUrl}
         alt={spell.name}
         style={{
           position: 'absolute',
-          inset: '2px',
-          width: 'calc(100% - 4px)',
-          height: 'calc(100% - 4px)',
-          imageRendering: 'pixelated',
+          inset: '3px',
+          width: 'calc(100% - 6px)',
+          height: 'calc(100% - 6px)',
           objectFit: 'contain',
+          borderRadius: '2px',
+          boxShadow: 'inset 0 0 0 1px rgba(200,155,60,0.28)',
           filter: !unlocked
             ? 'grayscale(1) brightness(0.28)'
             : !enoughMana

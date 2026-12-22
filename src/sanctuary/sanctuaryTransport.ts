@@ -40,6 +40,7 @@ export interface SanctuaryChatMessage {
 
 export interface LocalPlayerSyncState {
   name: string;
+  nameToken?: string;
   title: string;
   vocationId: VocationId;
   isPromoted: boolean;
@@ -100,7 +101,7 @@ function createNpcPeers(): SanctuaryPeer[] {
       isMoving: false,
       animTimer: 0,
       isNpc: true,
-      speechText: 'Frost Nova, Vitality Runes & AoL! Say "trade" or click my stall.',
+      speechText: 'Frost Nova, Vitality Runes & Amulet of Loss! Say "trade" or click my stall.',
       speechRemaining: 6.5,
       targetX: 862,
       targetY: 318,
@@ -601,11 +602,8 @@ export class HybridSanctuaryTransport extends LocalSanctuaryTransport {
   }
 
   override broadcastAnnouncement(text: string): void {
-    if (this.online) {
-      this.sendWs({ type: 'announce', text });
-    } else {
-      super.broadcastAnnouncement(text);
-    }
+    // Hall Herald broadcasts are strictly server-authoritative when online; log locally only
+    super.broadcastAnnouncement(text);
   }
 
   override tick(dt: number): void {

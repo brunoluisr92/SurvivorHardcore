@@ -34,7 +34,7 @@ export const SANCTUARY_STATIONS: SanctuaryStationZone[] = [
   {
     id: 'merchant',
     label: 'APOTHECARY STALL',
-    sublabel: '[E] Potions, Runes & AoL',
+    sublabel: '[E] Potions, Runes & Amulet',
     x: 778,
     y: 326,
     labelX: 866,
@@ -138,6 +138,7 @@ export class SanctuaryRenderer {
   private playerSpeechText!: Text;
   private transformSigil: { sprite: Sprite; age: number } | null = null;
   playerName = 'Adventurer';
+  playerNameToken?: string;
   playerTitle = '';
   playerPromoted = false;
   playerCloakColor = 0xc89b3c;
@@ -246,8 +247,15 @@ export class SanctuaryRenderer {
     }
   }
 
-  setPlayerIdentity(name: string, title: string, isPromoted: boolean, cloakHex?: string): void {
+  setPlayerIdentity(
+    name: string,
+    title: string,
+    isPromoted: boolean,
+    cloakHex?: string,
+    nameToken?: string,
+  ): void {
     this.playerName = name || 'Adventurer';
+    this.playerNameToken = nameToken;
     this.playerTitle = title;
     this.playerPromoted = isPromoted;
     if (cloakHex) {
@@ -433,6 +441,7 @@ export class SanctuaryRenderer {
     // Sync local player over WebSocket multiplayer transport
     transport.syncLocalPlayer({
       name: this.playerName,
+      nameToken: this.playerNameToken,
       title: this.playerTitle,
       vocationId: this.playerVocation,
       isPromoted: this.playerPromoted,
@@ -563,7 +572,8 @@ export class SanctuaryRenderer {
       }
 
       if (peer.speechText && peer.speechRemaining > 0) {
-        const flipBelow = peer.y < 215;
+        // Keep Merchant Aldric's bark cleanly below his counter so it NEVER overlaps Priestess Lyssa!
+        const flipBelow = peer.y < 215 || peer.id === 'npc_aldric';
         const hasTitle = Boolean(peer.title);
         const bubbleY = flipBelow ? 18 : peer.isNpc ? -94 : hasTitle ? -92 : -82;
         vis.speechText.anchor.set(0.5, flipBelow ? 0 : 1);

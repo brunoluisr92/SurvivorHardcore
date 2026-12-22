@@ -57,6 +57,7 @@ export function App() {
   const [activeRun, setActiveRun] = useState<ActiveRunConfig | null>(null);
   const [hud, setHud] = useState<HudSnapshot | null>(null);
   const [paused, setPaused] = useState(false);
+  const [controlsOpen, setControlsOpen] = useState(false);
   const [chatOpen, setChatOpen] = useState(false);
   const [serverLog, setServerLog] = useState<ServerLogLine[]>([]);
   const touchInfo = useTouchControls(depot.settings.touchControlsMode);
@@ -76,14 +77,14 @@ export function App() {
   const prevPhaseRef = useRef<RunPhase | null>(null);
 
   useEffect(() => {
-    pausedRef.current = paused;
+    pausedRef.current = paused || controlsOpen;
     const sim = simRef.current;
-    const isPlaying = !paused && !chatOpen && sim?.phase === 'playing';
+    const isPlaying = !paused && !controlsOpen && !chatOpen && sim?.phase === 'playing';
     inputRef.current.setInputEnabled(isPlaying);
     if (!isPlaying) {
       sim?.clearActionBuffer();
     }
-  }, [paused, chatOpen, hud?.phase]);
+  }, [paused, controlsOpen, chatOpen, hud?.phase]);
 
   useEffect(() => {
     const unlock = () => musicRef.current.unlock();
@@ -148,13 +149,13 @@ export function App() {
     prevPhaseRef.current = phase;
   }, [hud?.phase]);
 
-  // Keyboard shortcuts 1/2/3 inside LevelUpModal (strictly gated by 550ms lockout!)
+  // Keyboard shortcuts F1/F2/F3 inside LevelUpModal (never collides with 1/2/3 combat spell keys!)
   useEffect(() => {
     if (!hud || hud.phase !== 'level_up') return;
     const onKey = (e: KeyboardEvent) => {
       if (e.repeat) return;
       if (performance.now() < levelUpUnlockAtRef.current) return;
-      const idx = e.code === 'Digit1' ? 0 : e.code === 'Digit2' ? 1 : e.code === 'Digit3' ? 2 : -1;
+      const idx = e.code === 'F1' ? 0 : e.code === 'F2' ? 1 : e.code === 'F3' ? 2 : -1;
       const choice = idx >= 0 ? hud.pendingUpgradeChoices[idx] : undefined;
       if (choice && simRef.current) {
         e.preventDefault();
@@ -177,6 +178,7 @@ export function App() {
     let detachInput: (() => void) | null = null;
     bankedRef.current = false;
     setPaused(false);
+    setControlsOpen(false);
     setChatOpen(false);
 
     const sim = new GameSimulation({
@@ -199,14 +201,14 @@ export function App() {
     const startFloorDef = getFloorDef(activeRun.floorNumber);
     const floorTip =
       activeRun.vocationId === 'adventurer'
-        ? 'Rookgaard Trial: Reach Level 8 to awaken your permanent Vocation at the Oracle!'
+        ? 'Ashgate Novice Trial: Reach Level 8 to awaken your permanent Vocation at the Oracle!'
         : activeRun.floorNumber >= 4
           ? 'Reveal Shadow Warlocks with AoE and dodge the Abyssal Overlord!'
           : activeRun.floorNumber === 3
             ? 'Use Frost Nova Runes against Fire-immunes and dodge Pyre Wyrm Ignis!'
             : activeRun.floorNumber === 2
               ? 'Swap Dwarven Ring [R] vs Drunk Banshees and watch Arch-Lich Malakor!'
-              : 'Stand diagonally against Dragons and watch the 2-target Shield Break!';
+              : 'Stand diagonally against Dragons — and never let 3+ enemies surround you and shatter your shield!';
     setServerLog([
       {
         id: logIdRef.current++,
@@ -469,8 +471,13 @@ export function App() {
             }
           }}
           onToggleMute={() => updateSettings({ muted: !depot.settings.muted })}
+          controlsOpen={controlsOpen}
+          onControlsOpenChange={setControlsOpen}
           onTogglePause={() => {
-            if (simRef.current?.phase === 'playing') setPaused((p) => !p);
+            if (simRef.current?.phase === 'playing') {
+              setControlsOpen(false);
+              setPaused((p) => !p);
+            }
           }}
         />
       )}
@@ -607,6 +614,7 @@ export function App() {
               setHud(buildHudSnapshot(simRef.current));
             }
             setPaused(false);
+    setControlsOpen(false);
     setChatOpen(false);
           }}
         />
@@ -617,11 +625,13 @@ export function App() {
           hud={hud}
           onQuickRedescend={() => {
             setPaused(false);
+    setControlsOpen(false);
     setChatOpen(false);
             launchActiveRun(hud.vocationId, {}, [], 1);
           }}
           onReturnToDepot={() => {
             setPaused(false);
+    setControlsOpen(false);
     setChatOpen(false);
             setScreen('depot');
             setActiveRun(null);

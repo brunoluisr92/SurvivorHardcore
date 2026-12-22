@@ -246,7 +246,7 @@ export function LevelUpModal({
           }}
         >
           {ready
-            ? 'Choose one Gothic Mastery Arcana to forge your build (Click or Press 1, 2, or 3)'
+            ? 'Choose one Gothic Mastery Arcana to forge your build (Click a Card or Press F1 / F2 / F3)'
             : 'Inscribing Arcana...'}
         </div>
 
@@ -366,7 +366,7 @@ export function LevelUpModal({
                     {pips}
                   </span>
                   <span className="rpg-keycap" style={{ fontSize: '10px', padding: '2px 7px' }}>
-                    PRESS {idx + 1}
+                    CLICK • F{idx + 1}
                   </span>
                 </div>
               </button>
@@ -461,7 +461,7 @@ export function VocationAwakeningModal({
               margin: 0,
             }}
           >
-            “<strong style={{ color: '#fef08a' }}>{heroName}</strong>, your Rookgaard trial is complete.
+            “<strong style={{ color: '#fef08a' }}>{heroName}</strong>, your Ashgate Novice Trial is complete.
             Swear your oath to one of the Four Orders — your starter gear will be reforged and your order’s spells unlocked.”
           </p>
         </div>
@@ -1295,104 +1295,229 @@ export function RunEndModal({
     ...hud.backpack,
   ].slice(0, 10);
 
+  // Resolve HD-2D monster portrait for killer attribution on Death!
+  const killerLower = (hud.killerName || '').toLowerCase();
+  const killerSpriteId =
+    [
+      ['cinderlord', 'cinderlord'],
+      ['arch-lich', 'arch_lich'],
+      ['pyre wyrm', 'pyre_wyrm'],
+      ['abyssal overlord', 'abyssal_overlord'],
+      ['minotaur', 'minotaur_archer'],
+      ['giant spider', 'giant_spider'],
+      ['poison spider', 'poison_spider'],
+      ['carrion wyrm', 'carrion_wyrm'],
+      ['dread eye', 'dread_eye'],
+      ['magma', 'magma_elemental'],
+      ['wyvern', 'venom_wyvern'],
+      ['warlock', 'shadow_warlock'],
+      ['hellhound', 'hellhound'],
+      ['necromancer', 'necromancer'],
+      ['vampire', 'vampire'],
+      ['banshee', 'banshee'],
+      ['cyclops', 'cyclops'],
+      ['skeleton', 'skeleton'],
+      ['dragon', 'dragon'],
+      ['rat', 'rat'],
+    ].find(([needle]) => killerLower.includes(needle!))?.[1] ?? null;
+
   return (
     <div style={backdropStyle}>
-      <div className="rpg-gold-frame" style={{ position: 'relative', padding: '26px', width: '560px', maxWidth: '94vw', maxHeight: '92vh', overflowY: 'auto', textAlign: 'center' }}>
+      <div
+        className="rpg-gold-frame"
+        style={{
+          position: 'relative',
+          padding: 0,
+          width: '600px',
+          maxWidth: '94vw',
+          maxHeight: '92vh',
+          overflow: 'hidden',
+          display: 'flex',
+          flexDirection: 'column',
+          textAlign: 'center',
+          background: '#110d17',
+        }}
+      >
         <BaroqueCorners size={10} />
-        <h2
+
+        {/* Illustrated Gothic Banner Header with Victorious Hero or Killer Portrait */}
+        <div
+          className="rpg-window-banner"
           style={{
-            fontFamily: 'var(--font-title)',
-            fontSize: '28px',
-            margin: 0,
-            color: extracted ? '#4ade80' : '#ef4444',
+            backgroundImage: `url(${extracted ? '/assets/sanctuary/vault_banner.jpg' : '/assets/sanctuary/oracle_banner.jpg'})`,
+            padding: '22px 24px 18px',
+            display: 'flex',
+            alignItems: 'center',
+            gap: '16px',
+            textAlign: 'left',
           }}
         >
-          {extracted ? 'EXTRACTED TO TEMPLE' : 'YOU ARE DEAD.'}
-        </h2>
-        <div style={{ fontFamily: 'var(--font-log)', fontSize: '17px', color: '#d4cedb', marginTop: '8px' }}>
-          {extracted
-            ? 'All Gold, rare gear, supplies, and Hero Level progress have been safely banked into your Depot!'
-            : hud.protectedByAoL
-              ? `Slain by ${hud.killerName}. Your Amulet of Loss shattered—your gear and backpack were saved! (10% current-level XP penalty; Level ${hud.level} preserved.)`
-              : `Slain by ${hud.killerName}. Carried gear, backpack loot, and unbanked Gold were lost. (10% current-level XP penalty; Level ${hud.level} preserved.)`}
-        </div>
-
-        <div className="rpg-well" style={{ padding: '12px', margin: '14px 0', display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '6px', fontSize: '11px' }}>
-          <div>VOCATION: {hud.vocationId.toUpperCase()}</div>
-          <div>LEVEL: {hud.level}</div>
-          <div>FLOOR: -{hud.floorNumber}</div>
-          <div>MONSTERS SLAIN: {hud.kills}</div>
-          <div style={{ gridColumn: '1 / -1', color: 'var(--ui-gold-bright)' }}>
-            GOLD {savedItems ? 'BANKED' : 'LOST'}: {hud.gold} gp
+          <div
+            className="rpg-slot"
+            style={{
+              width: '74px',
+              height: '74px',
+              flexShrink: 0,
+              display: 'grid',
+              placeItems: 'center',
+              borderColor: extracted ? '#4ade80' : '#ef4444',
+              background: extracted
+                ? 'radial-gradient(circle, rgba(34,197,94,0.28) 0%, #0d0a12 85%)'
+                : 'radial-gradient(circle, rgba(220,38,38,0.35) 0%, #0d0a12 85%)',
+              boxShadow: extracted ? '0 0 18px rgba(74,222,128,0.35)' : '0 0 18px rgba(239,68,68,0.4)',
+            }}
+          >
+            <img
+              src={
+                extracted
+                  ? `/assets/sprites/${hud.vocationId}.png`
+                  : killerSpriteId
+                    ? `/assets/sprites/${killerSpriteId}.png`
+                    : '/assets/loot/corpse_bones.png'
+              }
+              alt={extracted ? hud.vocationId : hud.killerName || 'Slain'}
+              style={{ width: '62px', height: '62px', objectFit: 'contain' }}
+            />
+          </div>
+          <div style={{ flex: 1, minWidth: 0 }}>
+            <div
+              style={{
+                fontSize: '11px',
+                fontWeight: 700,
+                letterSpacing: '2px',
+                color: extracted ? '#86efac' : '#fca5a5',
+              }}
+            >
+              {extracted ? 'EXPEDITION COMPLETE • FLOOR -' + hud.floorNumber : 'FALLEN IN FLOOR -' + hud.floorNumber}
+            </div>
+            <h2
+              style={{
+                fontFamily: 'var(--font-title)',
+                fontSize: '30px',
+                margin: '2px 0 0',
+                color: extracted ? '#4ade80' : '#ef4444',
+                textShadow: '0 2px 10px rgba(0,0,0,0.9)',
+              }}
+            >
+              {extracted ? 'EXTRACTED TO TEMPLE' : 'YOU ARE DEAD.'}
+            </h2>
+            {!extracted && hud.killerName && (
+              <div style={{ fontSize: '12px', color: '#e2dce9', marginTop: '2px' }}>
+                Slain by <strong style={{ color: '#fef08a' }}>{hud.killerName}</strong>
+              </div>
+            )}
           </div>
         </div>
 
-        {carriedPreview.length > 0 && (
-          <div className="rpg-well" style={{ padding: '8px 10px', marginBottom: '16px' }}>
-            <div style={{ fontSize: '9px', color: savedItems ? '#4ade80' : '#f87171', marginBottom: '6px' }}>
-              {savedItems ? 'RELICS & SUPPLIES BANKED TO DEPOT:' : 'ITEMS LOST IN THE CATACOMBS:'}
+        <div style={{ padding: '18px 24px 22px', overflowY: 'auto' }}>
+          <div style={{ fontSize: '13.5px', color: '#dcd5e6', lineHeight: 1.45 }}>
+            {extracted
+              ? 'All Gold, extracted relics, supplies, and Hero progression have been safely banked into your Iron Vault!'
+              : hud.protectedByAoL
+                ? `Your Amulet of Loss shattered to protect your equipped gear and backpack! (10% current-level XP penalty; Level ${hud.level} preserved.)`
+                : `Carried gear, backpack loot, and unbanked Gold were lost to the Catacombs. (10% current-level XP penalty; Level ${hud.level} preserved.)`}
+          </div>
+
+          <div
+            className="rpg-well"
+            style={{
+              padding: '12px 14px',
+              margin: '14px 0',
+              display: 'grid',
+              gridTemplateColumns: 'repeat(4, 1fr)',
+              gap: '8px',
+              fontSize: '11.5px',
+            }}
+          >
+            <div>
+              <div style={{ fontSize: '10px', color: '#9c92aa' }}>VOCATION</div>
+              <strong style={{ color: '#fef08a' }}>{hud.vocationId.toUpperCase()}</strong>
             </div>
-            <div style={{ display: 'flex', justifyContent: 'center', flexWrap: 'wrap', gap: '6px' }}>
-              {carriedPreview.map((s, i) => {
-                const def = getItemDef(s.itemId);
-                if (!def) return null;
-                return (
-                  <div
-                    key={`${s.itemId}_${i}`}
-                    className="rpg-slot"
-                    title={def.name}
-                    style={{
-                      width: '36px',
-                      height: '36px',
-                      position: 'relative',
-                      display: 'grid',
-                      placeItems: 'center',
-                      opacity: savedItems ? 1 : 0.55,
-                      filter: savedItems ? 'none' : 'grayscale(0.7)',
-                    }}
-                  >
-                    <img src={getItemIconUrl(s.itemId)} alt={def.name} style={{ width: '32px', height: '32px', objectFit: 'contain' }} />
-                    {s.count > 1 && (
-                      <span style={{ position: 'absolute', bottom: '1px', right: '2px', fontSize: '8px', color: '#fef08a', textShadow: '1px 1px 0 #000' }}>
-                        {s.count}
-                      </span>
-                    )}
-                  </div>
-                );
-              })}
+            <div>
+              <div style={{ fontSize: '10px', color: '#9c92aa' }}>LEVEL</div>
+              <strong style={{ color: '#fff' }}>{hud.level}</strong>
+            </div>
+            <div>
+              <div style={{ fontSize: '10px', color: '#9c92aa' }}>SLAIN</div>
+              <strong style={{ color: '#fff' }}>{hud.kills}</strong>
+            </div>
+            <div>
+              <div style={{ fontSize: '10px', color: '#9c92aa' }}>GOLD {savedItems ? 'BANKED' : 'LOST'}</div>
+              <strong style={{ color: savedItems ? '#4ade80' : '#f87171' }}>{hud.gold} gp</strong>
             </div>
           </div>
-        )}
 
-        <div style={{ display: 'flex', gap: '10px', justifyContent: 'center', flexWrap: 'wrap' }}>
-          <button
-            type="button"
-            onClick={onReturnToDepot}
-            className="rpg-gold-frame rpg-cta"
-            style={{
-              padding: '12px 22px',
-              background: 'linear-gradient(180deg, #3b3248 0%, #201a28 100%)',
-              color: '#fef08a',
-              fontSize: '11px',
-              cursor: 'pointer',
-            }}
-          >
-            RETURN TO TEMPLE DEPOT
-          </button>
-          <button
-            type="button"
-            onClick={onQuickRedescend}
-            className="rpg-gold-frame rpg-cta"
-            style={{
-              padding: '12px 22px',
-              background: 'linear-gradient(180deg, #a82020 0%, #641111 100%)',
-              color: '#fef08a',
-              fontSize: '11px',
-              cursor: 'pointer',
-            }}
-          >
-            QUICK RE-DESCEND ({hud.vocationId.toUpperCase()}) →
-          </button>
+          {carriedPreview.length > 0 && (
+            <div className="rpg-well" style={{ padding: '10px 12px', marginBottom: '18px' }}>
+              <div style={{ fontSize: '11px', fontWeight: 700, color: savedItems ? '#4ade80' : '#f87171', marginBottom: '8px' }}>
+                {savedItems ? 'RELICS & SUPPLIES BANKED TO VAULT' : 'ITEMS LOST IN THE CATACOMBS'}
+              </div>
+              <div style={{ display: 'flex', justifyContent: 'center', flexWrap: 'wrap', gap: '7px' }}>
+                {carriedPreview.map((s, i) => {
+                  const def = getItemDef(s.itemId);
+                  if (!def) return null;
+                  return (
+                    <div
+                      key={`${s.itemId}_${i}`}
+                      className="rpg-slot"
+                      title={def.name}
+                      style={{
+                        width: '40px',
+                        height: '40px',
+                        position: 'relative',
+                        display: 'grid',
+                        placeItems: 'center',
+                        opacity: savedItems ? 1 : 0.65,
+                        filter: savedItems ? 'none' : 'grayscale(0.65)',
+                      }}
+                    >
+                      <img src={getItemIconUrl(s.itemId)} alt={def.name} style={{ width: '34px', height: '34px', objectFit: 'contain' }} />
+                      {s.count > 1 && (
+                        <span style={{ position: 'absolute', bottom: '1px', right: '3px', fontSize: '10px', fontWeight: 700, color: '#fef08a', textShadow: '1px 1px 0 #000' }}>
+                          {s.count}
+                        </span>
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+          )}
+
+          <div style={{ display: 'flex', gap: '12px', justifyContent: 'center', flexWrap: 'wrap' }}>
+            <button
+              type="button"
+              onClick={onQuickRedescend}
+              className="rpg-gold-frame rpg-cta"
+              style={{
+                padding: '12px 24px',
+                background: extracted
+                  ? 'linear-gradient(180deg, #166534 0%, #14532d 100%)'
+                  : 'linear-gradient(180deg, #a82020 0%, #641111 100%)',
+                color: '#fef08a',
+                fontSize: '12.5px',
+                fontWeight: 700,
+                cursor: 'pointer',
+              }}
+            >
+              QUICK RE-DESCEND ({hud.vocationId.toUpperCase()}) →
+            </button>
+            <button
+              type="button"
+              onClick={onReturnToDepot}
+              className="rpg-well"
+              style={{
+                padding: '12px 20px',
+                borderColor: 'rgba(200,155,60,0.45)',
+                color: '#e2dce9',
+                fontSize: '12px',
+                fontWeight: 600,
+                cursor: 'pointer',
+              }}
+            >
+              RETURN TO ASHGATE TEMPLE
+            </button>
+          </div>
         </div>
       </div>
     </div>

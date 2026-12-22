@@ -7,7 +7,7 @@ export const VOCATIONS: Record<VocationId, VocationDef> = {
     promotedName: 'Adventurer',
     playableInSlice: true,
     tagline:
-      'Rookgaard-style novice delver. Survive early hunts and reach Level 8 to awaken your destiny at the Oracle of Ashgate!',
+      'Ashgate novice delver. Survive early catacomb hunts and reach Level 8 to awaken your permanent Vocation at the Oracle!',
     baseHp: 145,
     hpPerLevel: 9,
     baseMana: 90,
@@ -45,7 +45,7 @@ export const VOCATIONS: Record<VocationId, VocationDef> = {
     name: 'Knight',
     promotedName: 'Elite Knight',
     playableInSlice: true,
-    tagline: 'Iron vanguard. Master the 2-target shield limit, cleave packs, and survive the full box.',
+    tagline: 'Iron vanguard. Master shield blocking, cleave swarms, and hold the frontline when surrounded.',
     baseHp: 195,
     hpPerLevel: 15,
     baseMana: 80,

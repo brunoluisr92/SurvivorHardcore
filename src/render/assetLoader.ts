@@ -514,7 +514,15 @@ async function tryLoadManifestTexture(
   }
 }
 
-export async function loadSpriteBundle(): Promise<SpriteBundle> {
+let cachedBundlePromise: Promise<SpriteBundle> | null = null;
+
+export function loadSpriteBundle(): Promise<SpriteBundle> {
+  if (cachedBundlePromise) return cachedBundlePromise;
+  cachedBundlePromise = loadSpriteBundleInternal();
+  return cachedBundlePromise;
+}
+
+async function loadSpriteBundleInternal(): Promise<SpriteBundle> {
   let manifest: AssetManifest = { version: 1, tileSize: 32, sprites: {}, tiles: {} };
   try {
     const res = await fetch('/assets/manifest.json');
@@ -525,192 +533,267 @@ export async function loadSpriteBundle(): Promise<SpriteBundle> {
     // Use built-in pixel art fallbacks cleanly
   }
 
-  const adventurer =
-    (await tryLoadManifestTexture(manifest.sprites['adventurer'] ?? '/assets/sprites/adventurer.png', 'linear')) ??
-    createKnightSprite();
-  const knight =
-    (await tryLoadManifestTexture(manifest.sprites['knight'], 'linear')) ?? createKnightSprite();
-  const sorcerer =
-    (await tryLoadManifestTexture(manifest.sprites['sorcerer'], 'linear')) ?? createSorcererSprite();
-  const paladin =
-    (await tryLoadManifestTexture(manifest.sprites['paladin'], 'linear')) ?? createKnightSprite();
-  const druid =
-    (await tryLoadManifestTexture(manifest.sprites['druid'], 'linear')) ?? createSorcererSprite();
+  const L = (p?: string) => tryLoadManifestTexture(p, 'linear');
+  const N = (p?: string) => tryLoadManifestTexture(p, 'nearest');
 
-  const cinderlord =
-    (await tryLoadManifestTexture(manifest.sprites['cinderlord'], 'linear')) ??
-    createDragonSprite(true);
-  const archLich =
-    (await tryLoadManifestTexture(manifest.sprites['arch_lich'], 'linear')) ??
-    createDragonSprite(true);
-  const pyreWyrm =
-    (await tryLoadManifestTexture(manifest.sprites['pyre_wyrm'], 'linear')) ??
-    createDragonSprite(true);
-  const abyssalOverlord =
-    (await tryLoadManifestTexture(manifest.sprites['abyssal_overlord'], 'linear')) ??
-    createDragonSprite(true);
+  // Load all 80+ textures concurrently via Promise.all instead of an 81-await waterfall!
+  const [
+    adventurerRaw,
+    adventurerAtkRaw,
+    knightRaw,
+    knightAtkRaw,
+    sorcererRaw,
+    sorcererAtkRaw,
+    paladinRaw,
+    paladinAtkRaw,
+    druidRaw,
+    druidAtkRaw,
+    ratRaw,
+    carrionWyrmRaw,
+    skeletonRaw,
+    minotaurArcherRaw,
+    dreadEyeRaw,
+    poisonSpiderRaw,
+    cyclopsRaw,
+    giantSpiderRaw,
+    dragonRaw,
+    cinderlordRaw,
+    cinderlordAtkRaw,
+    vampireRaw,
+    necromancerRaw,
+    bansheeRaw,
+    archLichRaw,
+    archLichAtkRaw,
+    magmaElementalRaw,
+    venomWyvernRaw,
+    pyreWyrmRaw,
+    pyreWyrmAtkRaw,
+    hellhoundRaw,
+    shadowWarlockRaw,
+    abyssalOverlordRaw,
+    abyssalOverlordAtkRaw,
+    propBarrel,
+    propCursedChest,
+    propShrineHeal,
+    propShrineFury,
+    priestessLyssaRaw,
+    merchantAldricRaw,
+    cathedralBg,
+    tileFloorRaw,
+    tileMossRaw,
+    tileDirtRaw,
+    tileGrateRaw,
+    tileWallRaw,
+    tileFloorNecropolisRaw,
+    tileMossNecropolisRaw,
+    tileWallNecropolisRaw,
+    tileFloorCalderaRaw,
+    tileWallCalderaRaw,
+    tileFloorSanctumRaw,
+    tileGrateSanctumRaw,
+    tileWallSanctumRaw,
+    tileFloorHd,
+    tileWallHd,
+    tileFloorNecropolisHd,
+    tileWallNecropolisHd,
+    tileFloorCalderaHd,
+    tileWallCalderaHd,
+    tileFloorSanctumHd,
+    tileWallSanctumHd,
+    tileBrazierHd,
+    tileStairsDownHd,
+    tileGrateHd,
+    tileMossHd,
+    tileBlessingShrine,
+    vfxFirePlume,
+    vfxLightningBolt,
+    vfxSteelSlash,
+    vfxDeathSkull,
+    vfxArcaneWall,
+    vfxCastSigil,
+    lootGold,
+    lootBag,
+    lootMeat,
+    corpseBones,
+    dropHpPotion,
+    dropMpPotion,
+    dropRuneFire,
+    dropRuneDeath,
+  ] = await Promise.all([
+    L(manifest.sprites['adventurer'] ?? '/assets/sprites/adventurer.png'),
+    L(manifest.sprites['adventurer_attack'] ?? '/assets/sprites/adventurer_attack.png'),
+    L(manifest.sprites['knight']),
+    L(manifest.sprites['knight_attack'] ?? '/assets/sprites/knight_attack.png'),
+    L(manifest.sprites['sorcerer']),
+    L(manifest.sprites['sorcerer_attack'] ?? '/assets/sprites/sorcerer_attack.png'),
+    L(manifest.sprites['paladin']),
+    L(manifest.sprites['paladin_attack'] ?? '/assets/sprites/paladin_attack.png'),
+    L(manifest.sprites['druid']),
+    L(manifest.sprites['druid_attack'] ?? '/assets/sprites/druid_attack.png'),
+    L(manifest.sprites['rat']),
+    L(manifest.sprites['carrion_wyrm']),
+    L(manifest.sprites['skeleton']),
+    L(manifest.sprites['minotaur_archer']),
+    L(manifest.sprites['dread_eye']),
+    L(manifest.sprites['poison_spider']),
+    L(manifest.sprites['cyclops']),
+    L(manifest.sprites['giant_spider']),
+    L(manifest.sprites['dragon']),
+    L(manifest.sprites['cinderlord']),
+    L('/assets/sprites/cinderlord_attack.png'),
+    L(manifest.sprites['vampire']),
+    L(manifest.sprites['necromancer']),
+    L(manifest.sprites['banshee']),
+    L(manifest.sprites['arch_lich']),
+    L('/assets/sprites/arch_lich_attack.png'),
+    L(manifest.sprites['magma_elemental']),
+    L(manifest.sprites['venom_wyvern']),
+    L(manifest.sprites['pyre_wyrm']),
+    L('/assets/sprites/pyre_wyrm_attack.png'),
+    L(manifest.sprites['hellhound']),
+    L(manifest.sprites['shadow_warlock']),
+    L(manifest.sprites['abyssal_overlord']),
+    L('/assets/sprites/abyssal_overlord_attack.png'),
+    L('/assets/sprites/prop_barrel.png'),
+    L('/assets/sprites/prop_cursed_chest.png'),
+    L('/assets/sprites/prop_shrine_heal.png'),
+    L('/assets/sprites/prop_shrine_fury.png'),
+    L(manifest.sprites['priestess_lyssa']),
+    L(manifest.sprites['merchant_aldric'] ?? '/assets/sprites/merchant_aldric.png'),
+    L('/assets/sanctuary/ashgate_cathedral_bg.jpg'),
+    N(manifest.tiles['floor']),
+    N(manifest.tiles['moss']),
+    N(manifest.tiles['dirt']),
+    N(manifest.tiles['grate']),
+    N(manifest.tiles['wall']),
+    N(manifest.tiles['floor_necropolis']),
+    N(manifest.tiles['moss_necropolis']),
+    N(manifest.tiles['wall_necropolis']),
+    N(manifest.tiles['floor_caldera']),
+    N(manifest.tiles['wall_caldera']),
+    N(manifest.tiles['floor_sanctum']),
+    N(manifest.tiles['grate_sanctum']),
+    N(manifest.tiles['wall_sanctum']),
+    L('/assets/tiles/floor_hd.png'),
+    L('/assets/tiles/wall_hd.png'),
+    L('/assets/tiles/floor_necropolis_hd.png'),
+    L('/assets/tiles/wall_necropolis_hd.png'),
+    L('/assets/tiles/floor_caldera_hd.png'),
+    L('/assets/tiles/wall_caldera_hd.png'),
+    L('/assets/tiles/floor_sanctum_hd.png'),
+    L('/assets/tiles/wall_sanctum_hd.png'),
+    L('/assets/tiles/brazier_hd.png'),
+    L('/assets/tiles/stairs_down_hd.png'),
+    L('/assets/tiles/grate_hd.png'),
+    L('/assets/tiles/moss_hd.png'),
+    N(manifest.tiles['blessing_shrine']),
+    N('/assets/vfx/fire_plume.png'),
+    N('/assets/vfx/lightning_bolt.png'),
+    N('/assets/vfx/steel_slash.png'),
+    N('/assets/vfx/death_skull.png'),
+    N('/assets/vfx/arcane_wall.png'),
+    N('/assets/vfx/cast_sigil.png'),
+    L('/assets/loot/loot_gold.png'),
+    L('/assets/loot/loot_bag.png'),
+    L('/assets/loot/loot_meat.png'),
+    L('/assets/loot/corpse_bones.png'),
+    L('/assets/loot/drop_hp_potion.png'),
+    L('/assets/loot/drop_mp_potion.png'),
+    L('/assets/loot/drop_rune_fire.png'),
+    L('/assets/loot/drop_rune_death.png'),
+  ]);
+
+  const adventurer = adventurerRaw ?? createKnightSprite();
+  const knight = knightRaw ?? createKnightSprite();
+  const sorcerer = sorcererRaw ?? createSorcererSprite();
+  const paladin = paladinRaw ?? createKnightSprite();
+  const druid = druidRaw ?? createSorcererSprite();
+  const cinderlord = cinderlordRaw ?? createDragonSprite(true);
+  const archLich = archLichRaw ?? createDragonSprite(true);
+  const pyreWyrm = pyreWyrmRaw ?? createDragonSprite(true);
+  const abyssalOverlord = abyssalOverlordRaw ?? createDragonSprite(true);
 
   return {
     adventurer,
-    adventurer_attack:
-      (await tryLoadManifestTexture(
-        manifest.sprites['adventurer_attack'] ?? '/assets/sprites/adventurer_attack.png',
-        'linear',
-      )) ?? adventurer,
+    adventurer_attack: adventurerAtkRaw ?? adventurer,
     knight,
-    knight_attack:
-      (await tryLoadManifestTexture(
-        manifest.sprites['knight_attack'] ?? '/assets/sprites/knight_attack.png',
-        'linear',
-      )) ?? knight,
+    knight_attack: knightAtkRaw ?? knight,
     sorcerer,
-    sorcerer_attack:
-      (await tryLoadManifestTexture(
-        manifest.sprites['sorcerer_attack'] ?? '/assets/sprites/sorcerer_attack.png',
-        'linear',
-      )) ?? sorcerer,
+    sorcerer_attack: sorcererAtkRaw ?? sorcerer,
     paladin,
-    paladin_attack:
-      (await tryLoadManifestTexture(
-        manifest.sprites['paladin_attack'] ?? '/assets/sprites/paladin_attack.png',
-        'linear',
-      )) ?? paladin,
+    paladin_attack: paladinAtkRaw ?? paladin,
     druid,
-    druid_attack:
-      (await tryLoadManifestTexture(
-        manifest.sprites['druid_attack'] ?? '/assets/sprites/druid_attack.png',
-        'linear',
-      )) ?? druid,
-    rat: (await tryLoadManifestTexture(manifest.sprites['rat'], 'linear')) ?? createRatSprite(),
-    carrion_wyrm:
-      (await tryLoadManifestTexture(manifest.sprites['carrion_wyrm'], 'linear')) ?? createRotwormSprite(),
-    skeleton:
-      (await tryLoadManifestTexture(manifest.sprites['skeleton'], 'linear')) ?? createSkeletonSprite(),
-    minotaur_archer:
-      (await tryLoadManifestTexture(manifest.sprites['minotaur_archer'], 'linear')) ??
-      createMinotaurArcherSprite(),
-    dread_eye:
-      (await tryLoadManifestTexture(manifest.sprites['dread_eye'], 'linear')) ?? createBeholderSprite(),
-    poison_spider:
-      (await tryLoadManifestTexture(manifest.sprites['poison_spider'], 'linear')) ??
-      createPoisonSpiderSprite(),
-    cyclops:
-      (await tryLoadManifestTexture(manifest.sprites['cyclops'], 'linear')) ?? createCyclopsSprite(),
-    giant_spider:
-      (await tryLoadManifestTexture(manifest.sprites['giant_spider'], 'linear')) ??
-      createGiantSpiderSprite(),
-    dragon:
-      (await tryLoadManifestTexture(manifest.sprites['dragon'], 'linear')) ?? createDragonSprite(false),
+    druid_attack: druidAtkRaw ?? druid,
+    rat: ratRaw ?? createRatSprite(),
+    carrion_wyrm: carrionWyrmRaw ?? createRotwormSprite(),
+    skeleton: skeletonRaw ?? createSkeletonSprite(),
+    minotaur_archer: minotaurArcherRaw ?? createMinotaurArcherSprite(),
+    dread_eye: dreadEyeRaw ?? createBeholderSprite(),
+    poison_spider: poisonSpiderRaw ?? createPoisonSpiderSprite(),
+    cyclops: cyclopsRaw ?? createCyclopsSprite(),
+    giant_spider: giantSpiderRaw ?? createGiantSpiderSprite(),
+    dragon: dragonRaw ?? createDragonSprite(false),
     cinderlord,
-    cinderlord_attack:
-      (await tryLoadManifestTexture('/assets/sprites/cinderlord_attack.png', 'linear')) ??
-      cinderlord,
-    vampire:
-      (await tryLoadManifestTexture(manifest.sprites['vampire'], 'linear')) ?? createSkeletonSprite(),
-    necromancer:
-      (await tryLoadManifestTexture(manifest.sprites['necromancer'], 'linear')) ??
-      createSorcererSprite(),
-    banshee:
-      (await tryLoadManifestTexture(manifest.sprites['banshee'], 'linear')) ?? createSkeletonSprite(),
+    cinderlord_attack: cinderlordAtkRaw ?? cinderlord,
+    vampire: vampireRaw ?? createSkeletonSprite(),
+    necromancer: necromancerRaw ?? createSorcererSprite(),
+    banshee: bansheeRaw ?? createSkeletonSprite(),
     arch_lich: archLich,
-    arch_lich_attack:
-      (await tryLoadManifestTexture('/assets/sprites/arch_lich_attack.png', 'linear')) ?? archLich,
-    magma_elemental:
-      (await tryLoadManifestTexture(manifest.sprites['magma_elemental'], 'linear')) ??
-      createCyclopsSprite(),
-    venom_wyvern:
-      (await tryLoadManifestTexture(manifest.sprites['venom_wyvern'], 'linear')) ??
-      createDragonSprite(false),
+    arch_lich_attack: archLichAtkRaw ?? archLich,
+    magma_elemental: magmaElementalRaw ?? createCyclopsSprite(),
+    venom_wyvern: venomWyvernRaw ?? createDragonSprite(false),
     pyre_wyrm: pyreWyrm,
-    pyre_wyrm_attack:
-      (await tryLoadManifestTexture('/assets/sprites/pyre_wyrm_attack.png', 'linear')) ?? pyreWyrm,
-    hellhound:
-      (await tryLoadManifestTexture(manifest.sprites['hellhound'], 'linear')) ?? createRatSprite(),
-    shadow_warlock:
-      (await tryLoadManifestTexture(manifest.sprites['shadow_warlock'], 'linear')) ??
-      createSorcererSprite(),
+    pyre_wyrm_attack: pyreWyrmAtkRaw ?? pyreWyrm,
+    hellhound: hellhoundRaw ?? createRatSprite(),
+    shadow_warlock: shadowWarlockRaw ?? createSorcererSprite(),
     abyssal_overlord: abyssalOverlord,
-    abyssal_overlord_attack:
-      (await tryLoadManifestTexture('/assets/sprites/abyssal_overlord_attack.png', 'linear')) ??
-      abyssalOverlord,
-    propBarrel: await tryLoadManifestTexture('/assets/sprites/prop_barrel.png', 'linear'),
-    propCursedChest: await tryLoadManifestTexture('/assets/sprites/prop_cursed_chest.png', 'linear'),
-    propShrineHeal: await tryLoadManifestTexture('/assets/sprites/prop_shrine_heal.png', 'linear'),
-    propShrineFury: await tryLoadManifestTexture('/assets/sprites/prop_shrine_fury.png', 'linear'),
-    priestess_lyssa:
-      (await tryLoadManifestTexture(manifest.sprites['priestess_lyssa'], 'linear')) ??
-      createSorcererSprite(),
-    merchant_aldric:
-      (await tryLoadManifestTexture(
-        manifest.sprites['merchant_aldric'] ?? '/assets/sprites/merchant_aldric.png',
-        'linear',
-      )) ?? sorcerer,
-    cathedralBg: await tryLoadManifestTexture('/assets/sanctuary/ashgate_cathedral_bg.jpg', 'linear'),
-    tileFloor: (await tryLoadManifestTexture(manifest.tiles['floor'])) ?? createFloorTile('stone'),
-    tileMoss: (await tryLoadManifestTexture(manifest.tiles['moss'])) ?? createFloorTile('moss'),
-    tileDirt: (await tryLoadManifestTexture(manifest.tiles['dirt'])) ?? createFloorTile('dirt'),
-    tileGrate: (await tryLoadManifestTexture(manifest.tiles['grate'])) ?? createFloorTile('grate'),
-    tileWall: (await tryLoadManifestTexture(manifest.tiles['wall'])) ?? createObliqueWallTile(),
-    tileFloorNecropolis:
-      (await tryLoadManifestTexture(manifest.tiles['floor_necropolis'])) ?? createFloorTile('stone'),
-    tileMossNecropolis:
-      (await tryLoadManifestTexture(manifest.tiles['moss_necropolis'])) ?? createFloorTile('moss'),
-    tileWallNecropolis:
-      (await tryLoadManifestTexture(manifest.tiles['wall_necropolis'])) ?? createObliqueWallTile(),
-    tileFloorCaldera:
-      (await tryLoadManifestTexture(manifest.tiles['floor_caldera'])) ?? createFloorTile('dirt'),
-    tileWallCaldera:
-      (await tryLoadManifestTexture(manifest.tiles['wall_caldera'])) ?? createObliqueWallTile(),
-    tileFloorSanctum:
-      (await tryLoadManifestTexture(manifest.tiles['floor_sanctum'])) ?? createFloorTile('stone'),
-    tileGrateSanctum:
-      (await tryLoadManifestTexture(manifest.tiles['grate_sanctum'])) ?? createFloorTile('grate'),
-    tileWallSanctum:
-      (await tryLoadManifestTexture(manifest.tiles['wall_sanctum'])) ?? createObliqueWallTile(),
-    tileFloorHd: await tryLoadManifestTexture('/assets/tiles/floor_hd.png', 'linear'),
-    tileWallHd: await tryLoadManifestTexture('/assets/tiles/wall_hd.png', 'linear'),
-    tileFloorNecropolisHd: await tryLoadManifestTexture(
-      '/assets/tiles/floor_necropolis_hd.png',
-      'linear',
-    ),
-    tileWallNecropolisHd: await tryLoadManifestTexture(
-      '/assets/tiles/wall_necropolis_hd.png',
-      'linear',
-    ),
-    tileFloorCalderaHd: await tryLoadManifestTexture(
-      '/assets/tiles/floor_caldera_hd.png',
-      'linear',
-    ),
-    tileWallCalderaHd: await tryLoadManifestTexture(
-      '/assets/tiles/wall_caldera_hd.png',
-      'linear',
-    ),
-    tileFloorSanctumHd: await tryLoadManifestTexture(
-      '/assets/tiles/floor_sanctum_hd.png',
-      'linear',
-    ),
-    tileWallSanctumHd: await tryLoadManifestTexture(
-      '/assets/tiles/wall_sanctum_hd.png',
-      'linear',
-    ),
-    tileBrazierHd: await tryLoadManifestTexture('/assets/tiles/brazier_hd.png', 'linear'),
-    tileStairsDownHd: await tryLoadManifestTexture('/assets/tiles/stairs_down_hd.png', 'linear'),
-    tileGrateHd: await tryLoadManifestTexture('/assets/tiles/grate_hd.png', 'linear'),
-    tileMossHd: await tryLoadManifestTexture('/assets/tiles/moss_hd.png', 'linear'),
-    tileBlessingShrine: await tryLoadManifestTexture(manifest.tiles['blessing_shrine']),
-    vfxFirePlume: await tryLoadManifestTexture('/assets/vfx/fire_plume.png'),
-    vfxLightningBolt: await tryLoadManifestTexture('/assets/vfx/lightning_bolt.png'),
-    vfxSteelSlash: await tryLoadManifestTexture('/assets/vfx/steel_slash.png'),
-    vfxDeathSkull: await tryLoadManifestTexture('/assets/vfx/death_skull.png'),
-    vfxArcaneWall: await tryLoadManifestTexture('/assets/vfx/arcane_wall.png'),
-    vfxCastSigil: await tryLoadManifestTexture('/assets/vfx/cast_sigil.png'),
-    lootGold: await tryLoadManifestTexture('/assets/loot/loot_gold.png', 'linear'),
-    lootBag: await tryLoadManifestTexture('/assets/loot/loot_bag.png', 'linear'),
-    lootMeat: await tryLoadManifestTexture('/assets/loot/loot_meat.png', 'linear'),
-    corpseBones: await tryLoadManifestTexture('/assets/loot/corpse_bones.png', 'linear'),
-    dropHpPotion: await tryLoadManifestTexture('/assets/loot/drop_hp_potion.png', 'linear'),
-    dropMpPotion: await tryLoadManifestTexture('/assets/loot/drop_mp_potion.png', 'linear'),
-    dropRuneFire: await tryLoadManifestTexture('/assets/loot/drop_rune_fire.png', 'linear'),
-    dropRuneDeath: await tryLoadManifestTexture('/assets/loot/drop_rune_death.png', 'linear'),
+    abyssal_overlord_attack: abyssalOverlordAtkRaw ?? abyssalOverlord,
+    propBarrel,
+    propCursedChest,
+    propShrineHeal,
+    propShrineFury,
+    priestess_lyssa: priestessLyssaRaw ?? createSorcererSprite(),
+    merchant_aldric: merchantAldricRaw ?? sorcerer,
+    cathedralBg,
+    tileFloor: tileFloorRaw ?? createFloorTile('stone'),
+    tileMoss: tileMossRaw ?? createFloorTile('moss'),
+    tileDirt: tileDirtRaw ?? createFloorTile('dirt'),
+    tileGrate: tileGrateRaw ?? createFloorTile('grate'),
+    tileWall: tileWallRaw ?? createObliqueWallTile(),
+    tileFloorNecropolis: tileFloorNecropolisRaw ?? createFloorTile('stone'),
+    tileMossNecropolis: tileMossNecropolisRaw ?? createFloorTile('moss'),
+    tileWallNecropolis: tileWallNecropolisRaw ?? createObliqueWallTile(),
+    tileFloorCaldera: tileFloorCalderaRaw ?? createFloorTile('dirt'),
+    tileWallCaldera: tileWallCalderaRaw ?? createObliqueWallTile(),
+    tileFloorSanctum: tileFloorSanctumRaw ?? createFloorTile('stone'),
+    tileGrateSanctum: tileGrateSanctumRaw ?? createFloorTile('grate'),
+    tileWallSanctum: tileWallSanctumRaw ?? createObliqueWallTile(),
+    tileFloorHd,
+    tileWallHd,
+    tileFloorNecropolisHd,
+    tileWallNecropolisHd,
+    tileFloorCalderaHd,
+    tileWallCalderaHd,
+    tileFloorSanctumHd,
+    tileWallSanctumHd,
+    tileBrazierHd,
+    tileStairsDownHd,
+    tileGrateHd,
+    tileMossHd,
+    tileBlessingShrine,
+    vfxFirePlume,
+    vfxLightningBolt,
+    vfxSteelSlash,
+    vfxDeathSkull,
+    vfxArcaneWall,
+    vfxCastSigil,
+    lootGold,
+    lootBag,
+    lootMeat,
+    corpseBones,
+    dropHpPotion,
+    dropMpPotion,
+    dropRuneFire,
+    dropRuneDeath,
   };
 }

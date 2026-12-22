@@ -1,6 +1,34 @@
+import { getItemDef } from '../data/items';
+import { MONSTERS } from '../data/monsters';
 import type { BlessingId, ChosenVocationId, EquipmentSlot, VocationId } from '../data/types';
 import type { RunSummary } from '../sim/engine';
 import type { InventoryStack } from '../sim/types';
+
+/**
+ * Contract interface prepared for Phase B authoritative cloud backend (Supabase / Postgres).
+ * On run start, the backend escrows staged gear/blessings and returns a signed seed;
+ * on run end, deterministic simulation replay validates kills, XP, loot, and death.
+ */
+export interface AuthoritativeRunEscrowContract {
+  runId: string;
+  seed: number;
+  heroId: string;
+  floorNumber: number;
+  escrowedEquipment: Partial<Record<EquipmentSlot, string>>;
+  escrowedBackpack: InventoryStack[];
+  escrowedBlessings: BlessingId[];
+  issuedAt: number;
+}
+
+function clampFiniteInt(val: unknown, min: number, max: number, fallback: number): number {
+  if (typeof val !== 'number' || !Number.isFinite(val)) return fallback;
+  return Math.max(min, Math.min(max, Math.floor(val)));
+}
+
+function clampFiniteFloat(val: unknown, min: number, max: number, fallback: number): number {
+  if (typeof val !== 'number' || !Number.isFinite(val)) return fallback;
+  return Math.max(min, Math.min(max, val));
+}
 
 export type TouchControlsMode = 'auto' | 'on' | 'off';
 
@@ -10,7 +38,9 @@ export interface CharacterProfile {
   id: string;
   /** Globally unique character name used for live Sanctuary Hall & future friend invites */
   name: string;
-  /** Starts as 'adventurer' (Rookgaard Lv.1–7), permanently chosen at Level 8! */
+  /** Server-issued cryptographic ownership token proving ownership of `name` on WS join */
+  nameToken?: string;
+  /** Starts as 'adventurer' (Ashgate Novice Trial Lv.1–7), permanently chosen at Level 8! */
   vocationId: VocationId;
   cloakAccent: CloakAccentId;
   level: number;
@@ -72,10 +102,12 @@ export function getActiveCharacter(depot: DepotState): CharacterProfile | null {
 export function createNewCharacterProfile(
   name: string,
   cloakAccent: CloakAccentId = 'crimson',
+  nameToken?: string,
 ): CharacterProfile {
   return {
     id: `hero_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
     name: name.trim().slice(0, 18),
+    ...(nameToken ? { nameToken } : {}),
     vocationId: 'adventurer',
     cloakAccent,
     level: 1,
@@ -150,19 +182,28 @@ export function loadDepot(): DepotState {
     const rawStash = Array.isArray(parsed.stash) ? parsed.stash : base.stash;
     const stash: InventoryStack[] = [];
     for (const s of rawStash) {
+      if (!s || typeof s.itemId !== 'string') continue;
       const id = migrateItemId(s.itemId);
+      // Whitelist strictly against real item catalog & finite stack bounds
+      if (!getItemDef(id)) continue;
+      const count = clampFiniteInt(s.count, 1, 999, 0);
+      if (count <= 0) continue;
       const found = stash.find((x) => x.itemId === id);
-      if (found) found.count += s.count;
-      else stash.push({ itemId: id, count: s.count });
+      if (found) found.count = Math.min(999, found.count + count);
+      else stash.push({ itemId: id, count });
     }
 
     let characters: CharacterProfile[] = [];
     if (Array.isArray(parsed.characters)) {
       characters = parsed.characters
         .filter((c): c is CharacterProfile => Boolean(c && typeof c.name === 'string' && c.name.trim()))
+        .slice(0, 12)
         .map((c) => ({
-          id: typeof c.id === 'string' ? c.id : `hero_${Math.random().toString(36).slice(2, 8)}`,
+          id: typeof c.id === 'string' ? c.id.slice(0, 48) : `hero_${Math.random().toString(36).slice(2, 8)}`,
           name: c.name.trim().slice(0, 18),
+          ...(typeof c.nameToken === 'string' && c.nameToken.length >= 16
+            ? { nameToken: c.nameToken.slice(0, 96) }
+            : {}),
           vocationId: isValidVocation(c.vocationId) ? c.vocationId : 'adventurer',
           cloakAccent:
             c.cloakAccent === 'sapphire' ||
@@ -171,14 +212,14 @@ export function loadDepot(): DepotState {
             c.cloakAccent === 'obsidian'
               ? c.cloakAccent
               : 'crimson',
-          level: typeof c.level === 'number' && c.level >= 1 ? Math.floor(c.level) : 1,
-          xp: typeof c.xp === 'number' && c.xp >= 0 ? Math.floor(c.xp) : 0,
-          meleeSkill: typeof c.meleeSkill === 'number' ? c.meleeSkill : 16,
-          distanceSkill: typeof c.distanceSkill === 'number' ? c.distanceSkill : 14,
-          shieldingSkill: typeof c.shieldingSkill === 'number' ? c.shieldingSkill : 15,
-          magicLevel: typeof c.magicLevel === 'number' ? c.magicLevel : 5,
+          level: clampFiniteInt(c.level, 1, 200, 1),
+          xp: clampFiniteInt(c.xp, 0, 10_000_000, 0),
+          meleeSkill: clampFiniteFloat(c.meleeSkill, 1, 150, 16),
+          distanceSkill: clampFiniteFloat(c.distanceSkill, 1, 150, 14),
+          shieldingSkill: clampFiniteFloat(c.shieldingSkill, 1, 150, 15),
+          magicLevel: clampFiniteFloat(c.magicLevel, 1, 150, 5),
           activeTitle: typeof c.activeTitle === 'string' ? c.activeTitle.slice(0, 24) : '',
-          createdAt: typeof c.createdAt === 'number' ? c.createdAt : Date.now(),
+          createdAt: clampFiniteInt(c.createdAt, 0, Number.MAX_SAFE_INTEGER, Date.now()),
         }));
     } else if (
       typeof parsed.heroName === 'string' &&
@@ -218,13 +259,22 @@ export function loadDepot(): DepotState {
 
     const activeChar = characters.find((c) => c.id === activeCharacterId) ?? null;
 
+    const cleanBestiary: Record<string, number> = {};
+    if (parsed.bestiaryKills && typeof parsed.bestiaryKills === 'object') {
+      for (const [mid, cnt] of Object.entries(parsed.bestiaryKills)) {
+        if (MONSTERS[mid]) {
+          cleanBestiary[mid] = clampFiniteInt(cnt, 0, 999_999, 0);
+        }
+      }
+    }
+
     return {
       version: 1,
-      gold: typeof parsed.gold === 'number' ? parsed.gold : base.gold,
+      gold: clampFiniteInt(parsed.gold, 0, 9_999_999, base.gold),
       stash,
-      bestiaryKills: parsed.bestiaryKills ?? {},
+      bestiaryKills: cleanBestiary,
       discoveredRelics: Array.isArray(parsed.discoveredRelics)
-        ? parsed.discoveredRelics.filter((x): x is string => typeof x === 'string')
+        ? parsed.discoveredRelics.filter((x): x is string => typeof x === 'string' && Boolean(getItemDef(x)))
         : [],
       characters,
       activeCharacterId,

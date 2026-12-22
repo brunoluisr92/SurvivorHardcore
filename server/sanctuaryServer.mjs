@@ -1,24 +1,131 @@
 #!/usr/bin/env node
 /**
- * SurvivorHardcore — Zero-Dependency Real-Time Ashgate Temple Sanctuary Server
+ * SurvivorHardcore — Hardened Real-Time Ashgate Temple Sanctuary Server
  * Implements RFC 6455 WebSockets over Node built-in `http` + `crypto`.
- * Syncs real connected players walking, swapping vocations, chatting in yellow
- * overhead Tibia speech bubbles, and broadcasting Raid Boss / Extraction feats!
+ *
+ * Security & Anti-Cheat Hardening (Milestone 4.0):
+ *  - Persistent disk-backed unique hero name registry with cryptographic ownership tokens
+ *  - Server-bound WS identity (blocks hero impersonation & client-side rename bypass)
+ *  - Removed client-triggered global `announce` (blocks forged Hall Herald broadcasts)
+ *  - Origin allowlist, per-IP connection & HTTP/WS rate limits, idle timeouts,
+ *    pre-frame buffer caps, and strict RFC 6455 masking/FIN enforcement.
  *
  * Usage:
- *   npm run dev:server   (default ws://localhost:8787)
+ *   npm run dev:server   (default ws://127.0.0.1:8787)
  */
 import crypto from 'node:crypto';
+import fs from 'node:fs';
 import http from 'node:http';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 
 const PORT = Number(process.env.SANCTUARY_PORT || process.env.PORT || 8787);
+const HOST = process.env.SANCTUARY_HOST || '127.0.0.1';
 const WS_GUID = '258EAFA5-E914-47DA-95CA-C5AB0DC85B11';
 
+const MAX_CLIENTS = 200;
+const MAX_CLIENTS_PER_IP = 8;
+const MAX_BUFFER_BYTES = 65536;
+const MAX_FRAME_BYTES = 16384;
+const MAX_CLAIMED_NAMES = 50000;
+const IDLE_TIMEOUT_MS = 5 * 60 * 1000;
+
+const ALLOWED_ORIGINS = new Set(
+  (
+    process.env.SANCTUARY_ALLOWED_ORIGINS ||
+    'http://localhost:5173,http://127.0.0.1:5173,http://localhost:4173,http://127.0.0.1:4173'
+  )
+    .split(',')
+    .map((s) => s.trim())
+    .filter(Boolean),
+);
+
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
+const DATA_DIR = path.join(__dirname, 'data');
+const NAMES_FILE = path.join(DATA_DIR, 'names.json');
+
 let nextClientId = 1;
-/** @type {Map<string, { id: string; socket: import('node:net').Socket; peer: any; buffer: Buffer }>} */
+/** @type {Map<string, { id: string; ip: string; socket: import('node:net').Socket; peer: any; buffer: Buffer; lastSeen: number; chatTimes: number[]; moveTimes: number[]; profileTimes: number[] }>} */
 const clients = new Map();
-/** Registry of unique claimed hero names (lowercase key -> display name) for online play & friend adds */
+/** @type {Map<string, number>} */
+const connectionsByIp = new Map();
+/** @type {Map<string, number[]>} */
+const httpClaimRateByIp = new Map();
+
+/**
+ * Persistent unique hero name registry:
+ * lowercase key -> { name: string, tokenHash: string, claimedAt: number }
+ * @type {Map<string, { name: string; tokenHash: string; claimedAt: number }>}
+ */
 const claimedNames = new Map();
+
+function hashToken(token) {
+  return crypto.createHash('sha256').update(String(token)).digest('hex');
+}
+
+function loadPersistedNames() {
+  try {
+    if (!fs.existsSync(NAMES_FILE)) return;
+    const raw = JSON.parse(fs.readFileSync(NAMES_FILE, 'utf8'));
+    if (raw && typeof raw === 'object') {
+      for (const [key, entry] of Object.entries(raw)) {
+        if (entry && typeof entry.name === 'string' && typeof entry.tokenHash === 'string') {
+          claimedNames.set(key.toLowerCase(), {
+            name: entry.name.slice(0, 18),
+            tokenHash: entry.tokenHash,
+            claimedAt: Number(entry.claimedAt) || Date.now(),
+          });
+        }
+      }
+    }
+  } catch {
+    // Ignore corrupt local registry file cleanly
+  }
+}
+
+function savePersistedNames() {
+  try {
+    fs.mkdirSync(DATA_DIR, { recursive: true });
+    const obj = Object.fromEntries(claimedNames.entries());
+    const tmp = `${NAMES_FILE}.tmp`;
+    fs.writeFileSync(tmp, JSON.stringify(obj, null, 2), 'utf8');
+    fs.renameSync(tmp, NAMES_FILE);
+  } catch {
+    // Ignore disk persistence errors in restricted environments
+  }
+}
+
+loadPersistedNames();
+
+function isAllowedOrigin(origin) {
+  if (!origin) return true; // Direct non-browser health checks / curl
+  return ALLOWED_ORIGINS.has(origin);
+}
+
+function getCorsHeaders(origin) {
+  const allowOrigin = origin && ALLOWED_ORIGINS.has(origin) ? origin : 'http://localhost:5173';
+  return {
+    'Content-Type': 'application/json',
+    'Access-Control-Allow-Origin': allowOrigin,
+    'Access-Control-Allow-Methods': 'GET, POST, OPTIONS',
+    'Access-Control-Allow-Headers': 'Content-Type',
+    Vary: 'Origin',
+  };
+}
+
+function getClientIp(req) {
+  return String(req.socket.remoteAddress || '127.0.0.1');
+}
+
+function allowSlidingRate(timestamps, maxCount, windowMs) {
+  const now = Date.now();
+  while (timestamps.length > 0 && now - timestamps[0] > windowMs) {
+    timestamps.shift();
+  }
+  if (timestamps.length >= maxCount) return false;
+  timestamps.push(now);
+  return true;
+}
 
 function encodeWsFrame(payloadBuf, opcode = 0x1) {
   const len = payloadBuf.length;
@@ -65,7 +172,7 @@ function broadcast(obj, excludeId = null) {
 
 function sanitizeStr(val, maxLen, fallback = '') {
   if (typeof val !== 'string') return fallback;
-  return val.replace(/[\r\n\t]/g, ' ').trim().slice(0, maxLen) || fallback;
+  return val.replace(/[\r\n\t\x00-\x1f]/g, ' ').trim().slice(0, maxLen) || fallback;
 }
 
 function sanitizeVoc(v) {
@@ -76,7 +183,23 @@ function sanitizeFacing(f) {
   return f === 'up' || f === 'left' || f === 'right' ? f : 'down';
 }
 
+function resolveVerifiedHeroName(requestedName, nameToken, fallbackId) {
+  const cleaned = sanitizeStr(requestedName, 18, '');
+  if (!cleaned) return `Wanderer_${fallbackId.slice(-4)}`;
+  const key = cleaned.toLowerCase();
+  const record = claimedNames.get(key);
+  if (record) {
+    if (typeof nameToken === 'string' && nameToken.length >= 16 && hashToken(nameToken) === record.tokenHash) {
+      return record.name;
+    }
+    // Block impersonation of another player's claimed hero name!
+    return `Guest_${fallbackId.slice(-4)}`;
+  }
+  return cleaned;
+}
+
 function handleMessage(client, rawText) {
+  client.lastSeen = Date.now();
   let msg;
   try {
     msg = JSON.parse(rawText);
@@ -86,9 +209,10 @@ function handleMessage(client, rawText) {
   if (!msg || typeof msg.type !== 'string') return;
 
   if (msg.type === 'join') {
+    const verifiedName = resolveVerifiedHeroName(msg.name, msg.nameToken, client.id);
     client.peer = {
       id: client.id,
-      name: sanitizeStr(msg.name, 18, 'Adventurer'),
+      name: verifiedName,
       title: sanitizeStr(msg.title, 24, ''),
       vocationId: sanitizeVoc(msg.vocationId),
       isPromoted: Boolean(msg.isPromoted),
@@ -109,6 +233,7 @@ function handleMessage(client, rawText) {
   if (!client.peer) return;
 
   if (msg.type === 'move') {
+    if (!allowSlidingRate(client.moveTimes, 25, 1000)) return;
     client.peer.x = Math.max(100, Math.min(680, Number(msg.x) || client.peer.x));
     client.peer.y = Math.max(100, Math.min(460, Number(msg.y) || client.peer.y));
     client.peer.facing = sanitizeFacing(msg.facing);
@@ -128,7 +253,8 @@ function handleMessage(client, rawText) {
   }
 
   if (msg.type === 'profile') {
-    client.peer.name = sanitizeStr(msg.name, 18, client.peer.name);
+    if (!allowSlidingRate(client.profileTimes, 4, 1000)) return;
+    // Server-bound identity: clients can update vocation/title but CANNOT spoof or rename to another player's name!
     client.peer.title = sanitizeStr(msg.title, 24, '');
     client.peer.vocationId = sanitizeVoc(msg.vocationId);
     client.peer.isPromoted = Boolean(msg.isPromoted);
@@ -147,6 +273,7 @@ function handleMessage(client, rawText) {
   }
 
   if (msg.type === 'chat') {
+    if (!allowSlidingRate(client.chatTimes, 3, 2000)) return;
     const text = sanitizeStr(msg.text, 100, '');
     if (!text) return;
     broadcast(
@@ -161,20 +288,23 @@ function handleMessage(client, rawText) {
     return;
   }
 
-  if (msg.type === 'announce') {
-    const text = sanitizeStr(msg.text, 140, '');
-    if (!text) return;
-    broadcast({ type: 'hall_announce', text }, null);
-  }
+  // Client-triggered global `announce` is intentionally disabled to prevent forged Hall Herald broadcasts.
 }
 
 function processBuffer(client) {
   let buf = client.buffer;
   while (buf.length >= 2) {
+    const fin = (buf[0] & 0x80) !== 0;
     const opcode = buf[0] & 0x0f;
     const masked = (buf[1] & 0x80) !== 0;
     let payloadLen = buf[1] & 0x7f;
     let offset = 2;
+
+    // Enforce RFC 6455: client-to-server frames MUST be masked and non-fragmented
+    if (!masked || !fin) {
+      client.socket.destroy();
+      return;
+    }
 
     if (payloadLen === 126) {
       if (buf.length < 4) break;
@@ -186,32 +316,29 @@ function processBuffer(client) {
       offset = 10;
     }
 
-    if (payloadLen > 16384) {
+    if (payloadLen > MAX_FRAME_BYTES) {
       client.socket.destroy();
       return;
     }
 
-    const maskSize = masked ? 4 : 0;
-    if (buf.length < offset + maskSize + payloadLen) break;
+    if (buf.length < offset + 4 + payloadLen) break;
 
-    const maskKey = masked ? buf.subarray(offset, offset + 4) : null;
-    const dataStart = offset + maskSize;
+    const maskKey = buf.subarray(offset, offset + 4);
+    const dataStart = offset + 4;
     const payload = Buffer.from(buf.subarray(dataStart, dataStart + payloadLen));
-    if (maskKey) {
-      for (let i = 0; i < payload.length; i++) {
-        payload[i] ^= maskKey[i % 4];
-      }
+    for (let i = 0; i < payload.length; i++) {
+      payload[i] ^= maskKey[i % 4];
     }
 
     buf = buf.subarray(dataStart + payloadLen);
 
     if (opcode === 0x8) {
-      // Close frame
       client.socket.end();
       break;
     } else if (opcode === 0x9) {
-      // Ping -> Pong
       if (client.socket.writable) client.socket.write(encodeWsFrame(payload, 0xA));
+    } else if (opcode === 0xA) {
+      client.lastSeen = Date.now();
     } else if (opcode === 0x1) {
       handleMessage(client, payload.toString('utf8'));
     }
@@ -220,15 +347,16 @@ function processBuffer(client) {
 }
 
 const server = http.createServer((req, res) => {
-  const url = new URL(req.url || '/', `http://127.0.0.1:${PORT}`);
-  const corsHeaders = {
-    'Content-Type': 'application/json',
-    'Access-Control-Allow-Origin': '*',
-    'Access-Control-Allow-Methods': 'GET, POST, OPTIONS',
-    'Access-Control-Allow-Headers': 'Content-Type',
-  };
+  const origin = req.headers.origin;
+  const corsHeaders = getCorsHeaders(origin);
+  const url = new URL(req.url || '/', `http://${HOST}:${PORT}`);
 
   if (req.method === 'OPTIONS') {
+    if (!isAllowedOrigin(origin)) {
+      res.writeHead(403, corsHeaders);
+      res.end(JSON.stringify({ ok: false, reason: 'origin_denied' }));
+      return;
+    }
     res.writeHead(204, corsHeaders);
     res.end();
     return;
@@ -252,6 +380,20 @@ const server = http.createServer((req, res) => {
   }
 
   if (url.pathname === '/api/names/claim' && req.method === 'POST') {
+    if (!isAllowedOrigin(origin)) {
+      res.writeHead(403, corsHeaders);
+      res.end(JSON.stringify({ ok: false, reason: 'origin_denied' }));
+      return;
+    }
+    const ip = getClientIp(req);
+    const ipTimes = httpClaimRateByIp.get(ip) ?? [];
+    if (!allowSlidingRate(ipTimes, 12, 60_000)) {
+      res.writeHead(429, corsHeaders);
+      res.end(JSON.stringify({ ok: false, reason: 'rate_limited' }));
+      return;
+    }
+    httpClaimRateByIp.set(ip, ipTimes);
+
     let body = '';
     req.on('data', (chunk) => {
       body += chunk;
@@ -268,14 +410,28 @@ const server = http.createServer((req, res) => {
           res.end(JSON.stringify({ ok: false, reason: 'invalid' }));
           return;
         }
-        if (claimedNames.has(key) && claimedNames.get(key) !== raw) {
+        const existing = claimedNames.get(key);
+        if (existing) {
+          // Only allow re-confirming ownership if caller proves possession of the original token!
+          if (typeof parsed.token === 'string' && hashToken(parsed.token) === existing.tokenHash) {
+            res.writeHead(200, corsHeaders);
+            res.end(JSON.stringify({ ok: true, name: existing.name, token: parsed.token }));
+            return;
+          }
           res.writeHead(409, corsHeaders);
           res.end(JSON.stringify({ ok: false, reason: 'taken' }));
           return;
         }
-        claimedNames.set(key, raw);
+        if (claimedNames.size >= MAX_CLAIMED_NAMES) {
+          res.writeHead(503, corsHeaders);
+          res.end(JSON.stringify({ ok: false, reason: 'registry_full' }));
+          return;
+        }
+        const token = crypto.randomBytes(24).toString('hex');
+        claimedNames.set(key, { name: raw, tokenHash: hashToken(token), claimedAt: Date.now() });
+        savePersistedNames();
         res.writeHead(200, corsHeaders);
-        res.end(JSON.stringify({ ok: true, name: raw }));
+        res.end(JSON.stringify({ ok: true, name: raw, token }));
       } catch {
         res.writeHead(400, corsHeaders);
         res.end(JSON.stringify({ ok: false, reason: 'bad_json' }));
@@ -289,11 +445,17 @@ const server = http.createServer((req, res) => {
 });
 
 server.on('upgrade', (req, socket) => {
+  const origin = req.headers.origin;
   const key = req.headers['sec-websocket-key'];
-  if (!key) {
+  const ip = getClientIp(req);
+  const ipCount = connectionsByIp.get(ip) ?? 0;
+
+  if (!key || !isAllowedOrigin(origin) || clients.size >= MAX_CLIENTS || ipCount >= MAX_CLIENTS_PER_IP) {
+    socket.write('HTTP/1.1 403 Forbidden\r\nConnection: close\r\n\r\n');
     socket.destroy();
     return;
   }
+
   const accept = crypto
     .createHash('sha1')
     .update(key + WS_GUID)
@@ -307,10 +469,25 @@ server.on('upgrade', (req, socket) => {
   );
 
   const id = `player_${nextClientId++}`;
-  const client = { id, socket, peer: null, buffer: Buffer.alloc(0) };
+  const client = {
+    id,
+    ip,
+    socket,
+    peer: null,
+    buffer: Buffer.alloc(0),
+    lastSeen: Date.now(),
+    chatTimes: [],
+    moveTimes: [],
+    profileTimes: [],
+  };
   clients.set(id, client);
+  connectionsByIp.set(ip, ipCount + 1);
 
   socket.on('data', (chunk) => {
+    if (client.buffer.length + chunk.length > MAX_BUFFER_BYTES) {
+      socket.destroy();
+      return;
+    }
     client.buffer = Buffer.concat([client.buffer, chunk]);
     processBuffer(client);
   });
@@ -318,6 +495,9 @@ server.on('upgrade', (req, socket) => {
   const cleanup = () => {
     if (!clients.has(id)) return;
     clients.delete(id);
+    const prev = connectionsByIp.get(ip) ?? 1;
+    if (prev <= 1) connectionsByIp.delete(ip);
+    else connectionsByIp.set(ip, prev - 1);
     if (client.peer) {
       broadcast({ type: 'peer_leave', id }, id);
     }
@@ -326,6 +506,24 @@ server.on('upgrade', (req, socket) => {
   socket.on('error', cleanup);
 });
 
-server.listen(PORT, '127.0.0.1', () => {
-  console.log(`[SanctuaryServer] Listening on ws://127.0.0.1:${PORT} (health: /health)`);
+// Evict stale idle sockets cleanly every 60s
+setInterval(() => {
+  const now = Date.now();
+  for (const c of clients.values()) {
+    if (now - c.lastSeen > IDLE_TIMEOUT_MS) {
+      c.socket.destroy();
+    } else if (c.socket.writable) {
+      try {
+        c.socket.write(encodeWsFrame(Buffer.alloc(0), 0x9));
+      } catch {
+        // Ignore
+      }
+    }
+  }
+}, 60_000).unref();
+
+server.listen(PORT, HOST, () => {
+  console.log(
+    `[SanctuaryServer] Hardened WS listening on ws://${HOST}:${PORT} (${claimedNames.size} persisted hero names)`,
+  );
 });

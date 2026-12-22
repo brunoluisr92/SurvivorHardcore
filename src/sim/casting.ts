@@ -242,17 +242,10 @@ function resolveSmartSpellAim(
     }
 
     if (spell.shape === 'aoe_cursor') {
-      if (isDefaultAim) {
-        const fallback = sim.findNearestVisibleMonster(spell.range);
-        if (fallback) {
-          return {
-            targetX: fallback.x,
-            targetY: fallback.y,
-            aimAngle: Math.atan2(fallback.y - player.y, fallback.x - player.x),
-          };
-        }
-      } else {
-        const mag = findMagneticMonster(sim, rawAimX, rawAimY, spell.range, 0, 44);
+      // Target-First & Laptop-Friendly: prefer locked target, then cursor-magnetic target,
+      // then nearest visible monster in range before raw cursor coordinates!
+      if (!isDefaultAim) {
+        const mag = findMagneticMonster(sim, rawAimX, rawAimY, spell.range, 0, 56);
         if (mag) {
           return {
             targetX: mag.x,
@@ -261,7 +254,19 @@ function resolveSmartSpellAim(
           };
         }
       }
-      return { targetX: rawAimX, targetY: rawAimY, aimAngle: baseAngle };
+      const fallback = sim.findNearestVisibleMonster(spell.range);
+      if (fallback) {
+        return {
+          targetX: fallback.x,
+          targetY: fallback.y,
+          aimAngle: Math.atan2(fallback.y - player.y, fallback.x - player.x),
+        };
+      }
+      return {
+        targetX: player.x + Math.cos(baseAngle) * Math.min(spell.range, 96),
+        targetY: player.y + Math.sin(baseAngle) * Math.min(spell.range, 96),
+        aimAngle: baseAngle,
+      };
     }
 
     const mag = findMagneticMonster(sim, rawAimX, rawAimY, spell.range, isDefaultAim ? 0.36 : 0.22, 44);
@@ -381,7 +386,26 @@ export function tryCastSpell(
     const wallKind = spell.wallKind ?? 'magic_wall';
     const wildUp = player.upgradeStacks['wild_sustain'] ?? 0;
     const duration = wallKind === 'wild_growth' ? 9.0 * (1 + wildUp * 0.25) : 8.0;
-    const wall = sim.map.placeTempWall(targetX, targetY, duration, wallKind);
+    let wall = sim.map.placeTempWall(targetX, targetY, duration, wallKind);
+    if (!wall) {
+      // Laptop/trackpad fallback: if pointer sat on a wall or edge, place defensively between hero & nearest threat!
+      const threat = sim.getLockedTarget() ?? sim.findNearestVisibleMonster(spell.range + 40);
+      const fallbackAngle = threat
+        ? Math.atan2(threat.y - player.y, threat.x - player.x)
+        : player.aimAngle;
+      const tryDists = threat
+        ? [Math.max(40, Math.min(spell.range, Math.hypot(threat.x - player.x, threat.y - player.y) * 0.55)), 56, 84]
+        : [52, 80];
+      for (const d of tryDists) {
+        wall = sim.map.placeTempWall(
+          player.x + Math.cos(fallbackAngle) * d,
+          player.y + Math.sin(fallbackAngle) * d,
+          duration,
+          wallKind,
+        );
+        if (wall) break;
+      }
+    }
     if (!wall) {
       sim.emitCastFailed('blocked', 'BLOCKED!');
       return 'unavailable';

@@ -111,6 +111,7 @@ export function CharacterCreateScreen({
     if (submitting || nameStatus !== 'available' || !clean) return;
     setSubmitting(true);
 
+    let claimedToken: string | undefined;
     try {
       const res = await fetch(`${SERVER_HTTP_URL}/api/names/claim`, {
         method: 'POST',
@@ -123,11 +124,15 @@ export function CharacterCreateScreen({
         setSubmitting(false);
         return;
       }
+      if (res.ok) {
+        const data = (await res.json()) as { token?: string };
+        if (typeof data.token === 'string') claimedToken = data.token;
+      }
     } catch {
       // Offline mode — proceed cleanly with local creation
     }
 
-    const hero = createNewCharacterProfile(clean, cloakAccent);
+    const hero = createNewCharacterProfile(clean, cloakAccent, claimedToken);
     const next: DepotState = {
       ...depot,
       characters: [...depot.characters, hero],
@@ -554,107 +559,214 @@ export function CharacterCreateScreen({
             </div>
           </form>
         ) : (
-          /* MULTI-CHARACTER HERO ROSTER */
-          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(250px, 1fr))', gap: '14px' }}>
-            {depot.characters.map((hero) => {
-              const voc = getVocationDef(hero.vocationId);
-              const isSelected = hero.id === depot.activeCharacterId;
-              const promoted = depot.promotedVocations.includes(hero.vocationId);
-              return (
+          /* BALANCED 2-COLUMN MASTER-DETAIL HERO ROSTER (Zero Empty Void for 1-Hero Accounts!) */
+          (() => {
+            const focusedHero =
+              depot.characters.find((c) => c.id === depot.activeCharacterId) ?? depot.characters[0]!;
+            const focusedVoc = getVocationDef(focusedHero.vocationId);
+            const focusedPromoted = depot.promotedVocations.includes(focusedHero.vocationId);
+            return (
+              <div
+                style={{
+                  display: 'grid',
+                  gridTemplateColumns: 'minmax(250px, 320px) 1fr',
+                  gap: '20px',
+                  alignItems: 'stretch',
+                }}
+              >
+                {/* Left Column: Roster List + Forge New Hero */}
+                <div style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
+                  <div style={{ fontSize: '11px', fontWeight: 700, letterSpacing: '1.5px', color: '#f0c75e' }}>
+                    YOUR HEROES ({depot.characters.length})
+                  </div>
+                  {depot.characters.map((hero) => {
+                    const voc = getVocationDef(hero.vocationId);
+                    const isSelected = hero.id === focusedHero.id;
+                    const promoted = depot.promotedVocations.includes(hero.vocationId);
+                    return (
+                      <div
+                        key={hero.id}
+                        onClick={() => {
+                          const next: DepotState = {
+                            ...depot,
+                            activeCharacterId: hero.id,
+                            heroName: hero.name,
+                            activeTitle: hero.activeTitle,
+                            lastVocation: hero.vocationId,
+                          };
+                          saveDepot(next);
+                          onUpdateDepot(next);
+                        }}
+                        className={isSelected ? 'rpg-gold-frame' : 'rpg-well'}
+                        style={{
+                          padding: '10px 12px',
+                          display: 'flex',
+                          alignItems: 'center',
+                          gap: '12px',
+                          cursor: 'pointer',
+                          background: isSelected ? 'rgba(34, 24, 48, 0.92)' : 'rgba(16, 12, 22, 0.85)',
+                        }}
+                      >
+                        <div
+                          className="rpg-slot"
+                          style={{
+                            width: '50px',
+                            height: '50px',
+                            display: 'grid',
+                            placeItems: 'center',
+                            borderColor: voc.accentColor,
+                            flexShrink: 0,
+                          }}
+                        >
+                          <img
+                            src={`/assets/sprites/${hero.vocationId}.png`}
+                            onError={(e) => {
+                              (e.currentTarget as HTMLImageElement).src = '/assets/sprites/knight.png';
+                            }}
+                            alt={hero.name}
+                            style={{ width: '42px', height: '42px', objectFit: 'contain' }}
+                          />
+                        </div>
+                        <div style={{ flex: 1, minWidth: 0 }}>
+                          <div style={{ fontFamily: 'var(--font-title)', fontSize: '16px', color: '#fff6d6' }}>
+                            {hero.name}
+                          </div>
+                          <div style={{ fontSize: '11.5px', color: voc.accentColor, fontWeight: 600 }}>
+                            LV.{hero.level} • {promoted ? `★ ${voc.promotedName}` : voc.name}
+                          </div>
+                        </div>
+                        {depot.characters.length > 1 && (
+                          <button
+                            type="button"
+                            onClick={(ev) => {
+                              ev.stopPropagation();
+                              handleDeleteCharacter(hero.id);
+                            }}
+                            className="rpg-well"
+                            title="Delete character"
+                            style={{ padding: '6px 8px', color: '#f87171', fontSize: '11px', cursor: 'pointer' }}
+                          >
+                            ✕
+                          </button>
+                        )}
+                      </div>
+                    );
+                  })}
+
+                  <button
+                    type="button"
+                    onClick={() => setMode('create')}
+                    className="rpg-well"
+                    style={{
+                      padding: '12px',
+                      borderStyle: 'dashed',
+                      borderColor: 'rgba(200, 155, 60, 0.5)',
+                      color: '#f0c75e',
+                      fontSize: '12px',
+                      fontWeight: 700,
+                      cursor: 'pointer',
+                      textAlign: 'center',
+                    }}
+                  >
+                    + FORGE NEW LEVEL 1 HERO
+                  </button>
+                </div>
+
+                {/* Right Column: Sunlit Hall Showcase for Active Hero */}
                 <div
-                  key={hero.id}
-                  className="rpg-tarot-card"
+                  className="rpg-gold-frame"
                   style={{
-                    padding: '16px',
+                    padding: '22px',
                     display: 'flex',
                     flexDirection: 'column',
-                    gap: '10px',
-                    borderColor: isSelected ? '#f0c75e' : undefined,
+                    justifyContent: 'space-between',
+                    gap: '16px',
+                    backgroundImage:
+                      'linear-gradient(180deg, rgba(16,12,20,0.48) 0%, rgba(14,10,18,0.88) 72%, rgba(12,9,16,0.96) 100%), url(/assets/sanctuary/character_hall_bg.jpg)',
+                    backgroundSize: 'cover',
+                    backgroundPosition: 'center',
                   }}
                 >
-                  <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '20px', flexWrap: 'wrap' }}>
                     <div
-                      className="rpg-slot"
                       style={{
-                        width: '62px',
-                        height: '62px',
+                        width: '132px',
+                        height: '132px',
                         display: 'grid',
                         placeItems: 'center',
-                        borderColor: voc.accentColor,
-                        flexShrink: 0,
+                        background: 'radial-gradient(circle, rgba(212,164,66,0.22) 0%, transparent 72%)',
                       }}
                     >
                       <img
-                        src={`/assets/sprites/${hero.vocationId}.png`}
-                        onError={(e) => {
-                          (e.currentTarget as HTMLImageElement).src = '/assets/sprites/knight.png';
-                        }}
-                        alt={hero.name}
-                        style={{ width: '52px', height: '52px', objectFit: 'contain' }}
+                        src={`/assets/sprites/${focusedHero.vocationId}.png`}
+                        alt={focusedHero.name}
+                        style={{ height: '120px', width: 'auto', objectFit: 'contain', filter: 'drop-shadow(0 8px 14px rgba(0,0,0,0.85))' }}
                       />
                     </div>
-                    <div style={{ flex: 1, minWidth: 0 }}>
-                      <div
-                        style={{
-                          fontFamily: 'var(--font-title)',
-                          fontSize: '16px',
-                          color: '#fff6d6',
-                          whiteSpace: 'nowrap',
-                          overflow: 'hidden',
-                          textOverflow: 'ellipsis',
-                        }}
-                      >
-                        {hero.name}
+                    <div style={{ flex: 1, minWidth: '180px' }}>
+                      <div style={{ fontSize: '11px', fontWeight: 700, letterSpacing: '1.8px', color: focusedVoc.accentColor }}>
+                        {focusedPromoted ? `★ ${focusedVoc.promotedName.toUpperCase()}` : focusedVoc.name.toUpperCase()}
                       </div>
-                      <div style={{ fontSize: '12px', color: voc.accentColor, fontWeight: 600, marginTop: '2px' }}>
-                        LV.{hero.level} • {promoted ? `★ ${voc.promotedName}` : voc.name}
+                      <h2 style={{ fontFamily: 'var(--font-title)', fontSize: '28px', margin: '2px 0 6px', color: '#fff6d6' }}>
+                        {focusedHero.name}
+                      </h2>
+                      <div style={{ fontSize: '13px', color: '#dcd5e6', lineHeight: 1.4 }}>
+                        {focusedVoc.tagline}
                       </div>
-                      {hero.vocationId === 'adventurer' && (
-                        <div style={{ fontSize: '11px', color: '#f0c75e', marginTop: '2px' }}>
-                          {hero.level >= 8 ? '★ Ready for Oracle Vocation!' : `${8 - hero.level} levels to Vocation`}
-                        </div>
-                      )}
                     </div>
                   </div>
 
-                  <div style={{ display: 'flex', gap: '8px', marginTop: '4px' }}>
-                    <button
-                      type="button"
-                      onClick={() => handleSelectCharacter(hero)}
-                      className="rpg-gold-frame rpg-cta"
-                      style={{
-                        flex: 1,
-                        padding: '9px 12px',
-                        background: 'linear-gradient(180deg, #8b1e24 0%, #5a1015 100%)',
-                        color: '#fef08a',
-                        fontSize: '12px',
-                        fontWeight: 700,
-                        cursor: 'pointer',
-                      }}
-                    >
-                      PLAY HERO →
-                    </button>
-                    {depot.characters.length > 1 && (
-                      <button
-                        type="button"
-                        onClick={() => handleDeleteCharacter(hero.id)}
-                        className="rpg-well"
-                        title="Delete character"
-                        style={{
-                          padding: '9px 10px',
-                          color: '#f87171',
-                          fontSize: '12px',
-                          cursor: 'pointer',
-                        }}
-                      >
-                        ✕
-                      </button>
-                    )}
+                  <div
+                    className="rpg-well"
+                    style={{
+                      padding: '12px 14px',
+                      display: 'grid',
+                      gridTemplateColumns: 'repeat(4, 1fr)',
+                      gap: '10px',
+                      textAlign: 'center',
+                      fontSize: '12px',
+                    }}
+                  >
+                    <div>
+                      <div style={{ fontSize: '10px', color: '#9c92aa' }}>LEVEL</div>
+                      <strong style={{ color: '#fef08a', fontSize: '15px' }}>{focusedHero.level}</strong>
+                    </div>
+                    <div>
+                      <div style={{ fontSize: '10px', color: '#9c92aa' }}>MELEE / DIST</div>
+                      <strong style={{ color: '#fff', fontSize: '15px' }}>
+                        {Math.floor(focusedHero.meleeSkill)} / {Math.floor(focusedHero.distanceSkill)}
+                      </strong>
+                    </div>
+                    <div>
+                      <div style={{ fontSize: '10px', color: '#9c92aa' }}>SHIELDING</div>
+                      <strong style={{ color: '#93c5fd', fontSize: '15px' }}>{Math.floor(focusedHero.shieldingSkill)}</strong>
+                    </div>
+                    <div>
+                      <div style={{ fontSize: '10px', color: '#9c92aa' }}>MAGIC LVL</div>
+                      <strong style={{ color: '#c084fc', fontSize: '15px' }}>{Math.floor(focusedHero.magicLevel)}</strong>
+                    </div>
                   </div>
+
+                  <button
+                    type="button"
+                    onClick={() => handleSelectCharacter(focusedHero)}
+                    className="rpg-gold-frame rpg-cta"
+                    style={{
+                      padding: '14px 24px',
+                      background: 'linear-gradient(180deg, #9e1f26 0%, #5c0e14 100%)',
+                      color: '#fef08a',
+                      fontSize: '14px',
+                      fontWeight: 700,
+                      letterSpacing: '1.5px',
+                      cursor: 'pointer',
+                    }}
+                  >
+                    ENTER ASHGATE TEMPLE AS {focusedHero.name.toUpperCase()} →
+                  </button>
                 </div>
-              );
-            })}
-          </div>
+              </div>
+            );
+          })()
         )}
       </div>
     </div>

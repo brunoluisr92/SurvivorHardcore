@@ -46,6 +46,8 @@ interface HudOverlayProps {
   onEquipFromBackpack: (itemId: string) => void;
   onOpenShrine: () => void;
   onToggleMute: () => void;
+  controlsOpen: boolean;
+  onControlsOpenChange: (open: boolean) => void;
   onTogglePause: () => void;
 }
 
@@ -124,6 +126,8 @@ export function HudOverlay({
   onEquipFromBackpack,
   onOpenShrine,
   onToggleMute,
+  controlsOpen,
+  onControlsOpenChange,
   onTogglePause,
 }: HudOverlayProps) {
   const [panelOpen, setPanelOpen] = useState(!isCompactViewport);
@@ -163,9 +167,8 @@ export function HudOverlay({
     window.addEventListener('keydown', onKey, true);
     return () => window.removeEventListener('keydown', onKey, true);
   }, [hud.phase, chatOpen, onChatOpenChange, onSendChat]);
-  const [showControls, setShowControls] = useState(false);
   const [sideTab, setSideTab] = useState<'gear' | 'skills'>('gear');
-  const [hoveredItem, setHoveredItem] = useState<{ def: ItemDef; isFromBag: boolean } | null>(null);
+  const [hoveredItem, setHoveredItem] = useState<{ def: ItemDef; isFromBag: boolean; topPx: number } | null>(null);
   const [levelFlash, setLevelFlash] = useState(false);
   const prevLevelRef = useRef(hud.level);
   const minimapRef = useRef<HTMLCanvasElement | null>(null);
@@ -365,11 +368,15 @@ export function HudOverlay({
                     {hud.kills}
                   </span>
                   <span
-                    style={{ color: hud.foodTimer > 0 ? '#4ade80' : '#f87171', display: 'flex', alignItems: 'center', gap: '4px' }}
-                    title="Food regeneration timer — collect dropped Cheese/Meat/Ham to sustain HP & Mana regen!"
+                    style={{ color: hud.foodTimer > 0 ? '#4ade80' : '#f87171', display: 'flex', alignItems: 'center', gap: '4px', cursor: 'help' }}
+                    title={
+                      hud.foodTimer > 0
+                        ? `Fed Regen Active (${Math.ceil(hud.foodTimer)}s left): steadily regenerating HP & Mana. Collect dropped Cheese/Meat/Ham to extend!`
+                        : 'Hungry: HP & Mana food regen paused. Collect Cheese, Meat, or Ham from slain enemies or Barrels!'
+                    }
                   >
                     <img src="/assets/loot/loot_meat.png" alt="food" style={{ width: '15px', height: '15px', objectFit: 'contain' }} />
-                    {hud.foodTimer > 0 ? `${Math.ceil(hud.foodTimer)}s` : 'HUNGRY'}
+                    {hud.foodTimer > 0 ? `FED ${Math.ceil(hud.foodTimer)}s` : 'HUNGRY'}
                   </span>
                 </div>
               </div>
@@ -623,11 +630,11 @@ export function HudOverlay({
             <div style={{ display: 'flex', gap: '4px' }}>
               <button
                 type="button"
-                onClick={() => setShowControls((v) => !v)}
+                onClick={() => onControlsOpenChange(!controlsOpen)}
                 className="rpg-icon-btn"
-                title="Quick Controls Reference"
+                title="Quick Controls Reference (Pauses Game)"
               >
-                <HelpIcon size={14} color={showControls ? '#4ade80' : '#f0c75e'} />
+                <HelpIcon size={14} color={controlsOpen ? '#4ade80' : '#f0c75e'} />
               </button>
               <button
                 type="button"
@@ -655,32 +662,53 @@ export function HudOverlay({
               </button>
             </div>
 
-            {showControls && (
+            {controlsOpen && (
               <div
                 className="rpg-gold-frame"
                 style={{
-                  width: '260px',
-                  padding: '8px 10px',
-                  backgroundColor: 'rgba(18, 15, 23, 0.96)',
-                  fontFamily: 'var(--font-log)',
-                  fontSize: '15px',
+                  width: '295px',
+                  padding: '10px 12px',
+                  backgroundColor: 'rgba(15, 11, 21, 0.98)',
+                  fontFamily: 'var(--font-ui)',
+                  fontSize: '12px',
                   color: '#e2dce9',
-                  lineHeight: 1.25,
+                  lineHeight: 1.4,
+                  boxShadow: '0 10px 28px rgba(0,0,0,0.85)',
                 }}
               >
-                <div style={{ fontFamily: 'var(--font-pixel)', fontSize: '9px', color: 'var(--ui-gold-bright)', marginBottom: '4px' }}>
-                  QUICK CONTROLS
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '6px' }}>
+                  <span style={{ fontFamily: 'var(--font-title)', fontSize: '14px', fontWeight: 700, color: 'var(--ui-gold-bright)' }}>
+                    QUICK CONTROLS
+                  </span>
+                  <span style={{ fontSize: '10px', fontWeight: 700, color: '#4ade80', border: '1px solid #4ade80', padding: '1px 6px' }}>
+                    GAME PAUSED
+                  </span>
                 </div>
                 <div>• <strong>WASD / Arrows</strong>: Move &amp; Dodge</div>
                 <div>• <strong>LMB / TAB</strong>: Lock &amp; Cycle Target</div>
-                <div>• <strong>Mouse</strong>: Aim Waves &amp; Ground Runes</div>
-                <div>• <strong>SPACE / RMB</strong>: Primary Heal</div>
-                <div>• <strong>1–8</strong>: Combat Spells • <strong>SHIFT</strong>: Haste</div>
-                <div>• <strong>V</strong>: Cure Poison • <strong>F</strong>: Torchlight</div>
-                <div>• <strong>Q / E</strong>: HP / MP Potions</div>
-                <div>• <strong>Z / X / C</strong>: Death / Fireball / Wall Rune</div>
-                <div>• <strong>G / B</strong>: Frost Nova / Vitality Rune</div>
-                <div>• <strong>R</strong>: Quick-Swap Ring • <strong>ESC</strong>: Pause</div>
+                <div>• <strong>1–8</strong>: Combat Spells • <strong>SPACE / RMB</strong>: Heal</div>
+                <div>• <strong>Q / E</strong>: HP / MP Potions (<strong>[E]</strong> opens nearby Chests)</div>
+                <div>• <strong>X / C</strong>: Fireball / Arcane Wall Runes (auto-aims target)</div>
+                <div>• <strong>Walk Over</strong>: Drink Buff Shrines • <strong>Stand 0.6s</strong>: Unseal Chests</div>
+                <div>• <strong>V</strong>: Purify • <strong>F</strong>: Radiant Lantern • <strong>SHIFT</strong>: Haste</div>
+                <div>• <strong>ENTER</strong>: Toggle Chat • <strong>ESC</strong>: Pause Tome</div>
+                <button
+                  type="button"
+                  onClick={() => onControlsOpenChange(false)}
+                  className="rpg-gold-frame"
+                  style={{
+                    marginTop: '8px',
+                    width: '100%',
+                    padding: '6px 0',
+                    background: 'rgba(200,155,60,0.16)',
+                    color: '#fef08a',
+                    fontSize: '11px',
+                    fontWeight: 700,
+                    cursor: 'pointer',
+                  }}
+                >
+                  RESUME COMBAT
+                </button>
               </div>
             )}
 
@@ -735,7 +763,7 @@ export function HudOverlay({
                       style={{
                         position: 'absolute',
                         right: '222px',
-                        top: '112px',
+                        top: `${Math.max(40, Math.min(340, hoveredItem.topPx - 20))}px`,
                         width: '264px',
                         padding: '10px 12px',
                         backgroundColor: 'rgba(15, 11, 21, 0.98)',
@@ -883,9 +911,14 @@ export function HudOverlay({
                   <>
                     {/* Clean 6-Slot Visual Paper-Doll (matching Temple 1:1!) */}
                     <div>
-                      <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '9px', color: '#c4bcd0', marginBottom: '4px' }}>
+                      <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '11px', fontWeight: 700, color: '#d4cedb', marginBottom: '4px' }}>
                         <span>EQUIPMENT</span>
-                        <span style={{ color: '#e2dce9' }}>ARM {hud.stats.armor} • DEF {hud.stats.shieldDef}</span>
+                        <span
+                          style={{ color: '#f3d078', cursor: 'help' }}
+                          title="ARM reduces incoming physical hit damage; DEF determines Shield block strength against up to 2 surrounding attackers (3 for Elite Knight)."
+                        >
+                          ARM {hud.stats.armor} • DEF {hud.stats.shieldDef}
+                        </span>
                       </div>
                       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: '4px' }}>
                         {PAPER_DOLL_SLOTS.map((slot) => {
@@ -895,7 +928,9 @@ export function HudOverlay({
                             <div
                               key={slot}
                               className="rpg-slot"
-                              onMouseEnter={() => def && setHoveredItem({ def, isFromBag: false })}
+                              onMouseEnter={(e) =>
+                                def && setHoveredItem({ def, isFromBag: false, topPx: e.currentTarget.offsetTop })
+                              }
                               onMouseLeave={() => setHoveredItem(null)}
                               style={{
                                 height: '42px',
@@ -912,7 +947,7 @@ export function HudOverlay({
                                   style={{ width: '34px', height: '34px', objectFit: 'contain' }}
                                 />
                               ) : (
-                                <span style={{ fontSize: '9px', color: '#7c728d' }}>
+                                <span style={{ fontSize: '10px', color: '#8a809c' }}>
                                   {slot.slice(0, 4).toUpperCase()}
                                 </span>
                               )}
@@ -922,51 +957,104 @@ export function HudOverlay({
                       </div>
                     </div>
 
-                    <div>
-                      <div style={{ fontSize: '9px', color: '#b5acc2', marginBottom: '3px' }}>
-                        BACKPACK (CLICK GEAR TO EQUIP)
-                      </div>
-                      <div className="rpg-well" style={{ padding: '4px', maxHeight: '132px', overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: '3px' }}>
-                        {hud.backpack.map((stack) => {
-                          const def = getItemDef(stack.itemId);
-                          if (!def) return null;
-                          const isGear = def.category === 'equipment';
-                          return (
-                            <button
-                              key={stack.itemId}
-                              type="button"
-                              onClick={() => isGear && onEquipFromBackpack(stack.itemId)}
-                              onMouseEnter={() => setHoveredItem({ def, isFromBag: true })}
-                              onMouseLeave={() => setHoveredItem(null)}
-                              style={{
-                                background: isGear ? '#2f2838' : 'rgba(20,17,24,0.65)',
-                                border: isGear ? `1px solid ${RARITY_BORDER[def.rarity]}` : '1px solid #2b2633',
-                                padding: '3px 5px',
-                                display: 'flex',
-                                justifyContent: 'space-between',
-                                alignItems: 'center',
-                                fontSize: '9px',
-                                color: def.colorHex,
-                                cursor: isGear ? 'pointer' : 'help',
-                                textAlign: 'left',
-                              }}
-                            >
-                              <span style={{ display: 'flex', alignItems: 'center', gap: '5px', overflow: 'hidden' }}>
-                                <img
-                                  src={getItemIconUrl(stack.itemId)}
-                                  alt={def.name}
-                                  style={{ width: '18px', height: '18px', objectFit: 'contain', flexShrink: 0 }}
-                                />
-                                <span style={{ whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
-                                  {def.name}
-                                </span>
-                              </span>
-                              <span style={{ color: '#e2dce9', marginLeft: '4px' }}>x{stack.count}</span>
-                            </button>
-                          );
-                        })}
-                      </div>
-                    </div>
+                    {(() => {
+                      const gearStacks = hud.backpack.filter((s) => getItemDef(s.itemId)?.category === 'equipment');
+                      const supplyStacks = hud.backpack.filter((s) => getItemDef(s.itemId)?.category !== 'equipment');
+                      return (
+                        <div>
+                          {gearStacks.length > 0 && (
+                            <div style={{ marginBottom: '6px' }}>
+                              <div style={{ fontSize: '10.5px', fontWeight: 700, color: '#f3d078', marginBottom: '3px' }}>
+                                GEAR (CLICK TO EQUIP)
+                              </div>
+                              <div className="rpg-well" style={{ padding: '4px', maxHeight: '76px', overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: '3px' }}>
+                                {gearStacks.map((stack) => {
+                                  const def = getItemDef(stack.itemId);
+                                  if (!def) return null;
+                                  return (
+                                    <button
+                                      key={stack.itemId}
+                                      type="button"
+                                      onClick={() => onEquipFromBackpack(stack.itemId)}
+                                      onMouseEnter={(e) =>
+                                        setHoveredItem({ def, isFromBag: true, topPx: e.currentTarget.offsetTop + 180 })
+                                      }
+                                      onMouseLeave={() => setHoveredItem(null)}
+                                      style={{
+                                        background: '#2f2838',
+                                        border: `1px solid ${RARITY_BORDER[def.rarity]}`,
+                                        padding: '4px 6px',
+                                        display: 'flex',
+                                        justifyContent: 'space-between',
+                                        alignItems: 'center',
+                                        fontSize: '11px',
+                                        color: def.colorHex,
+                                        cursor: 'pointer',
+                                        textAlign: 'left',
+                                      }}
+                                    >
+                                      <span style={{ display: 'flex', alignItems: 'center', gap: '6px', overflow: 'hidden' }}>
+                                        <img
+                                          src={getItemIconUrl(stack.itemId)}
+                                          alt={def.name}
+                                          style={{ width: '18px', height: '18px', objectFit: 'contain', flexShrink: 0 }}
+                                        />
+                                        <span style={{ whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+                                          {def.name}
+                                        </span>
+                                      </span>
+                                      <span style={{ color: '#e2dce9', marginLeft: '4px' }}>x{stack.count}</span>
+                                    </button>
+                                  );
+                                })}
+                              </div>
+                            </div>
+                          )}
+
+                          <div style={{ fontSize: '10.5px', fontWeight: 700, color: '#c4bcd0', marginBottom: '3px' }}>
+                            SUPPLIES &amp; RUNES
+                          </div>
+                          <div className="rpg-well" style={{ padding: '4px', maxHeight: gearStacks.length > 0 ? '86px' : '128px', overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: '3px' }}>
+                            {supplyStacks.map((stack) => {
+                              const def = getItemDef(stack.itemId);
+                              if (!def) return null;
+                              return (
+                                <div
+                                  key={stack.itemId}
+                                  onMouseEnter={(e) =>
+                                    setHoveredItem({ def, isFromBag: true, topPx: e.currentTarget.offsetTop + 210 })
+                                  }
+                                  onMouseLeave={() => setHoveredItem(null)}
+                                  style={{
+                                    background: 'rgba(20,17,24,0.68)',
+                                    border: '1px solid #2b2633',
+                                    padding: '4px 6px',
+                                    display: 'flex',
+                                    justifyContent: 'space-between',
+                                    alignItems: 'center',
+                                    fontSize: '11px',
+                                    color: def.colorHex,
+                                    cursor: 'help',
+                                  }}
+                                >
+                                  <span style={{ display: 'flex', alignItems: 'center', gap: '6px', overflow: 'hidden' }}>
+                                    <img
+                                      src={getItemIconUrl(stack.itemId)}
+                                      alt={def.name}
+                                      style={{ width: '18px', height: '18px', objectFit: 'contain', flexShrink: 0 }}
+                                    />
+                                    <span style={{ whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+                                      {def.name}
+                                    </span>
+                                  </span>
+                                  <span style={{ color: '#e2dce9', marginLeft: '4px' }}>x{stack.count}</span>
+                                </div>
+                              );
+                            })}
+                          </div>
+                        </div>
+                      );
+                    })()}
                   </>
                 ) : (
                   <div style={{ display: 'flex', flexDirection: 'column', gap: '7px' }}>
@@ -1123,18 +1211,55 @@ export function HudOverlay({
             ) : (
               <div
                 style={{
-                  fontSize: '10px',
-                  color: 'rgba(220, 213, 230, 0.55)',
-                  paddingLeft: '8px',
-                  textShadow: '0 1px 3px #000',
+                  fontSize: '11px',
+                  color: '#e2dce9',
+                  background: 'rgba(12, 9, 18, 0.72)',
+                  border: '1px solid rgba(200,155,60,0.32)',
+                  padding: '2px 8px',
+                  textShadow: '0 1px 2px #000',
                 }}
               >
-                Press [Enter] to chat
+                Press <strong>[Enter]</strong> to chat
               </div>
             )}
           </div>
         )}
       </div>
+
+      {/* Unmistakable Shield Break Alert Banner when surrounded by 3+ enemies */}
+      {hud.phase === 'playing' && hud.shieldedHitsThisCycle > hud.stats.maxShieldTargets && (
+        <div
+          style={{
+            position: 'fixed',
+            left: '50%',
+            bottom: touchControlsActive ? '126px' : '158px',
+            transform: 'translateX(-50%)',
+            zIndex: 19,
+            pointerEvents: 'none',
+          }}
+        >
+          <div
+            style={{
+              padding: '6px 16px',
+              background: 'rgba(127, 29, 29, 0.94)',
+              border: '1.5px solid #f87171',
+              color: '#fef08a',
+              fontFamily: 'var(--font-title)',
+              fontSize: '13px',
+              fontWeight: 700,
+              letterSpacing: '0.8px',
+              display: 'inline-flex',
+              alignItems: 'center',
+              gap: '7px',
+              boxShadow: '0 0 22px rgba(239, 68, 68, 0.75)',
+              whiteSpace: 'nowrap',
+            }}
+          >
+            <ShieldIcon size={14} color="#fecaca" />
+            SHIELD SHATTERED! MOVE AWAY FROM THE SWARM!
+          </div>
+        </div>
+      )}
 
       {/* Proximity Interact Banner for Cursed Strongboxes & Dungeon Buff Shrines */}
       {hud.nearestPropLabel && hud.phase === 'playing' && (

@@ -297,7 +297,11 @@ export class GameRenderer {
   }
 
   private buildMapLayers(sim: GameSimulation): void {
-    this.floorLayer.removeChildren();
+    const oldFloor = this.floorLayer.removeChildren();
+    for (const child of oldFloor) {
+      child.destroy({ children: true });
+    }
+    this.descentStairsSprite = null;
     for (const ws of this.wallSprites) {
       this.ySortedLayer.removeChild(ws);
       ws.destroy();
@@ -463,12 +467,6 @@ export class GameRenderer {
       }
       this.ySortedLayer.addChild(container);
       this.brazierEntries.push({ container, gfx, sprite, x: torch.x, y: torch.y, phase: torch.flickerPhase });
-    }
-
-    if (this.descentStairsSprite) {
-      this.floorLayer.removeChild(this.descentStairsSprite);
-      this.descentStairsSprite.destroy();
-      this.descentStairsSprite = null;
     }
 
     // Create player sprite

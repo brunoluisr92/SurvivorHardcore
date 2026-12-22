@@ -12,6 +12,7 @@ raw-assets/
 .env.local
 *.log
 npm-debug.log*
+server/data/
 
 # OS / Editor
 .DS_Store
