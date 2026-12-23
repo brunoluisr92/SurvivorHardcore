@@ -3380,9 +3380,19 @@ export class GameRenderer {
       const mDef = getMonsterDef(m.defId);
       const baseHeight = m.isBoss
         ? 118
-        : Math.max(46, Math.min(84, Math.round(mDef.spriteSize * 0.94)));
+        : m.defId === 'rat'
+          ? 36
+          : m.defId === 'poison_spider'
+            ? 38
+            : Math.max(46, Math.min(84, Math.round(mDef.spriteSize * 0.94)));
       const targetHeight = !m.isBoss && m.eliteAffix ? Math.round(baseHeight * 1.12) : baseHeight;
-      const mScale = targetHeight / Math.max(1, entry.sprite.texture.height);
+      // Lock scale to idle texture dimensions (idle + attack share identical pixel scale from chroma_cut)
+      // and clamp wide quadruped/arachnid footprints so vermin never tower horizontally over humanoids.
+      const idleTex = this.getMonsterTexture(m.defId, false);
+      const idleH = Math.max(1, idleTex.height);
+      const idleW = Math.max(1, idleTex.width);
+      const maxWidthRatio = m.isBoss ? 1.42 : 1.32;
+      const mScale = Math.min(targetHeight / idleH, (targetHeight * maxWidthRatio) / idleW);
       const hitPunch = m.hitFlashTimer > 0 ? 1.13 : m.telegraph ? 1 + telegraphProg * 0.08 : 1.0;
       entry.container.x = m.x + offsetX;
       entry.container.y = m.y + offsetY;
@@ -3404,9 +3414,8 @@ export class GameRenderer {
           ? m.attackAngle
           : undefined;
       const rawFaceLeft = aimAngle !== undefined ? Math.cos(aimAngle) < 0 : m.facing === 'left';
-      const isLeftDrawn =
-        m.defId === 'carrion_wyrm' || m.defId === 'poison_spider' || m.defId === 'giant_spider';
-      const flipX = isLeftDrawn ? !rawFaceLeft : rawFaceLeft;
+      // All Wave 5.1B remastered monster sprites face right natively.
+      const flipX = rawFaceLeft;
 
       entry.sprite.y = -mbob;
       entry.sprite.scale.set(
