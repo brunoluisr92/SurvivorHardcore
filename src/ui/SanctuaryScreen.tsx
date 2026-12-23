@@ -5,6 +5,7 @@ import {
   PROMOTION_COST,
   PROMOTION_PASSIVES,
 } from '../data/blessings';
+import { TEMPLE_EMOTES, type TempleEmoteId } from '../data/bounties';
 import { FLOORS } from '../data/floors';
 import { getDailyGauntletSpec, type GauntletLeaderboardEntry } from '../data/gauntlet';
 import { getKarmaTier } from '../data/graves';
@@ -13,6 +14,7 @@ import { getMonsterDef } from '../data/monsters';
 import { ABYSSAL_SEAL_LIST, computeSealModifiers, MAX_ACTIVE_SEALS } from '../data/seals';
 import { getItemRelicSet } from '../data/sets';
 import { getSpellDef } from '../data/spells';
+import { reportVerifiedHeraldMilestone } from '../sanctuary/bountyService';
 import { claimOnlineTributes } from '../sanctuary/graveService';
 import type {
   AbyssalSealId,
@@ -30,6 +32,7 @@ import {
 import {
   HybridSanctuaryTransport,
   type SanctuaryChatMessage,
+  type SanctuaryPeer,
   type SanctuaryPresenceTransport,
   type SanctuaryStationId,
 } from '../sanctuary/sanctuaryTransport';
@@ -38,10 +41,13 @@ import {
   addItemToStash,
   applyCharacterVocationChoice,
   type CloakAccentId,
+  decodeRecoveryRune,
+  encodeRecoveryRune,
   getActiveCharacter,
   hasActiveGauntletCrown,
   removeItemFromStash,
   saveDepot,
+  setActiveCharacterBlessings,
   type DepotState,
 } from '../storage/persistence';
 import { BaroqueCorners } from './BaroqueFrame';
@@ -143,7 +149,11 @@ export function SanctuaryScreen({
   const [activeDrawer, setActiveDrawer] = useState<DrawerId>(initialDrawer);
   const [bestiaryTab, setBestiaryTab] = useState<'monsters' | 'codex'>('monsters');
   const [selectedSeals, setSelectedSeals] = useState<AbyssalSealId[]>([]);
-  const [mobileChatOpen, setMobileChatOpen] = useState(false);
+  const [chatExpanded, setChatExpanded] = useState(false);
+  const [inspectedPeer, setInspectedPeer] = useState<SanctuaryPeer | null>(null);
+  const [showRecoveryModal, setShowRecoveryModal] = useState(false);
+  const [recoveryInput, setRecoveryInput] = useState('');
+  const [recoveryFeedback, setRecoveryFeedback] = useState('');
   const [nearestStation, setNearestStation] = useState<SanctuaryStationZone | null>(null);
   const [chatInput, setChatInput] = useState('');
   const [chatMessages, setChatMessages] = useState<SanctuaryChatMessage[]>([]);
@@ -260,10 +270,10 @@ export function SanctuaryScreen({
   const buyBlessing = (blessingId: BlessingId) => {
     const def = BLESSING_LIST.find((b) => b.id === blessingId);
     if (!def || depot.activeBlessings.includes(blessingId) || depot.gold < def.cost) return;
+    const withBlessings = setActiveCharacterBlessings(depot, [...depot.activeBlessings, blessingId]);
     const next: DepotState = {
-      ...depot,
+      ...withBlessings,
       gold: depot.gold - def.cost,
-      activeBlessings: [...depot.activeBlessings, blessingId],
     };
     saveDepot(next);
     onUpdateDepot(next);
@@ -361,11 +371,25 @@ export function SanctuaryScreen({
       activeChar?.nameToken,
       hasKarmaHalo,
       hasGauntletCrown,
+      {
+        level: activeHeroLevel,
+        cloakAccent: activeChar?.cloakAccent ?? 'crimson',
+        karma: depot.consecrationKarma,
+        bestFloor: depot.unlockedMaxFloor,
+        weaponId: stagedEquipment.weapon ?? '',
+        armorId: stagedEquipment.armor ?? '',
+      },
     );
   }, [
     activeChar?.vocationId,
     activeChar?.nameToken,
+    activeChar?.cloakAccent,
+    activeHeroLevel,
     depot.lastVocation,
+    depot.consecrationKarma,
+    depot.unlockedMaxFloor,
+    stagedEquipment.weapon,
+    stagedEquipment.armor,
     activeHeroName,
     displayedTitle,
     depot.promotedVocations,
@@ -374,10 +398,10 @@ export function SanctuaryScreen({
     hasGauntletCrown,
   ]);
 
-  // Claim any online Consecration Gold tributes atomically without overwriting concurrent Vault/Forge edits!
+  // Claim any online Consecration Gold tributes atomically and credit the actual rescuer(s)!
   useEffect(() => {
     let cancelled = false;
-    void claimOnlineTributes(activeHeroName, activeChar?.nameToken).then((tributeGold) => {
+    void claimOnlineTributes(activeHeroName, activeChar?.nameToken).then(({ gold: tributeGold, consecrators }) => {
       if (cancelled || tributeGold <= 0) return;
       onUpdateDepot((prev) => {
         const next: DepotState = {
@@ -387,8 +411,10 @@ export function SanctuaryScreen({
         saveDepot(next);
         return next;
       });
+      const helperText =
+        consecrators.length > 0 ? consecrators.join(', ') : 'A fellow adventurer';
       transportRef.current?.broadcastAnnouncement(
-        `A fellow adventurer consecrated your Fallen Hero Grave — +${tributeGold} gp tribute delivered to your Vault!`,
+        `${helperText} consecrated your Fallen Hero Grave — +${tributeGold} gp tribute delivered to your Vault!`,
       );
     });
     return () => {
@@ -411,6 +437,7 @@ export function SanctuaryScreen({
     let rafId = 0;
 
     const transport = new HybridSanctuaryTransport(depot.runHistory);
+    transport.setMutedPlayers(depot.mutedPlayers ?? []);
     transportRef.current = transport;
     setChatMessages([...transport.getMessages()]);
     setPeerCount(transport.getHallCount());
@@ -447,7 +474,8 @@ export function SanctuaryScreen({
 
       if (e.code === 'Enter' && activeDrawerRef.current === null) {
         e.preventDefault();
-        chatInputRef.current?.focus();
+        setChatExpanded(true);
+        window.setTimeout(() => chatInputRef.current?.focus(), 0);
         return;
       }
 
@@ -491,13 +519,29 @@ export function SanctuaryScreen({
         activeChar?.nameToken,
         hasKarmaHalo,
         hasGauntletCrown,
+        {
+          level: activeHeroLevel,
+          cloakAccent: activeChar?.cloakAccent ?? 'crimson',
+          karma: depot.consecrationKarma,
+          bestFloor: depot.unlockedMaxFloor,
+          weaponId: stagedEquipment.weapon ?? '',
+          armorId: stagedEquipment.armor ?? '',
+        },
       );
 
       const canvas = renderer.getCanvas();
       onCanvasClick = (ev: MouseEvent) => {
         if (activeDrawerRef.current !== null) return;
         const rect = canvas.getBoundingClientRect();
-        const station = renderer.pickStationAtScreen(ev.clientX - rect.left, ev.clientY - rect.top);
+        const sx = ev.clientX - rect.left;
+        const sy = ev.clientY - rect.top;
+        const pickedPeer = renderer.pickPeerAtScreen(sx, sy, transport.getPeers());
+        if (pickedPeer) {
+          setInspectedPeer(pickedPeer);
+          return;
+        }
+        setInspectedPeer(null);
+        const station = renderer.pickStationAtScreen(sx, sy);
         if (station) {
           activateStationRef.current(station);
         }
@@ -808,8 +852,8 @@ export function SanctuaryScreen({
                     : vocationId === 'adventurer'
                       ? `LV.${activeHeroLevel}/8`
                       : depot.promotedVocations.includes(vocationId)
-                        ? `★${voc.name.slice(0, 3).toUpperCase()}`
-                        : voc.name.slice(0, 3).toUpperCase(),
+                        ? `★${voc.name.toUpperCase()}`
+                        : voc.name.toUpperCase(),
                 },
                 { id: 'blessings' as const, label: 'BLESSINGS', badge: `${depot.activeBlessings.length}/3` },
                 {
@@ -887,8 +931,32 @@ export function SanctuaryScreen({
             })}
           </div>
 
-          {/* Right: Music Toggle + Vault Gold + Direct Catacombs Descent CTA */}
+          {/* Right: Music Toggle + Recovery Rune + Vault Gold + Direct Catacombs Descent CTA */}
           <div style={{ display: 'flex', alignItems: 'center', gap: '6px', flexShrink: 0 }}>
+            <button
+              type="button"
+              onClick={() => {
+                setRecoveryFeedback('');
+                setRecoveryInput('');
+                setShowRecoveryModal(true);
+              }}
+              className="rpg-btn-iron"
+              title="Hero Recovery Rune — Export or Restore your Vault, Name Token & Heroes across browsers"
+              style={{
+                padding: '6px 8px',
+                fontFamily: 'var(--font-title)',
+                fontSize: '9px',
+                fontWeight: 700,
+                color: '#d4a857',
+                display: 'inline-flex',
+                alignItems: 'center',
+                gap: '4px',
+                whiteSpace: 'nowrap',
+              }}
+            >
+              <ShieldIcon size={11} color="#d4a857" />
+              RUNE
+            </button>
             {onToggleMusic && (
               <button
                 type="button"
@@ -918,50 +986,109 @@ export function SanctuaryScreen({
               <span style={{ fontSize: '11px', fontWeight: 700, color: 'var(--ui-gold-bright)' }}>{depot.gold.toLocaleString()} gp</span>
             </div>
 
-            <button
-              type="button"
-              onClick={() => setActiveDrawer('stairs')}
-              className="rpg-btn-crimson rpg-cta"
-              style={{
-                padding: '7px 12px',
-                fontFamily: 'var(--font-title)',
-                fontSize: '9.5px',
-                fontWeight: 700,
-                letterSpacing: '0.8px',
-                display: 'inline-flex',
-                alignItems: 'center',
-                gap: '6px',
-                whiteSpace: 'nowrap',
-              }}
-            >
-              <SwordIcon size={11} color="#f0d794" />
-              {selectedSeals.length > 0
-                ? `DESCEND (-${selectedFloor} • ${selectedSeals.length} SEAL${selectedSeals.length > 1 ? 'S' : ''}) →`
-                : `DESCEND (-${selectedFloor}) →`}
-            </button>
+            {(() => {
+              const riskedNoAoL = riskedItemCount > 0 && stagedEquipment.amulet !== 'amulet_of_loss';
+              const readinessHint = riskedNoAoL
+                ? 'Risking relics without an Amulet of Loss!'
+                : canAwakenAtOracle
+                  ? 'Level 8 Oracle Awakening ready!'
+                  : depot.forge.bossEmbers > 0
+                    ? `${depot.forge.bossEmbers} unspent Boss Ember(s) at the Forge`
+                    : 'Choose Descent Floor & Abyssal Seals';
+              return (
+                <button
+                  type="button"
+                  onClick={() => setActiveDrawer('stairs')}
+                  title={readinessHint}
+                  className="rpg-btn-crimson rpg-cta"
+                  style={{
+                    padding: '7px 12px',
+                    fontFamily: 'var(--font-title)',
+                    fontSize: '9.5px',
+                    fontWeight: 700,
+                    letterSpacing: '0.8px',
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    gap: '6px',
+                    whiteSpace: 'nowrap',
+                  }}
+                >
+                  <SwordIcon size={11} color="#f0d794" />
+                  <span>
+                    {selectedSeals.length > 0
+                      ? `DESCEND (-${selectedFloor} • ${selectedSeals.length}S)`
+                      : `DESCEND (-${selectedFloor})`}
+                  </span>
+                  {riskedNoAoL && (
+                    <span
+                      style={{
+                        fontFamily: 'var(--font-ui)',
+                        fontSize: '8px',
+                        padding: '1px 4px',
+                        background: 'rgba(127,29,29,0.9)',
+                        border: '1px solid #facc15',
+                        color: '#fef08a',
+                      }}
+                    >
+                      NO AoL
+                    </span>
+                  )}
+                  {!riskedNoAoL && canAwakenAtOracle && (
+                    <span
+                      style={{
+                        fontFamily: 'var(--font-ui)',
+                        fontSize: '8px',
+                        padding: '1px 4px',
+                        background: 'rgba(138,98,28,0.85)',
+                        border: '1px solid #fef08a',
+                        color: '#fef08a',
+                      }}
+                    >
+                      LV.8!
+                    </span>
+                  )}
+                </button>
+              );
+            })()}
           </div>
         </div>
       </header>
 
-      {/* BOTTOM-LEFT: INTERACTIVE SANCTUARY GATHERING CHAT BOX (collapsible on touch/mobile so it never collides with joystick!) */}
-      {touchControlsActive && !mobileChatOpen ? (
-        <button
-          type="button"
-          onClick={() => setMobileChatOpen(true)}
-          className="rpg-iron-panel"
+      {/* BOTTOM-LEFT: COLLAPSIBLE SANCTUARY CHAT + TEMPLE EMOTES (auto-minimized when solo so cathedral stays clean!) */}
+      {!chatExpanded && (touchControlsActive || (connectionMode === 'online' && peerCount <= 1) || connectionMode === 'local') ? (
+        <div
           style={{
             position: 'fixed',
             left: '14px',
             bottom: '14px',
             zIndex: 12,
-            padding: '7px 12px',
-            fontSize: '9px',
-            color: '#fef08a',
-            cursor: 'pointer',
+            display: 'flex',
+            alignItems: 'center',
+            gap: '6px',
           }}
         >
-          CHAT ({peerCount})
-        </button>
+          <button
+            type="button"
+            onClick={() => setChatExpanded(true)}
+            className="rpg-cathedral-bar"
+            style={{
+              padding: '7px 12px',
+              fontSize: '10px',
+              fontWeight: 700,
+              color: '#f0d794',
+              cursor: 'pointer',
+              display: 'inline-flex',
+              alignItems: 'center',
+              gap: '7px',
+            }}
+          >
+            <span style={{ color: connectionMode === 'online' ? '#72b586' : '#7ba7cf' }}>●</span>
+            <span>
+              CHAT ({connectionMode === 'online' ? `ONLINE • ${peerCount}` : `LOCAL • ${peerCount}`})
+            </span>
+            {!touchControlsActive && <span className="rpg-keycap" style={{ fontSize: '8.5px' }}>ENTER</span>}
+          </button>
+        </div>
       ) : (
       <aside
         className="rpg-cathedral-bar"
@@ -979,24 +1106,6 @@ export function SanctuaryScreen({
         }}
       >
         <BaroqueCorners size={12} />
-        {touchControlsActive && (
-          <button
-            type="button"
-            onClick={() => setMobileChatOpen(false)}
-            style={{
-              position: 'absolute',
-              top: '4px',
-              right: '6px',
-              background: 'none',
-              border: 'none',
-              color: '#c84b3e',
-              fontSize: '10px',
-              cursor: 'pointer',
-            }}
-          >
-            ✕
-          </button>
-        )}
         <div
           style={{
             display: 'flex',
@@ -1007,21 +1116,60 @@ export function SanctuaryScreen({
             fontWeight: 700,
             letterSpacing: '0.9px',
             color: 'var(--ui-gold-bright)',
-            padding: touchControlsActive ? '0 24px 0 2px' : '0 2px',
+            padding: '0 2px',
+            gap: '6px',
           }}
         >
           <span>SANCTUARY CHAT</span>
-          <span
-            style={{
-              fontFamily: 'var(--font-ui)',
-              color: connectionMode === 'online' ? '#72b586' : '#7ba7cf',
-              fontSize: '8.5px',
-            }}
-          >
-            {connectionMode === 'online'
-              ? `● ONLINE • ${peerCount} PLAYER${peerCount === 1 ? '' : 'S'}`
-              : `● LOCAL HALL • ${peerCount}`}
-          </span>
+          <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+            <span
+              style={{
+                fontFamily: 'var(--font-ui)',
+                color: connectionMode === 'online' ? '#72b586' : '#7ba7cf',
+                fontSize: '8.5px',
+              }}
+            >
+              {connectionMode === 'online'
+                ? `● ONLINE • ${peerCount} PLAYER${peerCount === 1 ? '' : 'S'}`
+                : `● LOCAL HALL • ${peerCount}`}
+            </span>
+            <button
+              type="button"
+              onClick={() => setChatExpanded(false)}
+              title="Minimize Sanctuary Chat"
+              style={{
+                background: 'none',
+                border: 'none',
+                color: '#c89b3c',
+                fontSize: '11px',
+                cursor: 'pointer',
+                padding: '0 2px',
+              }}
+            >
+              —
+            </button>
+          </div>
+        </div>
+
+        {/* Quick Temple Emote Strip */}
+        <div style={{ display: 'flex', gap: '4px', flexWrap: 'wrap' }}>
+          {TEMPLE_EMOTES.map((em) => (
+            <button
+              key={em.id}
+              type="button"
+              onClick={() => {
+                const tr = transportRef.current;
+                if (!tr) return;
+                tr.sendEmote(activeHeroName, em.id as TempleEmoteId);
+                rendererRef.current?.showPlayerSpeech(`*${em.badge}*`);
+                setChatMessages([...tr.getMessages()]);
+              }}
+              className="rpg-btn-iron"
+              style={{ padding: '2px 7px', fontSize: '9px', color: '#e6d7bd' }}
+            >
+              {em.command}
+            </button>
+          ))}
         </div>
 
         <div
@@ -1184,20 +1332,20 @@ export function SanctuaryScreen({
           >
             <BaroqueCorners size={16} />
 
-            {/* Inner scroll container so wrought-iron corner clasps never scroll or clip! */}
+            {/* Inner scroll container so wrought-iron corner clasps & sticky footer never scroll or clip! */}
             <div
               style={{
                 overflowY: 'auto',
-                padding: '16px',
+                padding: '12px 14px',
                 display: 'flex',
                 flexDirection: 'column',
-                gap: '12px',
+                gap: '10px',
                 flex: 1,
                 minHeight: 0,
               }}
             >
 
-            {/* Illustrated Dark-Medieval Station Header Banner (100% Dedicated Per-Drawer Art!) */}
+            {/* Compact Dark-Medieval Station Header Banner (76-88px so Forge & Gauntlet fit cleanly above the fold!) */}
             <div
               className="rpg-window-banner"
               style={{
@@ -1217,7 +1365,8 @@ export function SanctuaryScreen({
                               : activeDrawer === 'gauntlet'
                                 ? 'url(/assets/sanctuary/gauntlet_banner.jpg)'
                                 : 'url(/assets/sanctuary/stairs_banner.jpg)',
-                padding: '16px 20px',
+                padding: '10px 16px',
+                minHeight: '72px',
                 display: 'flex',
                 justifyContent: 'space-between',
                 alignItems: 'center',
@@ -1228,11 +1377,11 @@ export function SanctuaryScreen({
                 <h2
                   style={{
                     fontFamily: 'var(--font-title)',
-                    fontSize: '24px',
+                    fontSize: '20px',
                     fontWeight: 700,
                     color: '#f7ebd0',
                     margin: 0,
-                    letterSpacing: '1.3px',
+                    letterSpacing: '1.1px',
                     textShadow: '0 2px 10px rgba(0,0,0,0.96)',
                   }}
                 >
@@ -1243,16 +1392,16 @@ export function SanctuaryScreen({
                       : activeDrawer === 'blessings'
                         ? 'PRIESTESS LYSSA — BLESSINGS SHRINE'
                         : activeDrawer === 'forge'
-                          ? 'BLACKSMITH VORAK — TEMPLE FORGE & IMBUEMENTS'
+                          ? 'BLACKSMITH VORAK — TEMPLE FORGE'
                           : activeDrawer === 'bestiary'
                             ? 'BESTIARY TOME & RELIC CODEX'
                             : activeDrawer === 'gauntlet'
-                              ? 'GAUNTLET CHRONICLER — DAILY SUNKEN GAUNTLET'
+                              ? 'WARDEN VAEL — GAUNTLET & BOUNTIES'
                               : activeDrawer === 'stairs'
-                                ? 'CATACOMBS STAIRS — CHOOSE DESCENT FLOOR'
-                                : 'THE ORACLE OF ASHGATE — VOCATIONS & PROMOTION'}
+                                ? 'CATACOMBS STAIRS — DESCENT FLOOR'
+                                : 'ORACLE OF ASHGATE — VOCATIONS'}
                 </h2>
-                <div style={{ fontFamily: 'var(--font-lore)', fontSize: '15px', fontWeight: 500, color: '#ddd0ba', marginTop: '3px', textShadow: '0 1px 6px #000' }}>
+                <div style={{ fontFamily: 'var(--font-lore)', fontSize: '13.5px', fontWeight: 500, color: '#ddd0ba', marginTop: '2px', textShadow: '0 1px 6px #000' }}>
                   {activeDrawer === 'vault'
                     ? 'Safe Vault Loadout — Stashed relics stay protected until you descend into the Catacombs'
                     : activeDrawer === 'merchant'
@@ -1297,19 +1446,31 @@ export function SanctuaryScreen({
             {activeDrawer === 'vault' && (
               <div className="rpg-grid-2col-split">
                 <div className="rpg-iron-panel" style={{ padding: '12px', display: 'flex', flexDirection: 'column', gap: '8px' }}>
-                  <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '9px' }}>
+                  <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '9.5px' }}>
                     <span style={{ color: 'var(--ui-gold-bright)' }}>IRON DEPOT VAULT</span>
-                    <span style={{ color: '#b5acc2' }}>LMB PACK • RMB / BAR SELL</span>
+                    <span style={{ color: '#b5acc2' }}>TAP INSPECT • DBL-CLICK OR BAR TO PACK/SELL</span>
                   </div>
                   <div className="rpg-grid-6" style={{ maxHeight: '188px', overflowY: 'auto' }}>
                     {depotCells.map((stack, i) => {
                       const def = stack ? getItemDef(stack.itemId) : undefined;
+                      const isSelected = inspected?.kind === 'item' && def && inspected.def.id === def.id;
                       return (
                         <button
                           key={stack ? stack.itemId : `empty_vault_${i}`}
                           type="button"
                           aria-disabled={!stack}
-                          onClick={() => stack && stageFromVault(stack.itemId)}
+                          onClick={() => {
+                            if (!stack || !def) return;
+                            setInspected({
+                              kind: 'item',
+                              def,
+                              hint:
+                                def.category === 'equipment'
+                                  ? `Selected — click EQUIP & RISK below or double-click.`
+                                  : `Selected — click PACK 1 below or double-click.`,
+                            });
+                          }}
+                          onDoubleClick={() => stack && stageFromVault(stack.itemId)}
                           onContextMenu={(e) => {
                             e.preventDefault();
                             if (stack) sellFromVault(stack.itemId);
@@ -1321,11 +1482,10 @@ export function SanctuaryScreen({
                               def,
                               hint:
                                 def.category === 'equipment'
-                                  ? `LMB to equip & risk • RMB to sell (+${def.sellValue} gp).`
-                                  : `LMB to pack 1 • RMB to sell (+${def.sellValue} gp).`,
+                                  ? `Double-click or use bar to Equip & Risk • Sell (+${def.sellValue} gp).`
+                                  : `Double-click or use bar to Pack 1 • Sell (+${def.sellValue} gp).`,
                             })
                           }
-                          onMouseLeave={() => setInspected(null)}
                           className="rpg-slot"
                           style={{
                             height: '46px',
@@ -1333,7 +1493,8 @@ export function SanctuaryScreen({
                             display: 'grid',
                             placeItems: 'center',
                             cursor: stack ? 'pointer' : 'default',
-                            borderColor: def ? RARITY_BORDER[def.rarity] : undefined,
+                            borderColor: isSelected ? '#fef08a' : def ? RARITY_BORDER[def.rarity] : undefined,
+                            boxShadow: isSelected ? '0 0 10px rgba(254, 240, 138, 0.4)' : undefined,
                             opacity: stack ? 1 : 0.45,
                           }}
                         >
@@ -2116,6 +2277,12 @@ export function SanctuaryScreen({
                 depot={depot}
                 heroName={activeHeroName}
                 onStartGauntlet={onStartGauntlet}
+                onInspectItem={(def, hint) => setInspected({ kind: 'item', def, hint })}
+                onUpdateDepot={onUpdateDepot}
+                onHuntBountyFloor={(floorNum) => {
+                  setSelectedFloor(Math.min(depot.unlockedMaxFloor, Math.max(1, floorNum)));
+                  setActiveDrawer('stairs');
+                }}
               />
             )}
 
@@ -2127,22 +2294,29 @@ export function SanctuaryScreen({
                 onInspectItem={(def, hint) => setInspected({ kind: 'item', def, hint })}
               />
             )}
+            </div>
 
-            {/* Shared Gilded Item / Spell Inspector Bar (shown only on drawers that support hover inspection!) */}
+            {/* Sticky Tap-to-Inspect Footer Bar (always visible below scroll area — zero hover/RMB dependency!) */}
             {(activeDrawer === 'vault' ||
               activeDrawer === 'merchant' ||
               activeDrawer === 'vocation' ||
               activeDrawer === 'forge' ||
+              activeDrawer === 'gauntlet' ||
               (activeDrawer === 'bestiary' && bestiaryTab === 'codex')) && (
             <div
               className="rpg-well"
               style={{
-                padding: '9px 12px',
+                padding: '8px 14px',
                 minHeight: '54px',
                 display: 'flex',
                 alignItems: 'center',
                 gap: '12px',
-                borderColor: '#655b75',
+                borderTop: '1px solid #8a7352',
+                borderLeft: 'none',
+                borderRight: 'none',
+                borderBottom: 'none',
+                background: 'rgba(13, 10, 9, 0.98)',
+                flexShrink: 0,
               }}
             >
               {inspected?.kind === 'item' ? (
@@ -2158,14 +2332,14 @@ export function SanctuaryScreen({
                       flexShrink: 0,
                     }}
                   >
-                    <img src={getItemIconUrl(inspected.def.id)} alt={inspected.def.name} style={{ width: '34px', height: '34px', objectFit: 'contain' }} />
+                    <img src={getItemIconUrl(inspected.def.id)} alt={inspected.def.name} style={{ width: '32px', height: '32px', objectFit: 'contain' }} />
                   </div>
-                  <div>
-                    <div style={{ fontSize: '10px', color: inspected.def.colorHex, display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
-                      <span>{inspected.def.name}</span>
+                  <div style={{ minWidth: 0, flex: 1 }}>
+                    <div style={{ fontSize: '10.5px', color: inspected.def.colorHex, display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
+                      <strong>{inspected.def.name}</strong>
                       <span style={{ fontSize: '9px', color: '#b5acc2' }}>[{inspected.def.rarity.toUpperCase()}]</span>
                       {formatItemStats(inspected.def) && (
-                        <span style={{ fontSize: '9px', color: '#4ade80' }}>{formatItemStats(inspected.def)}</span>
+                        <span style={{ fontSize: '9.5px', color: '#4ade80' }}>{formatItemStats(inspected.def)}</span>
                       )}
                       {(() => {
                         const rset = getItemRelicSet(inspected.def.id);
@@ -2176,58 +2350,282 @@ export function SanctuaryScreen({
                         ) : null;
                       })()}
                     </div>
-                    <div style={{ fontFamily: 'var(--font-log)', fontSize: '15px', color: '#e2dce9', marginTop: '2px' }}>
+                    <div style={{ fontFamily: 'var(--font-lore)', fontSize: '14px', color: '#e2dce9', marginTop: '1px' }}>
                       {inspected.def.description}{' '}
                       <span style={{ color: '#f0c75e' }}>({inspected.hint})</span>
                     </div>
                   </div>
                   {activeDrawer === 'vault' &&
-                    inspected.def.sellValue > 0 &&
                     (displayedStash.find((s) => s.itemId === inspected.def.id)?.count ?? 0) > 0 && (
-                      <button
-                        type="button"
-                        onClick={() => sellFromVault(inspected.def.id)}
-                        className="rpg-well"
-                        style={{
-                          marginLeft: 'auto',
-                          padding: '6px 10px',
-                          fontSize: '10px',
-                          fontWeight: 700,
-                          color: '#facc15',
-                          borderColor: '#c89b3c',
-                          cursor: 'pointer',
-                          whiteSpace: 'nowrap',
-                          flexShrink: 0,
-                        }}
-                      >
-                        SELL 1 (+{inspected.def.sellValue} gp)
-                      </button>
+                      <div style={{ display: 'flex', gap: '6px', flexShrink: 0 }}>
+                        <button
+                          type="button"
+                          onClick={() => stageFromVault(inspected.def.id)}
+                          className="rpg-btn-brass"
+                          style={{
+                            padding: '6px 10px',
+                            fontSize: '10px',
+                            fontWeight: 700,
+                            whiteSpace: 'nowrap',
+                          }}
+                        >
+                          {inspected.def.category === 'equipment' ? 'EQUIP & RISK' : 'PACK 1'}
+                        </button>
+                        {inspected.def.sellValue > 0 && (
+                          <button
+                            type="button"
+                            onClick={() => sellFromVault(inspected.def.id)}
+                            className="rpg-btn-iron"
+                            style={{
+                              padding: '6px 10px',
+                              fontSize: '10px',
+                              fontWeight: 700,
+                              color: '#facc15',
+                              borderColor: '#c89b3c',
+                              whiteSpace: 'nowrap',
+                            }}
+                          >
+                            SELL 1 (+{inspected.def.sellValue} gp)
+                          </button>
+                        )}
+                      </div>
                     )}
                 </>
               ) : inspected?.kind === 'spell' ? (
                 <>
                   <div className="rpg-slot" style={{ width: '38px', height: '38px', display: 'grid', placeItems: 'center', borderColor: inspected.spell.colorHex, flexShrink: 0 }}>
-                    <img src={getActionIconUrl(inspected.spell.id)} alt={inspected.spell.name} style={{ width: '30px', height: '30px', imageRendering: 'pixelated', objectFit: 'contain' }} />
+                    <img src={getActionIconUrl(inspected.spell.id)} alt={inspected.spell.name} style={{ width: '30px', height: '30px', objectFit: 'contain' }} />
                   </div>
                   <div>
-                    <div style={{ fontSize: '10px', color: inspected.spell.glowHex, display: 'flex', alignItems: 'center', gap: '8px' }}>
-                      <span>{inspected.spell.name}</span>
-                      <span style={{ fontSize: '9px', color: '#93c5fd' }}>{inspected.spell.manaCost} MP</span>
-                      <span style={{ fontSize: '9px', color: '#b5acc2' }}>CD {inspected.spell.cooldown.toFixed(1)}s</span>
+                    <div style={{ fontSize: '10.5px', color: inspected.spell.glowHex, display: 'flex', alignItems: 'center', gap: '8px' }}>
+                      <strong>{inspected.spell.name}</strong>
+                      <span style={{ fontSize: '9.5px', color: '#93c5fd' }}>{inspected.spell.manaCost} MP</span>
+                      <span style={{ fontSize: '9.5px', color: '#b5acc2' }}>CD {inspected.spell.cooldown.toFixed(1)}s</span>
                     </div>
-                    <div style={{ fontFamily: 'var(--font-log)', fontSize: '15px', color: '#e2dce9', marginTop: '2px' }}>
+                    <div style={{ fontFamily: 'var(--font-lore)', fontSize: '14px', color: '#e2dce9', marginTop: '1px' }}>
                       {inspected.spell.description}
                     </div>
                   </div>
                 </>
               ) : (
-                <div style={{ fontFamily: 'var(--font-lore)', fontSize: '15px', color: '#a89982' }}>
-                  Hover over any relic, potion, rune, or starter spell icon to inspect its full stats and effects.
+                <div style={{ fontFamily: 'var(--font-lore)', fontSize: '14px', color: '#a89982' }}>
+                  Tap or hover any relic, potion, rune, or spell icon to inspect stats and take action.
                 </div>
               )}
             </div>
             )}
+          </div>
+        </div>
+      )}
+
+      {/* CLICK-A-HERO SANCTUARY INSPECT SHEET */}
+      {inspectedPeer && (
+        <div
+          onClick={(e) => {
+            if (e.target === e.currentTarget) setInspectedPeer(null);
+          }}
+          style={{
+            position: 'fixed',
+            inset: 0,
+            zIndex: 35,
+            background: 'rgba(6, 4, 8, 0.56)',
+            display: 'grid',
+            placeItems: 'center',
+            padding: '16px',
+          }}
+        >
+          <div
+            className="rpg-baroque-console"
+            style={{ width: '360px', maxWidth: '94vw', padding: '16px', position: 'relative' }}
+          >
+            <BaroqueCorners size={12} />
+            <div style={{ display: 'flex', alignItems: 'center', gap: '12px', marginBottom: '12px' }}>
+              <div
+                className="rpg-slot"
+                style={{ width: '56px', height: '56px', display: 'grid', placeItems: 'center', borderColor: '#c89b3c', flexShrink: 0 }}
+              >
+                <img
+                  src={`/assets/sprites/${inspectedPeer.vocationId}.png`}
+                  alt={inspectedPeer.name}
+                  style={{ width: '48px', height: '48px', objectFit: 'contain' }}
+                />
+              </div>
+              <div style={{ minWidth: 0, flex: 1 }}>
+                <div style={{ fontFamily: 'var(--font-title)', fontSize: '17px', color: '#fef08a', fontWeight: 700, display: 'flex', alignItems: 'center', gap: '6px' }}>
+                  <span>{inspectedPeer.name}</span>
+                  {inspectedPeer.hasGauntletCrown && <CrownIcon size={13} color="#facc15" />}
+                </div>
+                {inspectedPeer.title && (
+                  <div style={{ fontSize: '10.5px', color: '#d4a857' }}>&lt;{inspectedPeer.title}&gt;</div>
+                )}
+                <div style={{ fontSize: '11px', color: '#c4bcd0', marginTop: '2px' }}>
+                  Lv.{inspectedPeer.level ?? 1} {VOCATIONS[inspectedPeer.vocationId].name}
+                  {inspectedPeer.isPromoted ? ' • Promoted' : ''}
+                  {inspectedPeer.isRemotePlayer ? ' • Live Player' : ' • Ashgate Pilgrim'}
+                </div>
+              </div>
             </div>
+
+            <div className="rpg-grid-3" style={{ gap: '6px', marginBottom: '10px', textAlign: 'center' }}>
+              <div className="rpg-well" style={{ padding: '6px' }}>
+                <div style={{ fontSize: '8.5px', color: '#a89982' }}>BEST FLOOR</div>
+                <div style={{ fontFamily: 'var(--font-title)', fontSize: '14px', color: '#fef08a' }}>
+                  -{inspectedPeer.bestFloor ?? 1}
+                </div>
+              </div>
+              <div className="rpg-well" style={{ padding: '6px' }}>
+                <div style={{ fontSize: '8.5px', color: '#a89982' }}>KARMA</div>
+                <div style={{ fontFamily: 'var(--font-title)', fontSize: '14px', color: '#86efac' }}>
+                  {inspectedPeer.karma ?? 0}
+                </div>
+              </div>
+              <div className="rpg-well" style={{ padding: '6px' }}>
+                <div style={{ fontSize: '8.5px', color: '#a89982' }}>CLOAK</div>
+                <div style={{ fontFamily: 'var(--font-title)', fontSize: '12px', color: '#e6d7bd', textTransform: 'uppercase' }}>
+                  {inspectedPeer.cloakAccent ?? 'crimson'}
+                </div>
+              </div>
+            </div>
+
+            {(inspectedPeer.weaponId || inspectedPeer.armorId) && (
+              <div className="rpg-well" style={{ padding: '8px 10px', marginBottom: '10px', fontSize: '11px', color: '#d4c6ae' }}>
+                <div style={{ fontSize: '9px', color: '#a89982', marginBottom: '4px' }}>STAGED EQUIPMENT</div>
+                {inspectedPeer.weaponId && getItemDef(inspectedPeer.weaponId) && (
+                  <div>Weapon: <strong style={{ color: getItemDef(inspectedPeer.weaponId)!.colorHex }}>{getItemDef(inspectedPeer.weaponId)!.name}</strong></div>
+                )}
+                {inspectedPeer.armorId && getItemDef(inspectedPeer.armorId) && (
+                  <div>Armor: <strong style={{ color: getItemDef(inspectedPeer.armorId)!.colorHex }}>{getItemDef(inspectedPeer.armorId)!.name}</strong></div>
+                )}
+              </div>
+            )}
+
+            <div style={{ display: 'flex', justifyContent: 'space-between', gap: '8px' }}>
+              {inspectedPeer.isRemotePlayer && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    const lower = inspectedPeer.name.toLowerCase();
+                    const currentlyMuted = (depot.mutedPlayers ?? []).includes(lower);
+                    const nextMuted = currentlyMuted
+                      ? (depot.mutedPlayers ?? []).filter((m) => m !== lower)
+                      : [...(depot.mutedPlayers ?? []), lower];
+                    const nextDepot: DepotState = { ...depot, mutedPlayers: nextMuted };
+                    saveDepot(nextDepot);
+                    onUpdateDepot(nextDepot);
+                    transportRef.current?.setMutedPlayers?.(nextMuted);
+                    setInspectedPeer(null);
+                  }}
+                  className="rpg-btn-iron"
+                  style={{ padding: '7px 12px', fontSize: '10px', color: '#fca5a5' }}
+                >
+                  {(depot.mutedPlayers ?? []).includes(inspectedPeer.name.toLowerCase()) ? 'UNMUTE CHAT' : 'MUTE CHAT'}
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={() => setInspectedPeer(null)}
+                className="rpg-btn-brass"
+                style={{ marginLeft: 'auto', padding: '7px 16px', fontSize: '10.5px', fontWeight: 700 }}
+              >
+                CLOSE
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* HERO RECOVERY RUNE (PORTABLE EXPORT / RESTORE BACKUP MODAL) */}
+      {showRecoveryModal && (
+        <div
+          onClick={(e) => {
+            if (e.target === e.currentTarget) setShowRecoveryModal(false);
+          }}
+          style={{
+            position: 'fixed',
+            inset: 0,
+            zIndex: 36,
+            background: 'rgba(6, 4, 8, 0.76)',
+            display: 'grid',
+            placeItems: 'center',
+            padding: '16px',
+          }}
+        >
+          <div className="rpg-baroque-console" style={{ width: '540px', maxWidth: '94vw', padding: '18px', position: 'relative' }}>
+            <BaroqueCorners size={14} />
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '10px' }}>
+              <h3 style={{ fontFamily: 'var(--font-title)', fontSize: '18px', color: '#fef08a', margin: 0 }}>
+                HERO RECOVERY RUNE (PORTABLE BACKUP)
+              </h3>
+              <button
+                type="button"
+                onClick={() => setShowRecoveryModal(false)}
+                className="rpg-btn-iron"
+                style={{ padding: '4px 10px', fontSize: '10px' }}
+              >
+                ✕
+              </button>
+            </div>
+            <div style={{ fontFamily: 'var(--font-lore)', fontSize: '14.5px', color: '#d4c6ae', marginBottom: '12px', lineHeight: 1.35 }}>
+              Copy your checksummed Recovery Rune to safeguard your claimed Hero Name tokens, Iron Vault relics, Forge Embers, and Consecration Karma across browsers or cleared storage.
+            </div>
+            <div style={{ display: 'flex', gap: '8px', marginBottom: '12px' }}>
+              <button
+                type="button"
+                onClick={async () => {
+                  const code = encodeRecoveryRune(depot);
+                  setRecoveryInput(code);
+                  try {
+                    await navigator.clipboard.writeText(code);
+                    setRecoveryFeedback('Copied checksummed Hero Recovery Rune to clipboard!');
+                  } catch {
+                    setRecoveryFeedback('Generated Recovery Rune below — select all and copy it safely.');
+                  }
+                }}
+                className="rpg-btn-brass"
+                style={{ flex: 1, padding: '8px 12px', fontSize: '10.5px', fontWeight: 700 }}
+              >
+                COPY MY RECOVERY RUNE
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  const res = decodeRecoveryRune(recoveryInput);
+                  if (!res.ok) {
+                    setRecoveryFeedback(`Restore failed: ${res.reason}`);
+                    return;
+                  }
+                  saveDepot(res.depot);
+                  onUpdateDepot(res.depot);
+                  setRecoveryFeedback('Recovery Rune verified & restored! All heroes and Vault items loaded.');
+                }}
+                className="rpg-btn-iron"
+                style={{ flex: 1, padding: '8px 12px', fontSize: '10.5px', fontWeight: 700, color: '#86efac', borderColor: '#4ade80' }}
+              >
+                RESTORE FROM RUNE
+              </button>
+            </div>
+            <textarea
+              value={recoveryInput}
+              onChange={(e) => setRecoveryInput(e.target.value)}
+              rows={4}
+              placeholder="Paste an ASHGATE-RUNE-V2:... string here to restore, or click COPY MY RECOVERY RUNE above..."
+              style={{
+                width: '100%',
+                boxSizing: 'border-box',
+                background: '#0c0a09',
+                border: '1px solid #7c5e32',
+                color: '#f0d794',
+                fontFamily: 'monospace',
+                fontSize: '11px',
+                padding: '8px',
+                resize: 'vertical',
+              }}
+            />
+            {recoveryFeedback && (
+              <div style={{ marginTop: '8px', fontSize: '11.5px', color: recoveryFeedback.startsWith('Restore failed') ? '#fca5a5' : '#86efac', fontWeight: 600 }}>
+                {recoveryFeedback}
+              </div>
+            )}
           </div>
         </div>
       )}
@@ -2247,6 +2645,12 @@ export function SanctuaryScreen({
             transportRef.current?.broadcastAnnouncement(
               `${activeHeroName} swore the Level 8 Oath of Ashgate and awakened as a ${VOCATIONS[chosen].name}!`,
             );
+            void reportVerifiedHeraldMilestone({
+              heroName: activeHeroName,
+              nameToken: activeChar?.nameToken,
+              kind: 'awakening',
+              detail: VOCATIONS[chosen].name,
+            });
           }}
         />
       )}

@@ -1,5 +1,8 @@
+import { getEmoteDef, type TempleEmoteId } from '../data/bounties';
 import type { Direction4, VocationId } from '../data/types';
 import type { RunSummary } from '../sim/engine';
+import type { CloakAccentId } from '../storage/persistence';
+import { getSanctuaryWsUrl } from './apiBase';
 
 export type SanctuaryStationId =
   | 'vault'
@@ -16,7 +19,15 @@ export interface SanctuaryPeer {
   name: string;
   title?: string;
   vocationId: VocationId;
+  level?: number;
+  cloakAccent?: CloakAccentId;
   isPromoted?: boolean;
+  hasKarmaHalo?: boolean;
+  hasGauntletCrown?: boolean;
+  karma?: number;
+  bestFloor?: number;
+  weaponId?: string;
+  armorId?: string;
   isRemotePlayer?: boolean;
   x: number;
   y: number;
@@ -26,6 +37,8 @@ export interface SanctuaryPeer {
   isNpc?: boolean;
   speechText?: string;
   speechRemaining: number;
+  emote?: TempleEmoteId;
+  emoteRemaining?: number;
   /** Target patrol or network interpolation coordinates */
   targetX: number;
   targetY: number;
@@ -45,7 +58,15 @@ export interface LocalPlayerSyncState {
   nameToken?: string;
   title: string;
   vocationId: VocationId;
+  level?: number;
+  cloakAccent?: CloakAccentId;
   isPromoted: boolean;
+  hasKarmaHalo?: boolean;
+  hasGauntletCrown?: boolean;
+  karma?: number;
+  bestFloor?: number;
+  weaponId?: string;
+  armorId?: string;
   x: number;
   y: number;
   facing: Direction4;
@@ -62,7 +83,9 @@ export interface SanctuaryPresenceTransport {
   getMessages(): SanctuaryChatMessage[];
   getConnectionMode(): 'online' | 'local';
   getHallCount(): number;
-  sendPlayerChat(playerName: string, text: string): { openStation?: SanctuaryStationId };
+  sendPlayerChat(playerName: string, text: string): { openStation?: SanctuaryStationId; emote?: TempleEmoteId };
+  sendEmote(playerName: string, emote: TempleEmoteId): void;
+  setMutedPlayers?(names: string[]): void;
   syncLocalPlayer(state: LocalPlayerSyncState): void;
   broadcastAnnouncement(text: string): void;
   tick(dt: number): void;
@@ -83,11 +106,11 @@ const WAYPOINTS: Array<{ x: number; y: number }> = [
 const ADVENTURER_LINES = [
   'Stand diagonally against Dragons or their Fire Wave will fry you!',
   'Reach Level 8 in the Catacombs to awaken your permanent Vocation at the Oracle!',
-  'Buying Amulet of Loss 650 gp — never descending unprotected again.',
+  'Always stock an Amulet of Loss from Aldric before risking relics on Floor -3.',
   'Just extracted a Vampire Shield from Floor -2 Cursed Necropolis!',
   'Watch out for Dread Eyes... they drained my Arcane Shield to 0 MP.',
   'Tip: Master a species in your Bestiary Tome for +10% damage & +15% rare loot!',
-  'Briar Wall seals catacomb corridors without spending runes!',
+  'Check Warden Vael’s Bounty Board — consecrating fallen graves earns Karma & sends tributes!',
   'Priestess Lyssa sells the Phoenix Blessing—saved my life in Obsidian Caldera!',
 ];
 
@@ -166,25 +189,87 @@ export class LocalSanctuaryTransport implements SanctuaryPresenceTransport {
   protected ambientPeers: SanctuaryPeer[] = [];
   protected messages: SanctuaryChatMessage[] = [];
   protected nextMsgId = 1;
+  protected mutedPlayers = new Set<string>();
   private lineCursor = 0;
 
   constructor(runHistory: RunSummary[] = []) {
     this.npcPeers = createNpcPeers();
 
-    const roster: Array<{ name: string; voc: VocationId; x: number; y: number }> = [
-      { name: 'Sir Gareth', voc: 'knight', x: 312, y: 296 },
-      { name: 'Lyra Ember', voc: 'sorcerer', x: 642, y: 254 },
-      { name: 'Kaelen Swift', voc: 'paladin', x: 408, y: 394 },
-      { name: 'Sylva Frost', voc: 'druid', x: 636, y: 382 },
+    const roster: Array<{
+      name: string;
+      voc: VocationId;
+      level: number;
+      cloak: CloakAccentId;
+      title: string;
+      weaponId: string;
+      armorId: string;
+      bestFloor: number;
+      karma: number;
+      x: number;
+      y: number;
+    }> = [
+      {
+        name: 'Sir Gareth',
+        voc: 'knight',
+        level: 14,
+        cloak: 'crimson',
+        title: 'Catacomb Warden',
+        weaponId: 'fire_sword',
+        armorId: 'knight_armor',
+        bestFloor: 3,
+        karma: 6,
+        x: 312,
+        y: 296,
+      },
+      {
+        name: 'Lyra Ember',
+        voc: 'sorcerer',
+        level: 16,
+        cloak: 'amber',
+        title: 'Pyre Scholar',
+        weaponId: 'wand_of_inferno',
+        armorId: 'spirit_cloak',
+        bestFloor: 3,
+        karma: 9,
+        x: 642,
+        y: 254,
+      },
+      {
+        name: 'Kaelen Swift',
+        voc: 'paladin',
+        level: 12,
+        cloak: 'emerald',
+        title: 'Silent Bolt',
+        weaponId: 'elven_crossbow',
+        armorId: 'ranger_jerkin',
+        bestFloor: 2,
+        karma: 4,
+        x: 408,
+        y: 394,
+      },
+      {
+        name: 'Sylva Frost',
+        voc: 'druid',
+        level: 18,
+        cloak: 'sapphire',
+        title: 'Soul Warden',
+        weaponId: 'glacial_rod',
+        armorId: 'mossbound_robe',
+        bestFloor: 4,
+        karma: 16,
+        x: 636,
+        y: 382,
+      },
     ];
 
     if (runHistory.length > 0) {
       const top = runHistory[0]!;
       roster[0] = {
+        ...roster[0]!,
         name: `Echo Lv.${top.level}`,
         voc: top.vocationId,
-        x: 312,
-        y: 296,
+        level: top.level,
+        bestFloor: Math.max(1, Math.min(4, top.floorNumber)),
       };
     }
 
@@ -193,7 +278,15 @@ export class LocalSanctuaryTransport implements SanctuaryPresenceTransport {
       this.ambientPeers.push({
         id: `adv_${idx}`,
         name: r.name,
+        title: r.title,
         vocationId: r.voc,
+        level: r.level,
+        cloakAccent: r.cloak,
+        hasKarmaHalo: r.karma >= 15,
+        karma: r.karma,
+        bestFloor: r.bestFloor,
+        weaponId: r.weaponId,
+        armorId: r.armorId,
         x: r.x,
         y: r.y,
         facing: idx % 2 === 0 ? 'right' : 'left',
@@ -210,8 +303,18 @@ export class LocalSanctuaryTransport implements SanctuaryPresenceTransport {
     this.pushMessage(
       'Sanctuary',
       'system',
-      'Welcome to Ashgate Temple Sanctuary! Walk with WASD, press [E] at stations, or type "hi", "trade", "forge", "gauntlet", "bless", "bestiary", or "help".',
+      'Welcome to Ashgate Temple! Click any hero to inspect, press [E] at stations, or type /salute, /cheer, /kneel, /toast, or "help".',
     );
+  }
+
+  setMutedPlayers(names: string[]): void {
+    this.mutedPlayers = new Set(names.map((n) => n.trim().toLowerCase()).filter(Boolean));
+  }
+
+  sendEmote(playerName: string, emote: TempleEmoteId): void {
+    const def = getEmoteDef(emote);
+    if (!def) return;
+    this.pushMessage(playerName, 'player', `*${def.actionText}*`);
   }
 
   protected pushMessage(sender: string, tone: SanctuaryChatMessage['tone'], text: string): void {
@@ -344,7 +447,7 @@ export class LocalSanctuaryTransport implements SanctuaryPresenceTransport {
       this.pushMessage(
         'Sanctuary',
         'system',
-        'Commands: "hi", "trade", "vault", "forge", "gauntlet", "vocation", "bless", "bestiary", "descend", "heal" — or press [E] at any station.',
+        'Commands: "trade", "vault", "forge", "gauntlet", "vocation", "bless", "bestiary", "descend" • Emotes: /salute /cheer /kneel /toast • Moderation: /mute <name>',
       );
       return {};
     }
@@ -352,9 +455,33 @@ export class LocalSanctuaryTransport implements SanctuaryPresenceTransport {
     return {};
   }
 
-  sendPlayerChat(playerName: string, rawText: string): { openStation?: SanctuaryStationId } {
+  sendPlayerChat(
+    playerName: string,
+    rawText: string,
+  ): { openStation?: SanctuaryStationId; emote?: TempleEmoteId } {
     const text = rawText.trim();
     if (!text) return {};
+    const lower = text.toLowerCase();
+    if (lower.startsWith('/')) {
+      const [cmd, ...rest] = text.slice(1).split(/\s+/);
+      const emoteDef = getEmoteDef((cmd || '').toLowerCase());
+      if (emoteDef) {
+        this.sendEmote(playerName, emoteDef.id);
+        return { emote: emoteDef.id };
+      }
+      if ((cmd || '').toLowerCase() === 'mute' && rest.length > 0) {
+        const target = rest.join(' ').trim();
+        this.mutedPlayers.add(target.toLowerCase());
+        this.pushMessage('Sanctuary', 'system', `Muted chat from "${target}".`);
+        return {};
+      }
+      if ((cmd || '').toLowerCase() === 'unmute' && rest.length > 0) {
+        const target = rest.join(' ').trim();
+        this.mutedPlayers.delete(target.toLowerCase());
+        this.pushMessage('Sanctuary', 'system', `Unmuted "${target}".`);
+        return {};
+      }
+    }
     this.pushMessage(playerName, 'player', text);
     return this.handleLocalCommand(playerName, text);
   }
@@ -462,18 +589,33 @@ export class HybridSanctuaryTransport extends LocalSanctuaryTransport {
   private lastProfileKey = '';
   private destroyed = false;
   private wsUrl: string;
+  private reconnectAttempt = 0;
+  private reconnectTimer: ReturnType<typeof setTimeout> | null = null;
 
   constructor(runHistory: RunSummary[] = [], wsUrl?: string) {
     super(runHistory);
-    const envUrl =
-      typeof import.meta !== 'undefined' &&
-      (import.meta as unknown as { env?: Record<string, string | undefined> }).env?.VITE_SANCTUARY_WS_URL;
-    this.wsUrl = wsUrl || envUrl || 'ws://127.0.0.1:8787';
-    this.connect();
+    this.wsUrl = wsUrl || getSanctuaryWsUrl();
+    if (this.wsUrl) {
+      this.connect();
+    }
+  }
+
+  private scheduleReconnect(): void {
+    if (this.destroyed || !this.wsUrl || this.reconnectTimer) return;
+    const delayMs = Math.min(30_000, 2000 * Math.pow(2, Math.min(4, this.reconnectAttempt)));
+    this.reconnectAttempt += 1;
+    this.reconnectTimer = setTimeout(() => {
+      this.reconnectTimer = null;
+      this.connect();
+    }, delayMs);
+  }
+
+  private profileKeyOf(s: LocalPlayerSyncState): string {
+    return `${s.name}|${s.title}|${s.vocationId}|${s.isPromoted}|${s.level ?? 1}|${s.cloakAccent ?? 'crimson'}|${Boolean(s.hasKarmaHalo)}|${Boolean(s.hasGauntletCrown)}|${s.weaponId ?? ''}|${s.armorId ?? ''}`;
   }
 
   private connect(): void {
-    if (this.destroyed || typeof WebSocket === 'undefined') return;
+    if (this.destroyed || !this.wsUrl || typeof WebSocket === 'undefined') return;
     try {
       const ws = new WebSocket(this.wsUrl);
       this.ws = ws;
@@ -484,10 +626,11 @@ export class HybridSanctuaryTransport extends LocalSanctuaryTransport {
           return;
         }
         this.online = true;
+        this.reconnectAttempt = 0;
         this.pushMessage('Sanctuary', 'system', 'Connected to Live Ashgate Sanctuary Hall!');
         if (this.lastLocalState) {
           this.sendWs({ type: 'join', ...this.lastLocalState });
-          this.lastProfileKey = `${this.lastLocalState.name}|${this.lastLocalState.title}|${this.lastLocalState.vocationId}|${this.lastLocalState.isPromoted}`;
+          this.lastProfileKey = this.profileKeyOf(this.lastLocalState);
         }
       });
 
@@ -500,14 +643,16 @@ export class HybridSanctuaryTransport extends LocalSanctuaryTransport {
         this.online = false;
         this.remotePeers.clear();
         if (this.ws === ws) this.ws = null;
+        this.scheduleReconnect();
       });
 
       ws.addEventListener('error', () => {
-        // Silent graceful fallback to LocalSanctuaryTransport
+        // Silent graceful fallback to LocalSanctuaryTransport; close triggers backoff reconnect
         this.online = false;
       });
     } catch {
       this.online = false;
+      this.scheduleReconnect();
     }
   }
 
@@ -561,19 +706,46 @@ export class HybridSanctuaryTransport extends LocalSanctuaryTransport {
         peer.title = String(msg.title ?? '');
         peer.vocationId = (msg.vocationId as VocationId) || peer.vocationId;
         peer.isPromoted = Boolean(msg.isPromoted);
+        if (Number.isFinite(Number(msg.level))) peer.level = Math.max(1, Math.floor(Number(msg.level)));
+        if (typeof msg.cloakAccent === 'string') peer.cloakAccent = msg.cloakAccent as CloakAccentId;
+        peer.hasKarmaHalo = Boolean(msg.hasKarmaHalo);
+        peer.hasGauntletCrown = Boolean(msg.hasGauntletCrown);
+        if (Number.isFinite(Number(msg.karma))) peer.karma = Math.max(0, Math.floor(Number(msg.karma)));
+        if (Number.isFinite(Number(msg.bestFloor))) peer.bestFloor = Math.max(1, Math.min(4, Math.floor(Number(msg.bestFloor))));
+        if (typeof msg.weaponId === 'string') peer.weaponId = msg.weaponId;
+        if (typeof msg.armorId === 'string') peer.armorId = msg.armorId;
+      }
+      return;
+    }
+
+    if (msg.type === 'peer_emote') {
+      const peer = this.remotePeers.get(String(msg.id));
+      const senderName = String(msg.name ?? peer?.name ?? 'Adventurer');
+      if (this.mutedPlayers.has(senderName.toLowerCase())) return;
+      const emoteDef = getEmoteDef(String(msg.emote ?? ''));
+      if (peer && emoteDef) {
+        peer.emote = emoteDef.id;
+        peer.emoteRemaining = 3.2;
+        peer.speechText = `*${emoteDef.badge}*`;
+        peer.speechRemaining = 3.2;
+      }
+      if (emoteDef) {
+        this.pushMessage(senderName, 'adventurer', `*${emoteDef.actionText}*`);
       }
       return;
     }
 
     if (msg.type === 'peer_chat') {
       const peer = this.remotePeers.get(String(msg.id));
+      const senderName = String(msg.name ?? 'Adventurer');
+      if (this.mutedPlayers.has(senderName.toLowerCase())) return;
       const text = String(msg.text ?? '');
       if (peer && text) {
         peer.speechText = text;
         peer.speechRemaining = 5.4;
       }
       if (text) {
-        this.pushMessage(String(msg.name ?? 'Adventurer'), 'adventurer', text);
+        this.pushMessage(senderName, 'adventurer', text);
       }
       return;
     }
@@ -598,7 +770,15 @@ export class HybridSanctuaryTransport extends LocalSanctuaryTransport {
       name: String(p.name ?? 'Adventurer'),
       title: String(p.title ?? ''),
       vocationId: (p.vocationId as VocationId) || 'knight',
+      level: Number.isFinite(Number(p.level)) ? Math.max(1, Math.floor(Number(p.level))) : 1,
+      cloakAccent: (typeof p.cloakAccent === 'string' ? p.cloakAccent : 'crimson') as CloakAccentId,
       isPromoted: Boolean(p.isPromoted),
+      hasKarmaHalo: Boolean(p.hasKarmaHalo),
+      hasGauntletCrown: Boolean(p.hasGauntletCrown),
+      karma: Number.isFinite(Number(p.karma)) ? Math.max(0, Math.floor(Number(p.karma))) : 0,
+      bestFloor: Number.isFinite(Number(p.bestFloor)) ? Math.max(1, Math.min(4, Math.floor(Number(p.bestFloor)))) : 1,
+      weaponId: typeof p.weaponId === 'string' ? p.weaponId : '',
+      armorId: typeof p.armorId === 'string' ? p.armorId : '',
       isRemotePlayer: true,
       x,
       y,
@@ -619,13 +799,16 @@ export class HybridSanctuaryTransport extends LocalSanctuaryTransport {
 
   override getPeers(): SanctuaryPeer[] {
     if (this.online) {
-      return [...this.npcPeers, ...this.remotePeers.values()];
+      // Keep 2 lore-named Ashgate Pilgrims strolling when <3 humans are online so the Cathedral stays alive
+      const pilgrims = this.remotePeers.size < 2 ? this.ambientPeers.slice(0, 2) : [];
+      return [...this.npcPeers, ...pilgrims, ...this.remotePeers.values()];
     }
     return super.getPeers();
   }
 
   override getHallCount(): number {
     if (this.online) {
+      // Always report honest human player count (never inflate with ambient pilgrims!)
       return this.remotePeers.size + 1;
     }
     return super.getHallCount();
@@ -638,11 +821,11 @@ export class HybridSanctuaryTransport extends LocalSanctuaryTransport {
 
     if (wasUnjoined) {
       this.sendWs({ type: 'join', ...state });
-      this.lastProfileKey = `${state.name}|${state.title}|${state.vocationId}|${state.isPromoted}`;
+      this.lastProfileKey = this.profileKeyOf(state);
       return;
     }
 
-    const pKey = `${state.name}|${state.title}|${state.vocationId}|${state.isPromoted}`;
+    const pKey = this.profileKeyOf(state);
     if (pKey !== this.lastProfileKey) {
       this.lastProfileKey = pKey;
       this.sendWs({
@@ -650,7 +833,15 @@ export class HybridSanctuaryTransport extends LocalSanctuaryTransport {
         name: state.name,
         title: state.title,
         vocationId: state.vocationId,
+        level: state.level ?? 1,
+        cloakAccent: state.cloakAccent ?? 'crimson',
         isPromoted: state.isPromoted,
+        hasKarmaHalo: Boolean(state.hasKarmaHalo),
+        hasGauntletCrown: Boolean(state.hasGauntletCrown),
+        karma: state.karma ?? 0,
+        bestFloor: state.bestFloor ?? 1,
+        weaponId: state.weaponId ?? '',
+        armorId: state.armorId ?? '',
       });
     }
 
@@ -667,9 +858,22 @@ export class HybridSanctuaryTransport extends LocalSanctuaryTransport {
     }
   }
 
-  override sendPlayerChat(playerName: string, rawText: string): { openStation?: SanctuaryStationId } {
+  override sendEmote(playerName: string, emote: TempleEmoteId): void {
+    super.sendEmote(playerName, emote);
+    if (this.online) {
+      this.sendWs({ type: 'emote', emote });
+    }
+  }
+
+  override sendPlayerChat(
+    playerName: string,
+    rawText: string,
+  ): { openStation?: SanctuaryStationId; emote?: TempleEmoteId } {
     const text = rawText.trim();
     if (!text) return {};
+    if (text.startsWith('/')) {
+      return super.sendPlayerChat(playerName, text);
+    }
     this.pushMessage(playerName, 'player', text);
     if (this.online) {
       this.sendWs({ type: 'chat', text });
@@ -688,12 +892,47 @@ export class HybridSanctuaryTransport extends LocalSanctuaryTransport {
       return;
     }
     this.tickNpcs(dt);
+    // Keep the 2 ambient pilgrims gently strolling if the hall has <3 humans
+    if (this.remotePeers.size < 2) {
+      for (const peer of this.ambientPeers.slice(0, 2)) {
+        if (peer.speechRemaining > 0) {
+          peer.speechRemaining = Math.max(0, peer.speechRemaining - dt);
+          if (peer.speechRemaining === 0) peer.speechText = undefined;
+        }
+        if (peer.waitTimer > 0) {
+          peer.waitTimer -= dt;
+          peer.isMoving = false;
+          continue;
+        }
+        const dx = peer.targetX - peer.x;
+        const dy = peer.targetY - peer.y;
+        const dist = Math.hypot(dx, dy);
+        if (dist < 8) {
+          peer.isMoving = false;
+          peer.waitTimer = 3.2;
+          const nextWp = WAYPOINTS[Math.floor(Math.random() * WAYPOINTS.length)]!;
+          peer.targetX = nextWp.x;
+          peer.targetY = nextWp.y;
+        } else {
+          const speed = 46;
+          peer.x += (dx / dist) * speed * dt;
+          peer.y += (dy / dist) * speed * dt;
+          peer.isMoving = true;
+          peer.animTimer += dt;
+          peer.facing = Math.abs(dx) >= Math.abs(dy) ? (dx > 0 ? 'right' : 'left') : dy > 0 ? 'down' : 'up';
+        }
+      }
+    }
     // Smoothly interpolate live remote multiplayer peers
     const lerp = Math.min(1, dt * 14);
     for (const peer of this.remotePeers.values()) {
       if (peer.speechRemaining > 0) {
         peer.speechRemaining = Math.max(0, peer.speechRemaining - dt);
         if (peer.speechRemaining === 0) peer.speechText = undefined;
+      }
+      if (peer.emoteRemaining && peer.emoteRemaining > 0) {
+        peer.emoteRemaining = Math.max(0, peer.emoteRemaining - dt);
+        if (peer.emoteRemaining === 0) peer.emote = undefined;
       }
       const dx = peer.targetX - peer.x;
       const dy = peer.targetY - peer.y;
@@ -707,6 +946,10 @@ export class HybridSanctuaryTransport extends LocalSanctuaryTransport {
 
   override destroy(): void {
     this.destroyed = true;
+    if (this.reconnectTimer) {
+      clearTimeout(this.reconnectTimer);
+      this.reconnectTimer = null;
+    }
     if (this.ws) {
       try {
         this.ws.close();

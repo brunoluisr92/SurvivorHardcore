@@ -9,6 +9,7 @@ import { getVocationDef } from '../data/vocations';
 import type { AimPreviewState } from '../render/gameRenderer';
 import type { GameSimulation } from '../sim/engine';
 import { TILE_WALL } from '../sim/mapGrid';
+import type { KeybindPreset } from '../storage/persistence';
 import { ActionBar } from './ActionBar';
 import { BaroqueCorners } from './BaroqueFrame';
 import type { HudSnapshot, ServerLogLine } from './hudSnapshot';
@@ -35,6 +36,7 @@ interface HudOverlayProps {
   onChatOpenChange: (open: boolean) => void;
   onSendChat: (text: string) => void;
   muted: boolean;
+  keybindPreset?: KeybindPreset;
   touchControlsActive: boolean;
   isCompactViewport: boolean;
   isPortrait: boolean;
@@ -118,6 +120,7 @@ export function HudOverlay({
   onChatOpenChange,
   onSendChat,
   muted,
+  keybindPreset = 'classic',
   touchControlsActive,
   isCompactViewport,
   isPortrait,
@@ -705,11 +708,11 @@ export function HudOverlay({
                 </div>
                 <div>• <strong>WASD / Arrows</strong>: Move &amp; Dodge</div>
                 <div>• <strong>LMB / TAB</strong>: Lock &amp; Cycle Target</div>
-                <div>• <strong>1–8</strong>: Combat Spells • <strong>SPACE / RMB</strong>: Heal</div>
-                <div>• <strong>Q / E</strong>: Health / Mana Potions</div>
+                <div>• <strong>{keybindPreset === 'compact' ? '1–4 / Q E R F' : '1–8'}</strong>: Combat Spells • <strong>SPACE / RMB</strong>: Heal</div>
+                <div>• <strong>{keybindPreset === 'compact' ? 'Z / X' : 'Q / E'}</strong>: Health / Mana Potions</div>
                 <div>• <strong>T / Walk / 0.6s</strong>: Unseal Chests, Graves &amp; Boss Shrine</div>
-                <div>• <strong>X / C</strong>: Fireball / Arcane Wall Runes (smart auto-aim on keyboard-only)</div>
-                <div>• <strong>V</strong>: Purify • <strong>F</strong>: Radiant Lantern • <strong>SHIFT</strong>: Haste</div>
+                <div>• <strong>{keybindPreset === 'compact' ? 'C / 5' : 'X / C'}</strong>: Fireball / Arcane Wall Runes</div>
+                <div>• <strong>V</strong>: Purify • <strong>{keybindPreset === 'compact' ? 'G' : 'F'}</strong>: Radiant Lantern • <strong>SHIFT</strong>: Haste</div>
                 <div>• <strong>ENTER</strong>: Toggle Chat • <strong>ESC</strong>: Pause Tome</div>
                 <button
                   type="button"
@@ -782,14 +785,14 @@ export function HudOverlay({
                     <div
                       className="rpg-gold-frame"
                       style={{
-                        position: 'absolute',
-                        right: '222px',
-                        top: `${Math.max(40, Math.min(340, hoveredItem.topPx - 20))}px`,
+                        position: 'fixed',
+                        right: '234px',
+                        top: `${Math.max(54, Math.min((typeof window !== 'undefined' ? window.innerHeight : 800) - 240, hoveredItem.topPx - 12))}px`,
                         width: '264px',
                         padding: '10px 12px',
                         backgroundColor: 'rgba(14, 11, 9, 0.98)',
                         pointerEvents: 'none',
-                        zIndex: 35,
+                        zIndex: 60,
                         boxShadow: '0 10px 28px rgba(0,0,0,0.88)',
                       }}
                     >
@@ -1232,6 +1235,56 @@ export function HudOverlay({
           </div>
         </div>
 
+        {/* COMPACT TOUCH COMBAT TOAST STRIP (Replaces Hidden Chronicle on Mobile so Elites/Loot/Shield Breaks stay visible!) */}
+        {touchControlsActive && isCompactViewport && serverLog.length > 0 && (
+          <div
+            style={{
+              position: 'fixed',
+              top: isPortrait ? 'max(114px, calc(env(safe-area-inset-top) + 108px))' : '46px',
+              left: '50%',
+              transform: 'translateX(-50%)',
+              width: 'min(90vw, 340px)',
+              display: 'flex',
+              flexDirection: 'column',
+              alignItems: 'center',
+              gap: '3px',
+              pointerEvents: 'none',
+              zIndex: 19,
+            }}
+          >
+            {serverLog.slice(-2).map((line) => (
+              <div
+                key={line.id}
+                style={{
+                  background: 'rgba(11, 9, 10, 0.82)',
+                  border: `1px solid ${
+                    line.tone === 'loot'
+                      ? 'rgba(240,199,94,0.6)'
+                      : line.tone === 'raid' || line.tone === 'danger'
+                        ? 'rgba(239,68,68,0.65)'
+                        : 'rgba(120,104,84,0.4)'
+                  }`,
+                  padding: '2px 8px',
+                  fontSize: '10.5px',
+                  color:
+                    line.tone === 'loot'
+                      ? 'var(--log-loot)'
+                      : line.tone === 'raid' || line.tone === 'danger'
+                        ? 'var(--log-raid)'
+                        : '#e6dcc8',
+                  textShadow: '1px 1px 2px #000',
+                  maxWidth: '100%',
+                  whiteSpace: 'nowrap',
+                  overflow: 'hidden',
+                  textOverflow: 'ellipsis',
+                }}
+              >
+                {line.text}
+              </div>
+            ))}
+          </div>
+        )}
+
         {/* BOTTOM-LEFT: Auto-Scrolling Translucent Combat Chronicle + Enter-Toggle Chat Input */}
         {!(touchControlsActive && isCompactViewport) && (
           <div className="rpg-combat-chronicle" style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-start', gap: '5px' }}>
@@ -1544,7 +1597,7 @@ export function HudOverlay({
           onAimPreview={onAimPreview}
         />
       ) : (
-        <ActionBar hud={hud} onTriggerAction={(id) => onTriggerAction(id)} />
+        <ActionBar hud={hud} keybindPreset={keybindPreset} onTriggerAction={(id) => onTriggerAction(id)} />
       )}
     </>
   );

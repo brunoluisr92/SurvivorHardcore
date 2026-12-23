@@ -4,36 +4,14 @@ import {
   type HauntedGhostTrail,
 } from '../data/gauntlet';
 import type { ChosenVocationId } from '../data/types';
+import { getSanctuaryApiBase } from './apiBase';
 
 let gauntletApiSupported: boolean | null = null;
 let gauntletApiCheckedAt = 0;
 const API_RETRY_TTL_MS = 30_000;
 
-function getApiBase(): string {
-  const envUrl = (import.meta as unknown as { env?: Record<string, string | undefined> }).env
-    ?.VITE_SANCTUARY_WS_URL;
-  if (envUrl) {
-    const httpUrl = envUrl.replace(/^ws:/i, 'http:').replace(/^wss:/i, 'https:').replace(/\/+$/, '');
-    if (
-      typeof window !== 'undefined' &&
-      window.location.protocol === 'https:' &&
-      httpUrl.startsWith('http://')
-    ) {
-      return '';
-    }
-    return httpUrl;
-  }
-  if (
-    typeof window !== 'undefined' &&
-    (window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1')
-  ) {
-    return 'http://127.0.0.1:8787';
-  }
-  return '';
-}
-
 async function checkGauntletApiSupport(): Promise<string | null> {
-  const base = getApiBase();
+  const base = getSanctuaryApiBase();
   if (!base) return null;
   if (gauntletApiSupported === true) return base;
   if (gauntletApiSupported === false && Date.now() - gauntletApiCheckedAt < API_RETRY_TTL_MS) {
@@ -158,7 +136,10 @@ export async function fetchDailyGauntletLeaderboard(
 }
 
 export async function submitDailyGauntletRun(
-  entry: Omit<GauntletLeaderboardEntry, 'id' | 'createdAt'> & { nameToken?: string },
+  entry: Omit<GauntletLeaderboardEntry, 'id' | 'createdAt'> & {
+    nameToken?: string;
+    extracted?: boolean;
+  },
 ): Promise<{ ok: boolean; rank?: number; entries: GauntletLeaderboardEntry[] }> {
   const base = await checkGauntletApiSupport();
   if (!base) return { ok: false, entries: [] };

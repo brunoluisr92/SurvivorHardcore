@@ -13,7 +13,7 @@ import type { UserSettings } from '../storage/persistence';
 import { BaroqueCorners } from './BaroqueFrame';
 import type { HudSnapshot } from './hudSnapshot';
 import { CrownIcon, ShieldIcon, SkullIcon, StarIcon, SwordIcon } from './PixelIcons';
-import { copyRunChroniclePng, downloadRunChroniclePng } from './runCardExporter';
+import { copyRunChroniclePng, downloadRunChroniclePng, buildRunChallengeUrl } from './runCardExporter';
 import { getActionIconUrl, getItemIconUrl } from './spellIcons';
 
 const SHRINE_ITEMS = [
@@ -1226,6 +1226,35 @@ export function PauseModal({
                 />
               </div>
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                <span>KEYBIND PRESET</span>
+                <div style={{ display: 'flex', gap: '4px' }}>
+                  {([
+                    ['classic', 'CLASSIC (1-8)'],
+                    ['compact', 'COMPACT (QERF)'],
+                  ] as const).map(([presetId, label]) => (
+                    <button
+                      key={presetId}
+                      type="button"
+                      onClick={() => onUpdateSettings({ keybindPreset: presetId })}
+                      className="rpg-frame"
+                      style={{
+                        padding: '3px 7px',
+                        fontSize: '9px',
+                        cursor: 'pointer',
+                        color: (settings.keybindPreset ?? 'classic') === presetId ? '#fef08a' : '#9c92aa',
+                        borderColor: (settings.keybindPreset ?? 'classic') === presetId ? '#f0c75e' : '#4a4357',
+                        background:
+                          (settings.keybindPreset ?? 'classic') === presetId
+                            ? 'rgba(200, 155, 60, 0.25)'
+                            : '#120f17',
+                      }}
+                    >
+                      {label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
                 <span>TOUCH CONTROLS</span>
                 <div style={{ display: 'flex', gap: '4px' }}>
                   {(['auto', 'on', 'off'] as const).map((m) => (
@@ -1252,19 +1281,32 @@ export function PauseModal({
 
             <div className="rpg-iron-panel" style={{ padding: '14px', display: 'flex', flexDirection: 'column', gap: '7px' }}>
               <div style={{ fontFamily: 'var(--font-title)', fontSize: '14px', color: '#f3d078', letterSpacing: '1px' }}>
-                KEYBINDINGS &amp; TACTICS
+                KEYBINDINGS &amp; TACTICS ({settings.keybindPreset === 'compact' ? 'COMPACT ARPG' : 'CLASSIC 1–8'})
               </div>
-              {[
-                ['WASD / Arrows', 'Move hero smoothly'],
-                ['LMB / TAB', 'Lock & cycle enemy (Target-First aim)'],
-                ['1 – 8', 'Vocation spells (fires at locked enemy)'],
-                ['SPACE / RMB', 'Primary Healing spell'],
-                ['V • F • SHIFT', 'Purify • Radiant Lantern (+8% Crit) • Haste'],
-                ['Q / E', 'Health & Mana Potions'],
-                ['Z X C G B • R', 'Runes (Walls auto-aim on keyboard-only) • Ring Swap'],
-                ['Walk / T / Click', 'Walk onto Shrines; stand 0.6s or [T] on Chests, Graves & Boss Shrine'],
-                ['ENTER', 'Toggle Catacombs Chat on / off'],
-              ].map(([k, desc]) => (
+              {(settings.keybindPreset === 'compact'
+                ? [
+                    ['WASD / Arrows', 'Move hero smoothly'],
+                    ['LMB / TAB', 'Lock & cycle enemy'],
+                    ['1–4 • Q E R F', 'Core & Heavy Vocation spells around WASD'],
+                    ['SPACE / RMB', 'Primary Healing spell'],
+                    ['V • G • SHIFT', 'Purify • Radiant Lantern (+8% Crit) • Haste'],
+                    ['Z / X', 'Health & Mana Potions'],
+                    ['C • 5–8 • B', 'Fireball, Wall & Bonus Runes • Ring Swap'],
+                    ['Walk / T / Click', 'Walk onto Shrines; stand 0.6s or [T] on Chests & Graves'],
+                    ['ENTER', 'Toggle Catacombs Chat on / off'],
+                  ]
+                : [
+                    ['WASD / Arrows', 'Move hero smoothly'],
+                    ['LMB / TAB', 'Lock & cycle enemy'],
+                    ['1 – 8', 'Vocation spells (fires at locked enemy)'],
+                    ['SPACE / RMB', 'Primary Healing spell'],
+                    ['V • F • SHIFT', 'Purify • Radiant Lantern (+8% Crit) • Haste'],
+                    ['Q / E', 'Health & Mana Potions'],
+                    ['Z X C G B • R', 'Runes (smart auto-aim on keyboard-only) • Ring Swap'],
+                    ['Walk / T / Click', 'Walk onto Shrines; stand 0.6s or [T] on Chests & Graves'],
+                    ['ENTER', 'Toggle Catacombs Chat on / off'],
+                  ]
+              ).map(([k, desc]) => (
                 <div key={k} className="rpg-well" style={{ padding: '5px 8px', display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '8px', fontSize: '11px' }}>
                   <span className="rpg-keycap" style={{ fontSize: '9.5px', whiteSpace: 'nowrap' }}>{k}</span>
                   <span style={{ color: '#dcd5e6', textAlign: 'right' }}>{desc}</span>
@@ -1536,7 +1578,7 @@ export function RunEndModal({
   onQuickRedescend: () => void;
   onReturnToDepot: () => void;
 }) {
-  const [shareStatus, setShareStatus] = useState<'idle' | 'working' | 'copied' | 'downloaded' | 'error'>('idle');
+  const [shareStatus, setShareStatus] = useState<'idle' | 'working' | 'copied' | 'downloaded' | 'link_copied' | 'error'>('idle');
   const extracted = hud.phase === 'extracted';
   const savedItems = extracted || hud.protectedByAoL;
   const carriedPreview = [
@@ -1790,12 +1832,38 @@ export function RunEndModal({
                   ? 'Copied 960×540 Gothic PNG card to clipboard!'
                   : shareStatus === 'downloaded'
                     ? 'Downloaded 960×540 Gothic PNG card!'
-                    : shareStatus === 'error'
-                      ? 'Could not export PNG in this browser context — please try Download PNG.'
-                      : 'Export your relics, Keystones, Seals & epitaph to share.'}
+                    : shareStatus === 'link_copied'
+                      ? 'Copied challenge deep-link URL to clipboard!'
+                      : shareStatus === 'error'
+                        ? 'Could not export PNG in this browser context — please try Download PNG.'
+                        : 'Export your relics, Keystones, Seals & deep-link challenge URL.'}
               </div>
             </div>
-            <div style={{ display: 'flex', gap: '6px' }}>
+            <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap' }}>
+              <button
+                type="button"
+                disabled={shareStatus === 'working'}
+                onClick={async () => {
+                  const link = buildRunChallengeUrl({ hud, heroName, killerSpriteId, consecrationKarma });
+                  try {
+                    await navigator.clipboard.writeText(link);
+                    setShareStatus('link_copied');
+                  } catch {
+                    setShareStatus('error');
+                  }
+                }}
+                className="rpg-frame"
+                style={{
+                  padding: '6px 10px',
+                  fontSize: '10.5px',
+                  fontWeight: 700,
+                  color: '#93c5fd',
+                  borderColor: '#5885b3',
+                  cursor: 'pointer',
+                }}
+              >
+                COPY LINK
+              </button>
               <button
                 type="button"
                 disabled={shareStatus === 'working'}

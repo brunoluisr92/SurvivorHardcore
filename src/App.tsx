@@ -13,6 +13,7 @@ import type { FallenHeroGrave } from './data/graves';
 import type { AbyssalSealId, BlessingId, EquipmentSlot, VocationId } from './data/types';
 import { InputManager } from './input/inputManager';
 import { GameRenderer } from './render/gameRenderer';
+import { reportVerifiedHeraldMilestone, reportWeeklyOathProgress } from './sanctuary/bountyService';
 import { submitDailyGauntletRun } from './sanctuary/gauntletService';
 import { fetchOnlineGraves, notifyGraveConsecrated, publishOnlineGrave } from './sanctuary/graveService';
 import { computePlayerStats } from './sim/combat';
@@ -21,10 +22,12 @@ import type { InventoryStack, RunPhase } from './sim/types';
 import {
   applyCharacterVocationChoice,
   bankRunLootToDepot,
+  createNewCharacterProfile,
   getActiveCharacter,
   loadDepot,
   recordDailyGauntletResult,
   saveDepot,
+  selectActiveCharacter,
   type DepotState,
   type UserSettings,
 } from './storage/persistence';
@@ -96,6 +99,21 @@ export function App() {
     void fetchOnlineGraves().then((graves) => {
       if (graves.length > 0) setOnlineGraves(graves);
     });
+    // Handle deep-linked challenge URLs (?gauntlet=YYYY-MM-DD or ?avenge=<graveId>)
+    if (typeof window !== 'undefined' && window.location.search) {
+      const params = new URLSearchParams(window.location.search);
+      if (params.get('gauntlet')) {
+        setTempleInitialDrawer('gauntlet');
+        if (depot.characters.length > 0) {
+          setScreen('depot');
+        }
+      } else if (params.get('avenge')) {
+        setTempleInitialDrawer('gauntlet');
+        if (depot.characters.length > 0) {
+          setScreen('depot');
+        }
+      }
+    }
   }, []);
 
   const hostRef = useRef<HTMLDivElement | null>(null);
@@ -151,6 +169,7 @@ export function App() {
             gold: sim.player.gold,
             elapsedSeconds: Math.round(sim.elapsedTime),
             bossDefeated: sim.bossDefeated,
+            extracted: phaseAfter === 'extracted',
             ghost,
           }).then((res) => {
             if (res.entries.length > 0) {
@@ -173,6 +192,21 @@ export function App() {
       const preservationActive = sim.player.activeBlessings.includes('preservation');
       for (const remoteGrave of sim.consecratedRemoteGraves) {
         void notifyGraveConsecrated(remoteGrave.id, runCfg.heroName, activeHeroToken);
+      }
+      // Report collective Weekly World Oath progress & verified Boss Kill Herald announcements!
+      void reportWeeklyOathProgress({
+        heroName: runCfg.heroName,
+        nameToken: activeHeroToken,
+        killsDelta: sim.totalKills,
+        bossesDelta: sim.bossDefeated ? 1 : 0,
+      });
+      if (sim.bossDefeated && phaseAfter === 'extracted') {
+        void reportVerifiedHeraldMilestone({
+          heroName: runCfg.heroName,
+          nameToken: activeHeroToken,
+          kind: 'boss_kill',
+          detail: getFloorDef(sim.floor.floorNumber).name,
+        });
       }
       setDepot((prev) => {
         const updated = bankRunLootToDepot(
@@ -252,6 +286,7 @@ export function App() {
     if (simRef.current) {
       simRef.current.autoLockTarget = depot.settings.autoLockTarget;
     }
+    inputRef.current.setKeybindPreset(depot.settings.keybindPreset ?? 'classic');
   }, [depot.settings]);
 
   // Adaptive Dark-Medieval Soundtrack theme switcher (Silent on Title/Temple -> Biome -1..-4 -> Raid Boss!)
@@ -568,6 +603,30 @@ export function App() {
     });
   };
 
+  const launchProvisionalFirstRun = () => {
+    const trialHero = createNewCharacterProfile('Nameless Delver', 'crimson', undefined, true);
+    const withTrial = selectActiveCharacter(
+      { ...depot, characters: [...depot.characters, trialHero] },
+      trialHero.id,
+    );
+    setDepot(withTrial);
+    setActiveRun({
+      characterId: trialHero.id,
+      heroName: trialHero.name,
+      vocationId: 'adventurer',
+      startingLevel: 1,
+      startingXp: 0,
+      carriedEquipment: {},
+      carriedBackpack: [],
+      floorNumber: 1,
+      isPromoted: false,
+      activeBlessings: [],
+      activeSeals: [],
+      activeImbuements: {},
+      runId: Date.now(),
+    });
+  };
+
   if (!activeRun) {
     if (screen === 'landing') {
       return (
@@ -580,7 +639,15 @@ export function App() {
           onOpenCharacters={() => setScreen('characters')}
           onOpenDailyGauntlet={() => {
             if (depot.characters.length === 0) {
-              setScreen('characters');
+              // Let cold visitors experience today's Daily Gauntlet immediately!
+              const trialHero = createNewCharacterProfile('Nameless Delver', 'amber', undefined, true);
+              const withTrial = selectActiveCharacter(
+                { ...depot, characters: [...depot.characters, trialHero] },
+                trialHero.id,
+              );
+              setDepot(withTrial);
+              setTempleInitialDrawer('gauntlet');
+              setScreen('depot');
               return;
             }
             setTempleInitialDrawer('gauntlet');
@@ -588,10 +655,17 @@ export function App() {
           }}
           onQuickDescend={() => {
             if (!activeChar) {
-              setScreen('characters');
+              // 1-Click "Play in 5 Seconds" First-Run Hook — straight into Lv.1 Catacombs combat!
+              launchProvisionalFirstRun();
               return;
             }
             launchActiveRun(activeChar.vocationId, {}, [], 1);
+          }}
+          onRestoreDepot={(restored) => {
+            setDepot(restored);
+            if (restored.characters.length > 0) {
+              setScreen('depot');
+            }
           }}
         />
       );
@@ -650,6 +724,7 @@ export function App() {
             rendererRef.current?.showHeroSpeech(text);
           }}
           muted={depot.settings.muted}
+          keybindPreset={depot.settings.keybindPreset ?? 'classic'}
           touchControlsActive={touchInfo.showTouchControls}
           isCompactViewport={touchInfo.isCompactViewport}
           isPortrait={touchInfo.isPortrait}
@@ -799,8 +874,12 @@ export function App() {
             setPaused(false);
             setControlsOpen(false);
             setChatOpen(false);
+            const curHero = getActiveCharacter(depot);
+            const shouldClaimName = Boolean(
+              curHero?.isProvisional && (hud.phase === 'extracted' || hud.level >= 3),
+            );
             setTempleInitialDrawer(activeRun.gauntletMeta ? 'gauntlet' : null);
-            setScreen('depot');
+            setScreen(shouldClaimName ? 'characters' : 'depot');
             setActiveRun(null);
           }}
         />

@@ -2764,14 +2764,14 @@ export class GameRenderer {
             entry.promptText.visible = near;
             if (prop.kind === 'cursed_chest') {
               entry.promptText.text =
-                ch > 0.05 ? `UNSEALING... ${Math.round(ch * 100)}%` : 'STAND OR [E] • UNSEAL';
+                ch > 0.05 ? `UNSEALING... ${Math.round(ch * 100)}%` : 'STAND OR [T] • UNSEAL';
             } else if (prop.kind === 'tombstone' && prop.grave) {
               entry.promptText.text =
                 ch > 0.05
                   ? `WAKING KILLER... ${Math.round(ch * 100)}%`
-                  : `HERE FELL ${prop.grave.heroName.toUpperCase()} • [E]`;
+                  : `HERE FELL ${prop.grave.heroName.toUpperCase()} • [T]`;
             } else {
-              entry.promptText.text = `WALK ON OR [E] • ${prop.label.toUpperCase()}`;
+              entry.promptText.text = `WALK ON OR [T] • ${prop.label.toUpperCase()}`;
             }
           }
           entry.promptText.y = -50 + Math.sin(sim.elapsedTime * 4 + prop.id) * 2;

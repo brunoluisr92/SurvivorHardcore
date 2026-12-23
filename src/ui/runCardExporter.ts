@@ -66,6 +66,21 @@ export interface RunChronicleCardInput {
   heroName: string;
   killerSpriteId: string | null;
   consecrationKarma: number;
+  graveId?: string;
+}
+
+export function buildRunChallengeUrl(input: RunChronicleCardInput): string {
+  const origin =
+    typeof window !== 'undefined' && window.location?.origin && window.location.origin !== 'null'
+      ? window.location.origin
+      : 'https://survivorhardcore.app';
+  if (input.hud.gauntlet) {
+    return `${origin}/?gauntlet=${encodeURIComponent(input.hud.gauntlet.dateKey)}`;
+  }
+  if (input.graveId) {
+    return `${origin}/?avenge=${encodeURIComponent(input.graveId)}`;
+  }
+  return `${origin}/?floor=${Math.max(1, Math.min(4, input.hud.floorNumber))}`;
 }
 
 /**
@@ -444,6 +459,25 @@ export async function renderRunChronicleCanvas(
   );
   ctx.font = '700 9px "Plus Jakarta Sans", system-ui, sans-serif';
   ctx.fillText(hud.gauntlet ? `${hud.gauntlet.score} PTS` : `FLOOR -${hud.floorNumber}`, wx, wy + 24);
+  ctx.restore();
+
+  // Bottom Deep-Link Challenge & Viral Attribution Strip
+  const challengeUrl = buildRunChallengeUrl(input);
+  const displayUrl = challengeUrl.replace(/^https?:\/\//i, '');
+  ctx.save();
+  ctx.textAlign = 'left';
+  ctx.fillStyle = '#a89982';
+  ctx.font = '600 11px "Plus Jakarta Sans", system-ui, sans-serif';
+  ctx.fillText(
+    hud.gauntlet
+      ? `RACE THIS SEED: ${displayUrl}`
+      : extracted
+        ? `PLAY FREE IN BROWSER: ${displayUrl}`
+        : `AVENGE THIS GRAVE: ${displayUrl}`,
+    44,
+    H - 30,
+    W - 220,
+  );
   ctx.restore();
 
   return canvas;

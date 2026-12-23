@@ -1,7 +1,8 @@
 import { Application, Container, Graphics, Sprite, Text, TextStyle, Texture } from 'pixi.js';
 import type { Direction4, VocationId } from '../data/types';
 import { loadSpriteBundle, type SpriteBundle } from '../render/assetLoader';
-import type { SanctuaryPresenceTransport, SanctuaryStationId } from './sanctuaryTransport';
+import type { CloakAccentId } from '../storage/persistence';
+import type { SanctuaryPeer, SanctuaryPresenceTransport, SanctuaryStationId } from './sanctuaryTransport';
 
 // Full-bleed 16:9 HD-2D Ashgate Cathedral Hall coordinate space
 const HALL_W = 1024;
@@ -23,7 +24,7 @@ export const SANCTUARY_STATIONS: SanctuaryStationZone[] = [
   {
     id: 'vault',
     label: 'IRON DEPOT VAULT',
-    sublabel: '[E] Pack Relics • RMB Sell',
+    sublabel: '[E] Inspect, Pack & Sell Relics',
     x: 208,
     y: 318,
     labelX: 196,
@@ -166,9 +167,15 @@ export class SanctuaryRenderer {
   playerName = 'Adventurer';
   playerNameToken?: string;
   playerTitle = '';
+  playerLevel = 1;
+  playerCloakAccent: CloakAccentId = 'crimson';
   playerPromoted = false;
   playerHasKarmaHalo = false;
   playerHasGauntletCrown = false;
+  playerKarma = 0;
+  playerBestFloor = 1;
+  playerWeaponId = '';
+  playerArmorId = '';
   playerCloakColor = 0xc89b3c;
 
   private peerVisuals = new Map<string, PeerVisual>();
@@ -283,6 +290,14 @@ export class SanctuaryRenderer {
     nameToken?: string,
     hasKarmaHalo = false,
     hasGauntletCrown = false,
+    meta?: {
+      level?: number;
+      cloakAccent?: CloakAccentId;
+      karma?: number;
+      bestFloor?: number;
+      weaponId?: string;
+      armorId?: string;
+    },
   ): void {
     this.playerName = name || 'Adventurer';
     this.playerNameToken = nameToken;
@@ -290,6 +305,14 @@ export class SanctuaryRenderer {
     this.playerPromoted = isPromoted;
     this.playerHasKarmaHalo = hasKarmaHalo;
     this.playerHasGauntletCrown = hasGauntletCrown;
+    if (meta) {
+      if (meta.level !== undefined) this.playerLevel = meta.level;
+      if (meta.cloakAccent !== undefined) this.playerCloakAccent = meta.cloakAccent;
+      if (meta.karma !== undefined) this.playerKarma = meta.karma;
+      if (meta.bestFloor !== undefined) this.playerBestFloor = meta.bestFloor;
+      if (meta.weaponId !== undefined) this.playerWeaponId = meta.weaponId;
+      if (meta.armorId !== undefined) this.playerArmorId = meta.armorId;
+    }
     if (cloakHex) {
       const parsed = Number.parseInt(cloakHex.replace('#', ''), 16);
       if (!Number.isNaN(parsed)) this.playerCloakColor = parsed;
@@ -326,6 +349,21 @@ export class SanctuaryRenderer {
       }
     }
     return null;
+  }
+
+  pickPeerAtScreen(sx: number, sy: number, peers: SanctuaryPeer[]): SanctuaryPeer | null {
+    const w = this.screenToWorld(sx, sy);
+    let best: SanctuaryPeer | null = null;
+    let bestDist = 42;
+    for (const peer of peers) {
+      if (peer.isNpc) continue;
+      const d = Math.hypot(w.x - peer.x, w.y - (peer.y - 26));
+      if (d < bestDist) {
+        bestDist = d;
+        best = peer;
+      }
+    }
+    return best;
   }
 
   getNearestStation(): SanctuaryStationZone | null {
@@ -542,13 +580,21 @@ export class SanctuaryRenderer {
       g.stroke({ color: 0xfef9c3, width: 1.4, alpha: 0.98 });
     }
 
-    // Sync local player over WebSocket multiplayer transport
+    // Sync local player over WebSocket multiplayer transport (including prestige cosmetics & inspect gear!)
     transport.syncLocalPlayer({
       name: this.playerName,
       nameToken: this.playerNameToken,
       title: this.playerTitle,
       vocationId: this.playerVocation,
+      level: this.playerLevel,
+      cloakAccent: this.playerCloakAccent,
       isPromoted: this.playerPromoted,
+      hasKarmaHalo: this.playerHasKarmaHalo,
+      hasGauntletCrown: this.playerHasGauntletCrown,
+      karma: this.playerKarma,
+      bestFloor: this.playerBestFloor,
+      weaponId: this.playerWeaponId,
+      armorId: this.playerArmorId,
       x: this.playerX,
       y: this.playerY,
       facing: this.playerFacing,
@@ -645,7 +691,9 @@ export class SanctuaryRenderer {
       if (!peer.isNpc) {
         const wantedTex = this.getVocTex(peer.vocationId);
         if (vis.sprite.texture !== wantedTex) vis.sprite.texture = wantedTex;
-        const wantedLabel = peer.title ? `${peer.name}\n<${peer.title}>` : peer.name;
+        const lvTag =
+          peer.level && peer.level > 0 && !peer.name.includes('Lv.') ? ` [Lv.${peer.level}]` : '';
+        const wantedLabel = peer.title ? `${peer.name}${lvTag}\n<${peer.title}>` : `${peer.name}${lvTag}`;
         if (vis.nameTag.text !== wantedLabel) vis.nameTag.text = wantedLabel;
       }
 
@@ -678,10 +726,38 @@ export class SanctuaryRenderer {
           width: 1.4,
           alpha: np,
         });
-      } else if (peer.isPromoted) {
-        const gp2 = 0.55 + Math.sin(this.elapsed * 4.5) * 0.2;
-        vis.halo.ellipse(0, 2, 23, 9.5);
-        vis.halo.stroke({ color: 0xd4a857, width: 1.8, alpha: gp2 });
+      } else {
+        const cloakTint =
+          peer.cloakAccent === 'sapphire'
+            ? 0x3b82f6
+            : peer.cloakAccent === 'emerald'
+              ? 0x22c55e
+              : peer.cloakAccent === 'amber'
+                ? 0xf59e0b
+                : peer.cloakAccent === 'obsidian'
+                  ? 0x8b5cf6
+                  : 0xc85346;
+        vis.halo.ellipse(0, 2, 21, 8.2);
+        vis.halo.stroke({ color: cloakTint, width: 1.2, alpha: 0.42 });
+
+        if (peer.isPromoted || peer.hasKarmaHalo) {
+          const gp2 = 0.55 + Math.sin(this.elapsed * 4.5) * 0.2;
+          vis.halo.ellipse(0, 2, 24, 9.8);
+          vis.halo.stroke({ color: 0xfacc15, width: 1.8, alpha: gp2 });
+        }
+        if (peer.hasGauntletCrown) {
+          const cy = -77 + Math.sin(this.elapsed * 3.4) * 1.8;
+          vis.halo.moveTo(-7, cy + 4);
+          vis.halo.lineTo(-8, cy - 3);
+          vis.halo.lineTo(-3, cy + 1);
+          vis.halo.lineTo(0, cy - 5);
+          vis.halo.lineTo(3, cy + 1);
+          vis.halo.lineTo(8, cy - 3);
+          vis.halo.lineTo(7, cy + 4);
+          vis.halo.closePath();
+          vis.halo.fill({ color: 0xfacc15, alpha: 0.94 });
+          vis.halo.stroke({ color: 0xfef9c3, width: 1.2, alpha: 0.98 });
+        }
       }
 
       if (peer.speechText && peer.speechRemaining > 0) {

@@ -1,12 +1,14 @@
 import { useEffect, useState } from 'react';
 import { getKarmaTier } from '../data/graves';
 import { getVocationDef } from '../data/vocations';
+import { getSanctuaryApiBase } from '../sanctuary/apiBase';
 import {
   type CharacterProfile,
   type CloakAccentId,
   createNewCharacterProfile,
   type DepotState,
   saveDepot,
+  selectActiveCharacter,
 } from '../storage/persistence';
 import { BaroqueCorners } from './BaroqueFrame';
 import { ShieldIcon, StarIcon, SwordIcon } from './PixelIcons';
@@ -26,10 +28,6 @@ const CLOAK_ACCENTS: Array<{ id: CloakAccentId; label: string; hex: string; desc
   { id: 'obsidian', label: 'Shadow Obsidian', hex: '#7c3aed', desc: 'Catacombs midnight trim' },
 ];
 
-const SERVER_HTTP_URL =
-  (import.meta as unknown as { env?: Record<string, string> }).env?.VITE_SANCTUARY_HTTP_URL ||
-  'http://127.0.0.1:8787';
-
 type NameCheckState = 'idle' | 'checking' | 'available' | 'taken' | 'invalid';
 
 export function CharacterCreateScreen({
@@ -38,15 +36,18 @@ export function CharacterCreateScreen({
   onEnterSanctuary,
   onBackToTitle,
 }: CharacterCreateScreenProps) {
+  const provisionalHero = depot.characters.find((c) => c.id === depot.activeCharacterId && c.isProvisional) ?? null;
   const [mode, setMode] = useState<'roster' | 'create'>(
-    depot.characters.length === 0 ? 'create' : 'roster',
+    depot.characters.length === 0 || provisionalHero ? 'create' : 'roster',
   );
   const [nameInput, setNameInput] = useState('');
   const [cloakAccent, setCloakAccent] = useState<CloakAccentId>('crimson');
   const [armedDeleteId, setArmedDeleteId] = useState<string | null>(null);
   const [nameStatus, setNameStatus] = useState<NameCheckState>('idle');
   const [statusMessage, setStatusMessage] = useState(
-    '3–18 letters/numbers. Your unique name lets friends find & add you online.',
+    provisionalHero
+      ? `Claim a permanent unique name for your Lv.${provisionalHero.level} trial hero (keeps all XP & Vault loot!).`
+      : '3–18 letters/numbers. Claims your unique Hero Name in Ashgate Temple & Daily Gauntlet.',
   );
   const [submitting, setSubmitting] = useState(false);
 
@@ -55,7 +56,11 @@ export function CharacterCreateScreen({
     const clean = nameInput.trim();
     if (!clean) {
       setNameStatus('idle');
-      setStatusMessage('3–18 letters/numbers. Your unique name lets friends find & add you online.');
+      setStatusMessage(
+        provisionalHero
+          ? `Claim a permanent unique name for your Lv.${provisionalHero.level} trial hero (keeps all XP & Vault loot!).`
+          : '3–18 letters/numbers. Claims your unique Hero Name in Ashgate Temple & Daily Gauntlet.',
+      );
       return;
     }
     if (!/^[a-zA-Z][a-zA-Z0-9 _-]{2,17}$/.test(clean)) {
@@ -64,11 +69,18 @@ export function CharacterCreateScreen({
       return;
     }
     const takenLocally = depot.characters.some(
-      (c) => c.name.toLowerCase() === clean.toLowerCase(),
+      (c) => !c.isProvisional && c.name.toLowerCase() === clean.toLowerCase(),
     );
     if (takenLocally) {
       setNameStatus('taken');
       setStatusMessage('You already have a hero with that name in your roster.');
+      return;
+    }
+
+    const apiBase = getSanctuaryApiBase();
+    if (!apiBase) {
+      setNameStatus('available');
+      setStatusMessage('✓ Valid hero name (ready for local Sanctuary).');
       return;
     }
 
@@ -77,7 +89,7 @@ export function CharacterCreateScreen({
     const timer = window.setTimeout(async () => {
       try {
         const res = await fetch(
-          `${SERVER_HTTP_URL}/api/names/check?name=${encodeURIComponent(clean)}`,
+          `${apiBase}/api/names/check?name=${encodeURIComponent(clean)}`,
         );
         if (cancelled) return;
         if (res.ok) {
@@ -114,50 +126,64 @@ export function CharacterCreateScreen({
     setSubmitting(true);
 
     let claimedToken: string | undefined;
-    try {
-      const res = await fetch(`${SERVER_HTTP_URL}/api/names/claim`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ name: clean }),
-      });
-      if (res.status === 409) {
-        setNameStatus('taken');
-        setStatusMessage('✕ That hero name was just claimed online. Try another.');
-        setSubmitting(false);
-        return;
+    const apiBase = getSanctuaryApiBase();
+    if (apiBase) {
+      try {
+        const res = await fetch(`${apiBase}/api/names/claim`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ name: clean }),
+        });
+        if (res.status === 409) {
+          setNameStatus('taken');
+          setStatusMessage('✕ That hero name was just claimed online. Try another.');
+          setSubmitting(false);
+          return;
+        }
+        if (res.ok) {
+          const data = (await res.json()) as { token?: string };
+          if (typeof data.token === 'string') claimedToken = data.token;
+        }
+      } catch {
+        // Offline mode — proceed cleanly with local creation
       }
-      if (res.ok) {
-        const data = (await res.json()) as { token?: string };
-        if (typeof data.token === 'string') claimedToken = data.token;
-      }
-    } catch {
-      // Offline mode — proceed cleanly with local creation
     }
 
-    const hero = createNewCharacterProfile(clean, cloakAccent, claimedToken);
-    const next: DepotState = {
-      ...depot,
-      characters: [...depot.characters, hero],
-      activeCharacterId: hero.id,
-      heroName: hero.name,
-      activeTitle: hero.activeTitle,
-      lastVocation: hero.vocationId,
-    };
-    saveDepot(next);
+    let next: DepotState;
+    if (provisionalHero) {
+      // Upgrade provisional Nameless Delver in-place — keeping all earned Level, XP, Skills & Vault!
+      const updatedChars = depot.characters.map((c) =>
+        c.id === provisionalHero.id
+          ? {
+              ...c,
+              name: clean,
+              cloakAccent,
+              isProvisional: false,
+              ...(claimedToken ? { nameToken: claimedToken } : {}),
+            }
+          : c,
+      );
+      next = {
+        ...depot,
+        characters: updatedChars,
+        heroName: clean,
+      };
+      saveDepot(next);
+    } else {
+      const hero = createNewCharacterProfile(clean, cloakAccent, claimedToken);
+      const added: DepotState = {
+        ...depot,
+        characters: [...depot.characters, hero],
+      };
+      next = selectActiveCharacter(added, hero.id);
+    }
     onUpdateDepot(next);
     setSubmitting(false);
     onEnterSanctuary();
   };
 
   const handleSelectCharacter = (hero: CharacterProfile) => {
-    const next: DepotState = {
-      ...depot,
-      activeCharacterId: hero.id,
-      heroName: hero.name,
-      activeTitle: hero.activeTitle,
-      lastVocation: hero.vocationId,
-    };
-    saveDepot(next);
+    const next = selectActiveCharacter(depot, hero.id);
     onUpdateDepot(next);
     onEnterSanctuary();
   };
@@ -165,14 +191,21 @@ export function CharacterCreateScreen({
   const handleDeleteCharacter = (heroId: string) => {
     const remaining = depot.characters.filter((c) => c.id !== heroId);
     const nextActive = remaining[0] ?? null;
-    const next: DepotState = {
+    const baseNext: DepotState = {
       ...depot,
       characters: remaining,
-      activeCharacterId: nextActive?.id ?? '',
-      heroName: nextActive?.name ?? 'Adventurer',
-      activeTitle: nextActive?.activeTitle ?? '',
-      lastVocation: nextActive?.vocationId ?? 'adventurer',
     };
+    const next = nextActive
+      ? selectActiveCharacter(baseNext, nextActive.id)
+      : {
+          ...baseNext,
+          activeCharacterId: '',
+          heroName: 'Adventurer',
+          activeTitle: '',
+          lastVocation: 'adventurer' as const,
+          activeBlessings: [],
+          forge: { ...depot.forge, activeImbuements: {} },
+        };
     saveDepot(next);
     onUpdateDepot(next);
     if (remaining.length === 0) setMode('create');

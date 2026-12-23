@@ -2,36 +2,14 @@ import type { FallenHeroGrave } from '../data/graves';
 import { getItemDef } from '../data/items';
 import { MONSTERS } from '../data/monsters';
 import type { VocationId } from '../data/types';
+import { getSanctuaryApiBase } from './apiBase';
 
 let gravesApiSupported: boolean | null = null;
 let gravesApiCheckedAt = 0;
 const API_RETRY_TTL_MS = 30_000;
 
-function getApiBase(): string {
-  const envUrl = (import.meta as unknown as { env?: Record<string, string | undefined> }).env
-    ?.VITE_SANCTUARY_WS_URL;
-  if (envUrl) {
-    const httpUrl = envUrl.replace(/^ws:/i, 'http:').replace(/^wss:/i, 'https:').replace(/\/+$/, '');
-    if (
-      typeof window !== 'undefined' &&
-      window.location.protocol === 'https:' &&
-      httpUrl.startsWith('http://')
-    ) {
-      return '';
-    }
-    return httpUrl;
-  }
-  if (
-    typeof window !== 'undefined' &&
-    (window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1')
-  ) {
-    return 'http://127.0.0.1:8787';
-  }
-  return '';
-}
-
 async function checkGravesApiSupport(): Promise<string | null> {
-  const base = getApiBase();
+  const base = getSanctuaryApiBase();
   if (!base) return null;
   if (gravesApiSupported === true) return base;
   if (gravesApiSupported === false && Date.now() - gravesApiCheckedAt < API_RETRY_TTL_MS) {
@@ -158,9 +136,14 @@ export async function notifyGraveConsecrated(
   }
 }
 
-export async function claimOnlineTributes(name: string, token?: string): Promise<number> {
+export interface TributeClaimResult {
+  gold: number;
+  consecrators: string[];
+}
+
+export async function claimOnlineTributes(name: string, token?: string): Promise<TributeClaimResult> {
   const base = await checkGravesApiSupport();
-  if (!base || !name) return 0;
+  if (!base || !name) return { gold: 0, consecrators: [] };
   try {
     const res = await fetch(`${base}/api/graves/tributes`, {
       method: 'POST',
@@ -168,10 +151,16 @@ export async function claimOnlineTributes(name: string, token?: string): Promise
       body: JSON.stringify({ name, token }),
       signal: AbortSignal.timeout(1800),
     });
-    if (!res.ok) return 0;
-    const data = (await res.json()) as { gold?: number };
-    return Math.max(0, Math.min(50000, Math.floor(Number(data.gold) || 0)));
+    if (!res.ok) return { gold: 0, consecrators: [] };
+    const data = (await res.json()) as { gold?: number; consecrators?: unknown[] };
+    const gold = Math.max(0, Math.min(50000, Math.floor(Number(data.gold) || 0)));
+    const consecrators = Array.isArray(data.consecrators)
+      ? data.consecrators
+          .filter((c): c is string => typeof c === 'string' && c.trim().length > 0)
+          .slice(0, 8)
+      : [];
+    return { gold, consecrators };
   } catch {
-    return 0;
+    return { gold: 0, consecrators: [] };
   }
 }

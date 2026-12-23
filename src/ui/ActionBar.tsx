@@ -1,7 +1,8 @@
 import { useState } from 'react';
 import { getItemDef } from '../data/items';
 import { getSpellDef } from '../data/spells';
-import { getVocationActionSlots, getVocationHealSpell } from '../input/inputManager';
+import { getHotkeyLabelsForPreset, getVocationActionSlots, getVocationHealSpell } from '../input/inputManager';
+import type { KeybindPreset } from '../storage/persistence';
 import { BaroqueCorners, VitalOrb } from './BaroqueFrame';
 import type { HudSnapshot } from './hudSnapshot';
 import { LockIcon } from './PixelIcons';
@@ -9,6 +10,7 @@ import { getActionIconUrl } from './spellIcons';
 
 interface ActionBarProps {
   hud: HudSnapshot;
+  keybindPreset?: KeybindPreset;
   onTriggerAction: (actionId: string) => void;
 }
 
@@ -36,8 +38,9 @@ function getBackpackCount(hud: HudSnapshot, itemId: string): number {
  * Zero text boxes obstructing icon art — crisp corner keycaps, mana gems,
  * vertical sweeping cooldown curtains, and a gold-trimmed RPG hover tooltip.
  */
-export function ActionBar({ hud, onTriggerAction }: ActionBarProps) {
+export function ActionBar({ hud, keybindPreset = 'classic', onTriggerAction }: ActionBarProps) {
   const [tooltip, setTooltip] = useState<TooltipData | null>(null);
+  const keyLabels = getHotkeyLabelsForPreset(keybindPreset);
 
   const healSpellId = getVocationHealSpell(hud.vocationId, hud.unlockedSpells);
   const actionSlots = getVocationActionSlots(hud.vocationId);
@@ -180,7 +183,7 @@ export function ActionBar({ hud, onTriggerAction }: ActionBarProps) {
           {actionSlots.map((spellId, idx) => (
             <SpellIconSlot
               key={spellId}
-              hotkey={`${idx + 1}`}
+              hotkey={keyLabels.slots[idx] ?? `${idx + 1}`}
               spellId={spellId}
               hud={hud}
               size={50}
@@ -203,7 +206,7 @@ export function ActionBar({ hud, onTriggerAction }: ActionBarProps) {
         <div style={{ display: 'flex', alignItems: 'center', gap: '5px' }}>
           {/* Cluster 1: Survival & Utility */}
           <SpellIconSlot
-            hotkey="SPC"
+            hotkey={keyLabels.heal}
             spellId={healSpellId}
             hud={hud}
             size={42}
@@ -211,7 +214,7 @@ export function ActionBar({ hud, onTriggerAction }: ActionBarProps) {
             onHover={setTooltip}
           />
           <SpellIconSlot
-            hotkey="V"
+            hotkey={keyLabels.curePoison}
             spellId="cure_poison"
             hud={hud}
             size={42}
@@ -220,7 +223,7 @@ export function ActionBar({ hud, onTriggerAction }: ActionBarProps) {
             onHover={setTooltip}
           />
           <SpellIconSlot
-            hotkey="F"
+            hotkey={keyLabels.light}
             spellId="lantern_light"
             hud={hud}
             size={42}
@@ -229,7 +232,7 @@ export function ActionBar({ hud, onTriggerAction }: ActionBarProps) {
             onHover={setTooltip}
           />
           <SpellIconSlot
-            hotkey="SHF"
+            hotkey={keyLabels.haste}
             spellId="haste"
             hud={hud}
             size={42}
@@ -242,7 +245,7 @@ export function ActionBar({ hud, onTriggerAction }: ActionBarProps) {
           {/* Cluster 2: Potions */}
           <SupplyIconSlot
             actionId="use_hp_potion"
-            hotkey="Q"
+            hotkey={keyLabels.hpPotion}
             title="Health Potion"
             tag="POTION"
             tagColor="#ef4444"
@@ -256,7 +259,7 @@ export function ActionBar({ hud, onTriggerAction }: ActionBarProps) {
           />
           <SupplyIconSlot
             actionId="use_mp_potion"
-            hotkey="E"
+            hotkey={keyLabels.mpPotion}
             title="Mana Potion"
             tag="POTION"
             tagColor="#3b82f6"
@@ -275,7 +278,7 @@ export function ActionBar({ hud, onTriggerAction }: ActionBarProps) {
           {deathRuneCount > 0 && (
             <SupplyIconSlot
               actionId="rune_death"
-              hotkey="Z"
+              hotkey={keyLabels.rune1}
               title="Death Rune"
               tag="DEATH RUNE"
               tagColor="#c084fc"
@@ -290,7 +293,7 @@ export function ActionBar({ hud, onTriggerAction }: ActionBarProps) {
           )}
           <SupplyIconSlot
             actionId="rune_fireball"
-            hotkey="X"
+            hotkey={keyLabels.rune2}
             title="Fireball Rune"
             tag="FIRE RUNE"
             tagColor="#fb923c"
@@ -304,7 +307,7 @@ export function ActionBar({ hud, onTriggerAction }: ActionBarProps) {
           />
           <SupplyIconSlot
             actionId="rune_barrier"
-            hotkey="C"
+            hotkey={keyLabels.rune3}
             title="Arcane Wall Rune"
             tag="BARRIER RUNE"
             tagColor="#38bdf8"
@@ -319,7 +322,7 @@ export function ActionBar({ hud, onTriggerAction }: ActionBarProps) {
           {frostNovaRuneCount > 0 && (
             <SupplyIconSlot
               actionId="rune_frost_nova"
-              hotkey="G"
+              hotkey={keyLabels.rune4}
               title="Frost Nova Rune"
               tag="ICE RUNE"
               tagColor="#38bdf8"
@@ -335,7 +338,7 @@ export function ActionBar({ hud, onTriggerAction }: ActionBarProps) {
           {vitalityRuneCount > 0 && (
             <SupplyIconSlot
               actionId="rune_vitality"
-              hotkey="B"
+              hotkey={keyLabels.rune5}
               title="Vitality Rune"
               tag="HEAL RUNE"
               tagColor="#4ade80"
@@ -351,7 +354,7 @@ export function ActionBar({ hud, onTriggerAction }: ActionBarProps) {
           {extraRingCount > 0 && (
             <SupplyIconSlot
               actionId="quick_swap_ring"
-              hotkey="R"
+              hotkey={keyLabels.quickSwapRing}
               title="Quick-Swap Ring"
               tag="RING SWAP"
               tagColor="#f0c75e"

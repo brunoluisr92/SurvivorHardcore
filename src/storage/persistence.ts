@@ -55,14 +55,18 @@ function clampFiniteFloat(val: unknown, min: number, max: number, fallback: numb
 
 export type TouchControlsMode = 'auto' | 'on' | 'off';
 
+export type KeybindPreset = 'classic' | 'compact';
+
 export type CloakAccentId = 'crimson' | 'sapphire' | 'emerald' | 'amber' | 'obsidian';
 
 export interface CharacterProfile {
   id: string;
-  /** Globally unique character name used for live Sanctuary Hall & future friend invites */
+  /** Globally unique character name used for live Sanctuary Hall presence & leaderboards */
   name: string;
   /** Server-issued cryptographic ownership token proving ownership of `name` on WS join */
   nameToken?: string;
+  /** True for 1-click "Play in 5 Seconds" Nameless Delver before claiming a permanent Hero Name */
+  isProvisional?: boolean;
   /** Starts as 'adventurer' (Ashgate Novice Trial Lv.1–7), permanently chosen at Level 8! */
   vocationId: VocationId;
   cloakAccent: CloakAccentId;
@@ -73,6 +77,10 @@ export interface CharacterProfile {
   shieldingSkill: number;
   magicLevel: number;
   activeTitle: string;
+  /** Character-bound active Temple Blessings (dying on an alt never strips another hero!) */
+  activeBlessings: BlessingId[];
+  /** Character-bound active Forge Imbuements (dying on an alt never shatters a main's Tier III!) */
+  activeImbuements: Partial<Record<ImbuementSlot, ActiveImbuement>>;
   createdAt: number;
 }
 
@@ -106,10 +114,11 @@ export interface UserSettings {
   autoLockTarget: boolean;
   showHauntedGhosts: boolean;
   touchControlsMode: TouchControlsMode;
+  keybindPreset: KeybindPreset;
 }
 
 export interface DepotState {
-  version: 1;
+  version: 2;
   gold: number;
   stash: InventoryStack[];
   bestiaryKills: Record<string, number>;
@@ -128,7 +137,7 @@ export interface DepotState {
   lastVocation: VocationId;
   /** Permanently promoted vocations purchased at the Sanctuary Vocation Altar */
   promotedVocations: VocationId[];
-  /** Active per-run Temple Blessings purchased from Priestess Lyssa (consumed on death) */
+  /** Mirror of active character's Temple Blessings (per-character source of truth on CharacterProfile) */
   activeBlessings: BlessingId[];
   /** Highest floor unlocked for direct Catacombs Stairs waypoint descent (1..4) */
   unlockedMaxFloor: number;
@@ -140,8 +149,12 @@ export interface DepotState {
   fallenGraves: FallenHeroGrave[];
   /** Daily Seeded Sunken Gauntlet progress, Streak, Bounty & 24h Champion Crown */
   dailyGauntlet: DailyGauntletProfile;
-  /** Blacksmith Vorak's Temple Forge Dust, Boss Embers & Active Hardcore Imbuements */
+  /** Blacksmith Vorak's Temple Forge Dust, Boss Embers & Active Character's Imbuements mirror */
   forge: ForgeState;
+  /** ISO week keys of claimed Weekly Server-Wide World Oath prestige titles/crests */
+  claimedWorldOaths: string[];
+  /** Locally muted hero names in Ashgate Temple chat */
+  mutedPlayers: string[];
 }
 
 const STORAGE_KEY = 'survivor_hardcore_depot_v1';
@@ -155,11 +168,13 @@ export function createNewCharacterProfile(
   name: string,
   cloakAccent: CloakAccentId = 'crimson',
   nameToken?: string,
+  isProvisional = false,
 ): CharacterProfile {
   return {
     id: `hero_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
     name: name.trim().slice(0, 18),
     ...(nameToken ? { nameToken } : {}),
+    ...(isProvisional ? { isProvisional: true } : {}),
     vocationId: 'adventurer',
     cloakAccent,
     level: 1,
@@ -169,13 +184,79 @@ export function createNewCharacterProfile(
     shieldingSkill: 15,
     magicLevel: 5,
     activeTitle: '',
+    activeBlessings: [],
+    activeImbuements: {},
     createdAt: Date.now(),
+  };
+}
+
+function sanitizeBlessingsList(raw: unknown): BlessingId[] {
+  if (!Array.isArray(raw)) return [];
+  return Array.from(
+    new Set(
+      raw.filter((b): b is BlessingId => b === 'preservation' || b === 'phoenix' || b === 'wisdom'),
+    ),
+  );
+}
+
+function sanitizeImbuementMap(raw: unknown): Partial<Record<ImbuementSlot, ActiveImbuement>> {
+  const out: Partial<Record<ImbuementSlot, ActiveImbuement>> = {};
+  if (!raw || typeof raw !== 'object') return out;
+  const rec = raw as Record<string, { id?: unknown; tier?: unknown } | undefined>;
+  for (const slot of ['weapon', 'armor', 'offhand'] as const) {
+    const entry = rec[slot];
+    if (
+      entry &&
+      typeof entry.id === 'string' &&
+      isValidImbuementId(entry.id) &&
+      IMBUEMENTS[entry.id].slot === slot &&
+      isValidImbuementTier(entry.tier)
+    ) {
+      out[slot] = { id: entry.id, tier: entry.tier };
+    }
+  }
+  return out;
+}
+
+/**
+ * Switches active character AND synchronizes `depot.activeBlessings`, `depot.forge.activeImbuements`,
+ * `depot.heroName`, `depot.activeTitle`, and `depot.lastVocation` cleanly to that hero's own bindings.
+ */
+export function selectActiveCharacter(depot: DepotState, characterId: string): DepotState {
+  const target = depot.characters.find((c) => c.id === characterId);
+  if (!target) return depot;
+  const prevForge = depot.forge ?? createDefaultForgeState();
+  const next: DepotState = {
+    ...depot,
+    activeCharacterId: target.id,
+    heroName: target.name,
+    activeTitle: target.activeTitle,
+    lastVocation: target.vocationId,
+    activeBlessings: [...(target.activeBlessings ?? [])],
+    forge: {
+      ...prevForge,
+      activeImbuements: { ...(target.activeImbuements ?? {}) },
+    },
+  };
+  saveDepot(next);
+  return next;
+}
+
+export function setActiveCharacterBlessings(depot: DepotState, blessings: BlessingId[]): DepotState {
+  const clean = sanitizeBlessingsList(blessings);
+  const characters = depot.characters.map((c) =>
+    c.id === depot.activeCharacterId ? { ...c, activeBlessings: clean } : c,
+  );
+  return {
+    ...depot,
+    characters,
+    activeBlessings: clean,
   };
 }
 
 export function createDefaultDepot(): DepotState {
   return {
-    version: 1,
+    version: 2,
     gold: 120,
     stash: [
       { itemId: 'health_potion', count: 3 },
@@ -200,6 +281,7 @@ export function createDefaultDepot(): DepotState {
       autoLockTarget: true,
       showHauntedGhosts: true,
       touchControlsMode: 'auto',
+      keybindPreset: 'classic',
     },
     lastVocation: 'adventurer',
     promotedVocations: [],
@@ -218,6 +300,8 @@ export function createDefaultDepot(): DepotState {
       crownExpiresAt: 0,
     },
     forge: createDefaultForgeState(),
+    claimedWorldOaths: [],
+    mutedPlayers: [],
   };
 }
 
@@ -231,336 +315,364 @@ function isValidVocation(v: unknown): v is VocationId {
   );
 }
 
+export function sanitizeDepotObject(parsed: Partial<DepotState>): DepotState {
+  const base = createDefaultDepot();
+  const migrateItemId = (id: string) =>
+    id === 'rune_sd'
+      ? 'rune_death'
+      : id === 'rune_gfb'
+        ? 'rune_fireball'
+        : id === 'rune_mwall'
+          ? 'rune_barrier'
+          : id;
+  const rawStash = Array.isArray(parsed.stash) ? parsed.stash : base.stash;
+  const stash: InventoryStack[] = [];
+  for (const s of rawStash) {
+    if (!s || typeof s.itemId !== 'string') continue;
+    const id = migrateItemId(s.itemId);
+    // Whitelist strictly against real item catalog & finite stack bounds
+    if (!getItemDef(id)) continue;
+    const count = clampFiniteInt(s.count, 1, 999, 0);
+    if (count <= 0) continue;
+    const found = stash.find((x) => x.itemId === id);
+    if (found) found.count = Math.min(999, found.count + count);
+    else stash.push({ itemId: id, count });
+  }
+
+  const legacyBlessings = sanitizeBlessingsList(parsed.activeBlessings);
+  const legacyImbuements = sanitizeImbuementMap(parsed.forge?.activeImbuements);
+
+  let characters: CharacterProfile[] = [];
+  if (Array.isArray(parsed.characters)) {
+    characters = parsed.characters
+      .filter((c): c is CharacterProfile => Boolean(c && typeof c.name === 'string' && c.name.trim()))
+      .slice(0, 12)
+      .map((c) => ({
+        id: typeof c.id === 'string' ? c.id.slice(0, 48) : `hero_${Math.random().toString(36).slice(2, 8)}`,
+        name: c.name.trim().slice(0, 18),
+        ...(typeof c.nameToken === 'string' && c.nameToken.length >= 16
+          ? { nameToken: c.nameToken.slice(0, 96) }
+          : {}),
+        ...(c.isProvisional ? { isProvisional: true } : {}),
+        vocationId: isValidVocation(c.vocationId) ? c.vocationId : 'adventurer',
+        cloakAccent:
+          c.cloakAccent === 'sapphire' ||
+          c.cloakAccent === 'emerald' ||
+          c.cloakAccent === 'amber' ||
+          c.cloakAccent === 'obsidian'
+            ? c.cloakAccent
+            : 'crimson',
+        level: clampFiniteInt(c.level, 1, 200, 1),
+        xp: clampFiniteInt(c.xp, 0, 10_000_000, 0),
+        meleeSkill: clampFiniteFloat(c.meleeSkill, 1, 150, 16),
+        distanceSkill: clampFiniteFloat(c.distanceSkill, 1, 150, 14),
+        shieldingSkill: clampFiniteFloat(c.shieldingSkill, 1, 150, 15),
+        magicLevel: clampFiniteFloat(c.magicLevel, 1, 150, 5),
+        activeTitle: typeof c.activeTitle === 'string' ? c.activeTitle.slice(0, 24) : '',
+        activeBlessings: sanitizeBlessingsList(c.activeBlessings),
+        activeImbuements: sanitizeImbuementMap(c.activeImbuements),
+        createdAt: clampFiniteInt(c.createdAt, 0, Number.MAX_SAFE_INTEGER, Date.now()),
+      }));
+  } else if (
+    typeof parsed.heroName === 'string' &&
+    parsed.heroName.trim().length > 0 &&
+    parsed.heroName.trim() !== 'Adventurer'
+  ) {
+    // Seamlessly migrate legacy veteran saves into a CharacterProfile slot!
+    const migratedVoc: VocationId = isValidVocation(parsed.lastVocation)
+      ? parsed.lastVocation
+      : 'knight';
+    const legacyBestLv = Array.isArray(parsed.runHistory)
+      ? parsed.runHistory.reduce((m, r) => Math.max(m, r.level || 1), 8)
+      : 8;
+    characters = [
+      {
+        id: 'hero_migrated_1',
+        name: parsed.heroName.trim().slice(0, 18),
+        vocationId: migratedVoc,
+        cloakAccent: 'crimson',
+        level: migratedVoc === 'adventurer' ? 1 : Math.max(8, legacyBestLv),
+        xp: 0,
+        meleeSkill: 20,
+        distanceSkill: 18,
+        shieldingSkill: 18,
+        magicLevel: migratedVoc === 'sorcerer' || migratedVoc === 'druid' ? 15 : 6,
+        activeTitle: typeof parsed.activeTitle === 'string' ? parsed.activeTitle.slice(0, 24) : '',
+        activeBlessings: [...legacyBlessings],
+        activeImbuements: { ...legacyImbuements },
+        createdAt: Date.now(),
+      },
+    ];
+  }
+
+  const dedupChars: CharacterProfile[] = [];
+  const seenCharIds = new Set<string>();
+  for (const c of characters) {
+    if (seenCharIds.has(c.id)) continue;
+    seenCharIds.add(c.id);
+    dedupChars.push(c);
+  }
+
+  const activeCharacterId =
+    typeof parsed.activeCharacterId === 'string' &&
+    dedupChars.some((c) => c.id === parsed.activeCharacterId)
+      ? parsed.activeCharacterId
+      : dedupChars[0]?.id ?? '';
+
+  // v1 -> v2 migration: move legacy account-wide Blessings & Imbuements onto the active character!
+  const isLegacyV1 = (parsed.version as number | undefined) !== 2;
+  const migratedChars = dedupChars.map((c) => {
+    if (c.id !== activeCharacterId) return c;
+    const migratedBlessings =
+      c.activeBlessings.length > 0 ? c.activeBlessings : isLegacyV1 ? legacyBlessings : c.activeBlessings;
+    const migratedImb =
+      Object.keys(c.activeImbuements).length > 0
+        ? c.activeImbuements
+        : isLegacyV1
+          ? legacyImbuements
+          : c.activeImbuements;
+    return {
+      ...c,
+      activeBlessings: migratedBlessings,
+      activeImbuements: migratedImb,
+    };
+  });
+
+  const activeChar = migratedChars.find((c) => c.id === activeCharacterId) ?? null;
+
+  const cleanBestiary: Record<string, number> = {};
+  if (parsed.bestiaryKills && typeof parsed.bestiaryKills === 'object') {
+    for (const [mid, cnt] of Object.entries(parsed.bestiaryKills)) {
+      if (MONSTERS[mid]) {
+        cleanBestiary[mid] = clampFiniteInt(cnt, 0, 999_999, 0);
+      }
+    }
+  }
+
+  const cleanRunHistory: RunSummary[] = [];
+  if (Array.isArray(parsed.runHistory)) {
+    for (const r of parsed.runHistory.slice(0, 20)) {
+      if (!r || typeof r !== 'object') continue;
+      cleanRunHistory.push({
+        vocationId: isValidVocation(r.vocationId) ? r.vocationId : 'knight',
+        level: clampFiniteInt(r.level, 1, 200, 1),
+        elapsedSeconds: clampFiniteInt(r.elapsedSeconds, 0, 86400, 0),
+        kills: clampFiniteInt(r.kills, 0, 999_999, 0),
+        gold: clampFiniteInt(r.gold, 0, 9_999_999, 0),
+        floorNumber: clampFiniteInt(r.floorNumber, 1, 50, 1),
+        bossDefeated: Boolean(r.bossDefeated),
+        ...(typeof r.killerName === 'string' ? { killerName: r.killerName.slice(0, 48) } : {}),
+        ...(typeof r.protectedByAoL === 'boolean' ? { protectedByAoL: r.protectedByAoL } : {}),
+      });
+    }
+  }
+
+  const rawSettings = (parsed.settings && typeof parsed.settings === 'object'
+    ? parsed.settings
+    : {}) as Partial<UserSettings>;
+  const cleanSettings: UserSettings = {
+    muted: typeof rawSettings.muted === 'boolean' ? rawSettings.muted : base.settings.muted,
+    sfxVolume: clampFiniteFloat(rawSettings.sfxVolume, 0, 1, base.settings.sfxVolume),
+    musicMuted:
+      typeof rawSettings.musicMuted === 'boolean' ? rawSettings.musicMuted : base.settings.musicMuted,
+    musicVolume: clampFiniteFloat(rawSettings.musicVolume, 0, 1, base.settings.musicVolume),
+    screenShake:
+      typeof rawSettings.screenShake === 'boolean' ? rawSettings.screenShake : base.settings.screenShake,
+    hitStop: typeof rawSettings.hitStop === 'boolean' ? rawSettings.hitStop : base.settings.hitStop,
+    reducedMotion:
+      typeof rawSettings.reducedMotion === 'boolean'
+        ? rawSettings.reducedMotion
+        : base.settings.reducedMotion,
+    autoLockTarget:
+      typeof rawSettings.autoLockTarget === 'boolean'
+        ? rawSettings.autoLockTarget
+        : base.settings.autoLockTarget,
+    showHauntedGhosts:
+      typeof rawSettings.showHauntedGhosts === 'boolean'
+        ? rawSettings.showHauntedGhosts
+        : base.settings.showHauntedGhosts,
+    touchControlsMode:
+      rawSettings.touchControlsMode === 'on' || rawSettings.touchControlsMode === 'off'
+        ? rawSettings.touchControlsMode
+        : 'auto',
+    keybindPreset: rawSettings.keybindPreset === 'compact' ? 'compact' : 'classic',
+  };
+
+  const resolvedBlessings = activeChar ? [...activeChar.activeBlessings] : legacyBlessings;
+  const resolvedImbuements = activeChar ? { ...activeChar.activeImbuements } : legacyImbuements;
+
+  return {
+    version: 2,
+    gold: clampFiniteInt(parsed.gold, 0, 9_999_999, base.gold),
+    stash,
+    bestiaryKills: cleanBestiary,
+    discoveredRelics: Array.from(
+      new Set(
+        Array.isArray(parsed.discoveredRelics)
+          ? parsed.discoveredRelics.filter((x): x is string => typeof x === 'string' && Boolean(getItemDef(x)))
+          : [],
+      ),
+    ),
+    characters: migratedChars,
+    activeCharacterId,
+    heroName:
+      activeChar?.name ??
+      (typeof parsed.heroName === 'string' && parsed.heroName.trim().length > 0
+        ? parsed.heroName.trim().slice(0, 18)
+        : base.heroName),
+    activeTitle:
+      activeChar?.activeTitle ??
+      (typeof parsed.activeTitle === 'string' ? parsed.activeTitle.slice(0, 24) : ''),
+    runHistory: cleanRunHistory,
+    settings: cleanSettings,
+    lastVocation: activeChar?.vocationId ?? (isValidVocation(parsed.lastVocation) ? parsed.lastVocation : 'adventurer'),
+    promotedVocations: Array.from(
+      new Set(
+        Array.isArray(parsed.promotedVocations)
+          ? (parsed.promotedVocations.filter(
+              (v) => v === 'knight' || v === 'sorcerer' || v === 'paladin' || v === 'druid',
+            ) as VocationId[])
+          : [],
+      ),
+    ),
+    activeBlessings: resolvedBlessings,
+    unlockedMaxFloor: clampFiniteInt(parsed.unlockedMaxFloor, 1, 4, 1),
+    cinderlordDefeated: Boolean(parsed.cinderlordDefeated),
+    consecrationKarma: clampFiniteInt(parsed.consecrationKarma, 0, 99999, 0),
+    fallenGraves: Array.isArray(parsed.fallenGraves)
+      ? parsed.fallenGraves
+          .filter(
+            (g): g is FallenHeroGrave =>
+              Boolean(
+                g &&
+                  typeof g.id === 'string' &&
+                  typeof g.heroName === 'string' &&
+                  typeof g.droppedItemId === 'string' &&
+                  getItemDef(g.droppedItemId),
+              ),
+          )
+          .slice(0, 16)
+          .map((g) => ({
+            id: g.id.slice(0, 48),
+            heroName: g.heroName.trim().slice(0, 18),
+            level: clampFiniteInt(g.level, 1, 200, 1),
+            vocationId: isValidVocation(g.vocationId) ? g.vocationId : 'knight',
+            floorNumber: clampFiniteInt(g.floorNumber, 1, 4, 1),
+            killerId: typeof g.killerId === 'string' && MONSTERS[g.killerId] ? g.killerId : 'cyclops',
+            killerName: typeof g.killerName === 'string' ? g.killerName.slice(0, 40) : 'Catacombs',
+            droppedItemId: g.droppedItemId,
+            goldValue: clampFiniteInt(g.goldValue, 25, 5000, 80),
+            createdAt: clampFiniteInt(g.createdAt, 0, Number.MAX_SAFE_INTEGER, Date.now()),
+          }))
+      : [],
+    dailyGauntlet: (() => {
+      const dg = parsed.dailyGauntlet;
+      const validTier = (t: unknown): GauntletTier =>
+        t === 'bronze' || t === 'silver' || t === 'gold' ? t : 'none';
+      const validDate = (d: unknown): string =>
+        typeof d === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(d) ? d : '';
+      const maxCrown = Date.now() + 24 * 60 * 60 * 1000;
+      let savedGhost: HauntedGhostTrail | undefined;
+      if (dg?.savedGhost && typeof dg.savedGhost === 'object' && Array.isArray(dg.savedGhost.samples)) {
+        const cleanSamples: HauntedGhostTrail['samples'] = [];
+        let lastT = -1;
+        for (const s of dg.savedGhost.samples.slice(0, 960)) {
+          if (!s || typeof s !== 'object') continue;
+          const t = clampFiniteFloat(s.t, 0, 600, -1);
+          const x = clampFiniteFloat(s.x, 0, 2400, -1);
+          const y = clampFiniteFloat(s.y, 0, 2400, -1);
+          if (t < 0 || x < 0 || y < 0 || t < lastT) continue;
+          lastT = t;
+          cleanSamples.push({
+            t,
+            x,
+            y,
+            facing:
+              s.facing === 'up' || s.facing === 'left' || s.facing === 'right' ? s.facing : 'down',
+            floor: clampFiniteInt(s.floor, 1, 8, 1),
+          });
+        }
+        if (cleanSamples.length > 2) {
+          savedGhost = {
+            id: typeof dg.savedGhost.id === 'string' ? dg.savedGhost.id.slice(0, 48) : 'pb_ghost',
+            heroName:
+              typeof dg.savedGhost.heroName === 'string'
+                ? dg.savedGhost.heroName.slice(0, 18)
+                : 'Hero',
+            vocationId:
+              dg.savedGhost.vocationId === 'sorcerer' ||
+              dg.savedGhost.vocationId === 'paladin' ||
+              dg.savedGhost.vocationId === 'druid'
+                ? dg.savedGhost.vocationId
+                : 'knight',
+            score: clampFiniteInt(dg.savedGhost.score, 0, 250_000, 0),
+            tier: validTier(dg.savedGhost.tier),
+            isPersonalBest: Boolean(dg.savedGhost.isPersonalBest),
+            ...(dg.savedGhost.diedAt &&
+            typeof dg.savedGhost.diedAt === 'object' &&
+            Number.isFinite(dg.savedGhost.diedAt.x) &&
+            Number.isFinite(dg.savedGhost.diedAt.y)
+              ? {
+                  diedAt: {
+                    x: clampFiniteFloat(dg.savedGhost.diedAt.x, 0, 2400, 0),
+                    y: clampFiniteFloat(dg.savedGhost.diedAt.y, 0, 2400, 0),
+                    floor: clampFiniteInt(dg.savedGhost.diedAt.floor, 1, 8, 1),
+                    killerName:
+                      typeof dg.savedGhost.diedAt.killerName === 'string'
+                        ? dg.savedGhost.diedAt.killerName.slice(0, 40)
+                        : 'Catacombs',
+                    t: clampFiniteFloat(dg.savedGhost.diedAt.t, 0, 600, 0),
+                  },
+                }
+              : {}),
+            samples: cleanSamples,
+          };
+        }
+      }
+      return {
+        lastOfficialDate: validDate(dg?.lastOfficialDate),
+        officialScore: clampFiniteInt(dg?.officialScore, 0, 999_999, 0),
+        bestTodayScore: clampFiniteInt(dg?.bestTodayScore, 0, 999_999, 0),
+        claimedTier: validTier(dg?.claimedTier),
+        streak: clampFiniteInt(dg?.streak, 0, 9999, 0),
+        lastStreakDate: validDate(dg?.lastStreakDate),
+        crownExpiresAt: clampFiniteInt(dg?.crownExpiresAt, 0, maxCrown, 0),
+        savedGhost,
+      };
+    })(),
+    forge: {
+      abyssalDust: clampFiniteInt(parsed.forge?.abyssalDust, 0, 999_999, 0),
+      bossEmbers: clampFiniteInt(parsed.forge?.bossEmbers, 0, 99_999, 0),
+      activeImbuements: resolvedImbuements,
+      totalSalvaged: clampFiniteInt(parsed.forge?.totalSalvaged, 0, 999_999, 0),
+    },
+    claimedWorldOaths: Array.isArray(parsed.claimedWorldOaths)
+      ? Array.from(
+          new Set(
+            parsed.claimedWorldOaths.filter(
+              (w): w is string => typeof w === 'string' && /^\d{4}-W\d{2}$/.test(w),
+            ),
+          ),
+        ).slice(0, 52)
+      : [],
+    mutedPlayers: Array.isArray(parsed.mutedPlayers)
+      ? Array.from(
+          new Set(
+            parsed.mutedPlayers
+              .filter((m): m is string => typeof m === 'string' && m.trim().length > 0)
+              .map((m) => m.trim().toLowerCase().slice(0, 18)),
+          ),
+        ).slice(0, 64)
+      : [],
+  };
+}
+
 export function loadDepot(): DepotState {
   try {
     const raw = window.localStorage.getItem(STORAGE_KEY);
     if (!raw) return createDefaultDepot();
     const parsed = JSON.parse(raw) as Partial<DepotState>;
-    const base = createDefaultDepot();
-    const migrateItemId = (id: string) =>
-      id === 'rune_sd'
-        ? 'rune_death'
-        : id === 'rune_gfb'
-          ? 'rune_fireball'
-          : id === 'rune_mwall'
-            ? 'rune_barrier'
-            : id;
-    const rawStash = Array.isArray(parsed.stash) ? parsed.stash : base.stash;
-    const stash: InventoryStack[] = [];
-    for (const s of rawStash) {
-      if (!s || typeof s.itemId !== 'string') continue;
-      const id = migrateItemId(s.itemId);
-      // Whitelist strictly against real item catalog & finite stack bounds
-      if (!getItemDef(id)) continue;
-      const count = clampFiniteInt(s.count, 1, 999, 0);
-      if (count <= 0) continue;
-      const found = stash.find((x) => x.itemId === id);
-      if (found) found.count = Math.min(999, found.count + count);
-      else stash.push({ itemId: id, count });
-    }
-
-    let characters: CharacterProfile[] = [];
-    if (Array.isArray(parsed.characters)) {
-      characters = parsed.characters
-        .filter((c): c is CharacterProfile => Boolean(c && typeof c.name === 'string' && c.name.trim()))
-        .slice(0, 12)
-        .map((c) => ({
-          id: typeof c.id === 'string' ? c.id.slice(0, 48) : `hero_${Math.random().toString(36).slice(2, 8)}`,
-          name: c.name.trim().slice(0, 18),
-          ...(typeof c.nameToken === 'string' && c.nameToken.length >= 16
-            ? { nameToken: c.nameToken.slice(0, 96) }
-            : {}),
-          vocationId: isValidVocation(c.vocationId) ? c.vocationId : 'adventurer',
-          cloakAccent:
-            c.cloakAccent === 'sapphire' ||
-            c.cloakAccent === 'emerald' ||
-            c.cloakAccent === 'amber' ||
-            c.cloakAccent === 'obsidian'
-              ? c.cloakAccent
-              : 'crimson',
-          level: clampFiniteInt(c.level, 1, 200, 1),
-          xp: clampFiniteInt(c.xp, 0, 10_000_000, 0),
-          meleeSkill: clampFiniteFloat(c.meleeSkill, 1, 150, 16),
-          distanceSkill: clampFiniteFloat(c.distanceSkill, 1, 150, 14),
-          shieldingSkill: clampFiniteFloat(c.shieldingSkill, 1, 150, 15),
-          magicLevel: clampFiniteFloat(c.magicLevel, 1, 150, 5),
-          activeTitle: typeof c.activeTitle === 'string' ? c.activeTitle.slice(0, 24) : '',
-          createdAt: clampFiniteInt(c.createdAt, 0, Number.MAX_SAFE_INTEGER, Date.now()),
-        }));
-    } else if (
-      typeof parsed.heroName === 'string' &&
-      parsed.heroName.trim().length > 0 &&
-      parsed.heroName.trim() !== 'Adventurer'
-    ) {
-      // Seamlessly migrate legacy veteran saves into a CharacterProfile slot!
-      const migratedVoc: VocationId = isValidVocation(parsed.lastVocation)
-        ? parsed.lastVocation
-        : 'knight';
-      const legacyBestLv = Array.isArray(parsed.runHistory)
-        ? parsed.runHistory.reduce((m, r) => Math.max(m, r.level || 1), 8)
-        : 8;
-      characters = [
-        {
-          id: 'hero_migrated_1',
-          name: parsed.heroName.trim().slice(0, 18),
-          vocationId: migratedVoc,
-          cloakAccent: 'crimson',
-          level: migratedVoc === 'adventurer' ? 1 : Math.max(8, legacyBestLv),
-          xp: 0,
-          meleeSkill: 20,
-          distanceSkill: 18,
-          shieldingSkill: 18,
-          magicLevel: migratedVoc === 'sorcerer' || migratedVoc === 'druid' ? 15 : 6,
-          activeTitle: typeof parsed.activeTitle === 'string' ? parsed.activeTitle.slice(0, 24) : '',
-          createdAt: Date.now(),
-        },
-      ];
-    }
-
-    const activeCharacterId =
-      typeof parsed.activeCharacterId === 'string' &&
-      characters.some((c) => c.id === parsed.activeCharacterId)
-        ? parsed.activeCharacterId
-        : characters[0]?.id ?? '';
-
-    const activeChar = characters.find((c) => c.id === activeCharacterId) ?? null;
-
-    const cleanBestiary: Record<string, number> = {};
-    if (parsed.bestiaryKills && typeof parsed.bestiaryKills === 'object') {
-      for (const [mid, cnt] of Object.entries(parsed.bestiaryKills)) {
-        if (MONSTERS[mid]) {
-          cleanBestiary[mid] = clampFiniteInt(cnt, 0, 999_999, 0);
-        }
-      }
-    }
-
-    const cleanRunHistory: RunSummary[] = [];
-    if (Array.isArray(parsed.runHistory)) {
-      for (const r of parsed.runHistory.slice(0, 20)) {
-        if (!r || typeof r !== 'object') continue;
-        cleanRunHistory.push({
-          vocationId: isValidVocation(r.vocationId) ? r.vocationId : 'knight',
-          level: clampFiniteInt(r.level, 1, 200, 1),
-          elapsedSeconds: clampFiniteInt(r.elapsedSeconds, 0, 86400, 0),
-          kills: clampFiniteInt(r.kills, 0, 999_999, 0),
-          gold: clampFiniteInt(r.gold, 0, 9_999_999, 0),
-          floorNumber: clampFiniteInt(r.floorNumber, 1, 50, 1),
-          bossDefeated: Boolean(r.bossDefeated),
-          ...(typeof r.killerName === 'string' ? { killerName: r.killerName.slice(0, 48) } : {}),
-          ...(typeof r.protectedByAoL === 'boolean' ? { protectedByAoL: r.protectedByAoL } : {}),
-        });
-      }
-    }
-
-    const rawSettings = (parsed.settings && typeof parsed.settings === 'object'
-      ? parsed.settings
-      : {}) as Partial<UserSettings>;
-    const cleanSettings: UserSettings = {
-      muted: typeof rawSettings.muted === 'boolean' ? rawSettings.muted : base.settings.muted,
-      sfxVolume: clampFiniteFloat(rawSettings.sfxVolume, 0, 1, base.settings.sfxVolume),
-      musicMuted:
-        typeof rawSettings.musicMuted === 'boolean' ? rawSettings.musicMuted : base.settings.musicMuted,
-      musicVolume: clampFiniteFloat(rawSettings.musicVolume, 0, 1, base.settings.musicVolume),
-      screenShake:
-        typeof rawSettings.screenShake === 'boolean' ? rawSettings.screenShake : base.settings.screenShake,
-      hitStop: typeof rawSettings.hitStop === 'boolean' ? rawSettings.hitStop : base.settings.hitStop,
-      reducedMotion:
-        typeof rawSettings.reducedMotion === 'boolean'
-          ? rawSettings.reducedMotion
-          : base.settings.reducedMotion,
-      autoLockTarget:
-        typeof rawSettings.autoLockTarget === 'boolean'
-          ? rawSettings.autoLockTarget
-          : base.settings.autoLockTarget,
-      showHauntedGhosts:
-        typeof rawSettings.showHauntedGhosts === 'boolean'
-          ? rawSettings.showHauntedGhosts
-          : base.settings.showHauntedGhosts,
-      touchControlsMode:
-        rawSettings.touchControlsMode === 'on' || rawSettings.touchControlsMode === 'off'
-          ? rawSettings.touchControlsMode
-          : 'auto',
-    };
-
-    const dedupChars: CharacterProfile[] = [];
-    const seenCharIds = new Set<string>();
-    for (const c of characters) {
-      if (seenCharIds.has(c.id)) continue;
-      seenCharIds.add(c.id);
-      dedupChars.push(c);
-    }
-
-    return {
-      version: 1,
-      gold: clampFiniteInt(parsed.gold, 0, 9_999_999, base.gold),
-      stash,
-      bestiaryKills: cleanBestiary,
-      discoveredRelics: Array.from(
-        new Set(
-          Array.isArray(parsed.discoveredRelics)
-            ? parsed.discoveredRelics.filter((x): x is string => typeof x === 'string' && Boolean(getItemDef(x)))
-            : [],
-        ),
-      ),
-      characters: dedupChars,
-      activeCharacterId,
-      heroName:
-        activeChar?.name ??
-        (typeof parsed.heroName === 'string' && parsed.heroName.trim().length > 0
-          ? parsed.heroName.trim().slice(0, 18)
-          : base.heroName),
-      activeTitle:
-        activeChar?.activeTitle ??
-        (typeof parsed.activeTitle === 'string' ? parsed.activeTitle.slice(0, 24) : ''),
-      runHistory: cleanRunHistory,
-      settings: cleanSettings,
-      lastVocation: activeChar?.vocationId ?? (isValidVocation(parsed.lastVocation) ? parsed.lastVocation : 'adventurer'),
-      promotedVocations: Array.from(
-        new Set(
-          Array.isArray(parsed.promotedVocations)
-            ? (parsed.promotedVocations.filter(
-                (v) => v === 'knight' || v === 'sorcerer' || v === 'paladin' || v === 'druid',
-              ) as VocationId[])
-            : [],
-        ),
-      ),
-      activeBlessings: Array.from(
-        new Set(
-          Array.isArray(parsed.activeBlessings)
-            ? (parsed.activeBlessings.filter(
-                (b) => b === 'preservation' || b === 'phoenix' || b === 'wisdom',
-              ) as BlessingId[])
-            : [],
-        ),
-      ),
-      unlockedMaxFloor: clampFiniteInt(parsed.unlockedMaxFloor, 1, 4, 1),
-      cinderlordDefeated: Boolean(parsed.cinderlordDefeated),
-      consecrationKarma: clampFiniteInt(parsed.consecrationKarma, 0, 99999, 0),
-      fallenGraves: Array.isArray(parsed.fallenGraves)
-        ? parsed.fallenGraves
-            .filter(
-              (g): g is FallenHeroGrave =>
-                Boolean(
-                  g &&
-                    typeof g.id === 'string' &&
-                    typeof g.heroName === 'string' &&
-                    typeof g.droppedItemId === 'string' &&
-                    getItemDef(g.droppedItemId),
-                ),
-            )
-            .slice(0, 16)
-            .map((g) => ({
-              id: g.id.slice(0, 48),
-              heroName: g.heroName.trim().slice(0, 18),
-              level: clampFiniteInt(g.level, 1, 200, 1),
-              vocationId: isValidVocation(g.vocationId) ? g.vocationId : 'knight',
-              floorNumber: clampFiniteInt(g.floorNumber, 1, 4, 1),
-              killerId: typeof g.killerId === 'string' && MONSTERS[g.killerId] ? g.killerId : 'cyclops',
-              killerName: typeof g.killerName === 'string' ? g.killerName.slice(0, 40) : 'Catacombs',
-              droppedItemId: g.droppedItemId,
-              goldValue: clampFiniteInt(g.goldValue, 25, 5000, 80),
-              createdAt: clampFiniteInt(g.createdAt, 0, Number.MAX_SAFE_INTEGER, Date.now()),
-            }))
-        : [],
-      dailyGauntlet: (() => {
-        const dg = parsed.dailyGauntlet;
-        const validTier = (t: unknown): GauntletTier =>
-          t === 'bronze' || t === 'silver' || t === 'gold' ? t : 'none';
-        const validDate = (d: unknown): string =>
-          typeof d === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(d) ? d : '';
-        const maxCrown = Date.now() + 24 * 60 * 60 * 1000;
-        let savedGhost: HauntedGhostTrail | undefined;
-        if (dg?.savedGhost && typeof dg.savedGhost === 'object' && Array.isArray(dg.savedGhost.samples)) {
-          const cleanSamples: HauntedGhostTrail['samples'] = [];
-          let lastT = -1;
-          for (const s of dg.savedGhost.samples.slice(0, 960)) {
-            if (!s || typeof s !== 'object') continue;
-            const t = clampFiniteFloat(s.t, 0, 600, -1);
-            const x = clampFiniteFloat(s.x, 0, 2400, -1);
-            const y = clampFiniteFloat(s.y, 0, 2400, -1);
-            if (t < 0 || x < 0 || y < 0 || t < lastT) continue;
-            lastT = t;
-            cleanSamples.push({
-              t,
-              x,
-              y,
-              facing:
-                s.facing === 'up' || s.facing === 'left' || s.facing === 'right' ? s.facing : 'down',
-              floor: clampFiniteInt(s.floor, 1, 8, 1),
-            });
-          }
-          if (cleanSamples.length > 2) {
-            savedGhost = {
-              id: typeof dg.savedGhost.id === 'string' ? dg.savedGhost.id.slice(0, 48) : 'pb_ghost',
-              heroName:
-                typeof dg.savedGhost.heroName === 'string'
-                  ? dg.savedGhost.heroName.slice(0, 18)
-                  : 'Hero',
-              vocationId:
-                dg.savedGhost.vocationId === 'sorcerer' ||
-                dg.savedGhost.vocationId === 'paladin' ||
-                dg.savedGhost.vocationId === 'druid'
-                  ? dg.savedGhost.vocationId
-                  : 'knight',
-              score: clampFiniteInt(dg.savedGhost.score, 0, 250_000, 0),
-              tier: validTier(dg.savedGhost.tier),
-              isPersonalBest: Boolean(dg.savedGhost.isPersonalBest),
-              ...(dg.savedGhost.diedAt &&
-              typeof dg.savedGhost.diedAt === 'object' &&
-              Number.isFinite(dg.savedGhost.diedAt.x) &&
-              Number.isFinite(dg.savedGhost.diedAt.y)
-                ? {
-                    diedAt: {
-                      x: clampFiniteFloat(dg.savedGhost.diedAt.x, 0, 2400, 0),
-                      y: clampFiniteFloat(dg.savedGhost.diedAt.y, 0, 2400, 0),
-                      floor: clampFiniteInt(dg.savedGhost.diedAt.floor, 1, 8, 1),
-                      killerName:
-                        typeof dg.savedGhost.diedAt.killerName === 'string'
-                          ? dg.savedGhost.diedAt.killerName.slice(0, 40)
-                          : 'Catacombs',
-                      t: clampFiniteFloat(dg.savedGhost.diedAt.t, 0, 600, 0),
-                    },
-                  }
-                : {}),
-              samples: cleanSamples,
-            };
-          }
-        }
-        return {
-          lastOfficialDate: validDate(dg?.lastOfficialDate),
-          officialScore: clampFiniteInt(dg?.officialScore, 0, 999_999, 0),
-          bestTodayScore: clampFiniteInt(dg?.bestTodayScore, 0, 999_999, 0),
-          claimedTier: validTier(dg?.claimedTier),
-          streak: clampFiniteInt(dg?.streak, 0, 9999, 0),
-          lastStreakDate: validDate(dg?.lastStreakDate),
-          crownExpiresAt: clampFiniteInt(dg?.crownExpiresAt, 0, maxCrown, 0),
-          savedGhost,
-        };
-      })(),
-      forge: (() => {
-        const fg = parsed.forge;
-        const cleanImb: Partial<Record<ImbuementSlot, ActiveImbuement>> = {};
-        if (fg?.activeImbuements && typeof fg.activeImbuements === 'object') {
-          for (const slot of ['weapon', 'armor', 'offhand'] as const) {
-            const entry = fg.activeImbuements[slot];
-            if (
-              entry &&
-              isValidImbuementId(entry.id) &&
-              IMBUEMENTS[entry.id].slot === slot &&
-              isValidImbuementTier(entry.tier)
-            ) {
-              cleanImb[slot] = { id: entry.id, tier: entry.tier };
-            }
-          }
-        }
-        return {
-          abyssalDust: clampFiniteInt(fg?.abyssalDust, 0, 999_999, 0),
-          bossEmbers: clampFiniteInt(fg?.bossEmbers, 0, 99_999, 0),
-          activeImbuements: cleanImb,
-          totalSalvaged: clampFiniteInt(fg?.totalSalvaged, 0, 999_999, 0),
-        };
-      })(),
-    };
+    return sanitizeDepotObject(parsed);
   } catch {
     return createDefaultDepot();
   }
@@ -727,23 +839,37 @@ export function bankRunLootToDepot(
     }
   }
 
-  // Persist active character's Level, XP (with 10% current-level XP penalty on Hardcore death, never de-leveling!) & Skills!
+  // Persist active character's Level, XP (with 10% current-level XP penalty on Hardcore death, never de-leveling!),
+  // Skills, AND character-bound Blessings/Imbuements (so dying on an alt NEVER wipes a main hero's Tier III Forge!)
+  const prevForge = depot.forge ?? createDefaultForgeState();
+  const activeChar = getActiveCharacter(depot);
+  const currentActiveImbuements = activeChar?.activeImbuements ?? prevForge.activeImbuements;
+  const currentActiveBlessings = activeChar?.activeBlessings ?? depot.activeBlessings;
+  const nextActiveImbuements = died && !saveItems ? {} : { ...currentActiveImbuements };
+  const nextActiveBlessings = died ? [] : [...currentActiveBlessings];
+
   let characters = depot.characters;
-  if (options?.characterProgress && depot.activeCharacterId) {
-    const cp = options.characterProgress;
-    const xpPenalty = died ? Math.round(cp.xpToNext * 0.1) : 0;
-    const savedXp = Math.max(0, Math.floor(cp.xp - xpPenalty));
+  if (depot.activeCharacterId) {
+    const cp = options?.characterProgress;
+    const xpPenalty = cp && died ? Math.round(cp.xpToNext * 0.1) : 0;
+    const savedXp = cp ? Math.max(0, Math.floor(cp.xp - xpPenalty)) : 0;
     characters = depot.characters.map((c) =>
       c.id === depot.activeCharacterId
         ? {
             ...c,
-            vocationId: cp.vocationId,
-            level: Math.max(c.level, cp.level),
-            xp: savedXp,
-            meleeSkill: Math.max(c.meleeSkill, Number(cp.meleeSkill.toFixed(1))),
-            distanceSkill: Math.max(c.distanceSkill, Number(cp.distanceSkill.toFixed(1))),
-            shieldingSkill: Math.max(c.shieldingSkill, Number(cp.shieldingSkill.toFixed(1))),
-            magicLevel: Math.max(c.magicLevel, Number(cp.magicLevel.toFixed(1))),
+            ...(cp
+              ? {
+                  vocationId: cp.vocationId,
+                  level: Math.max(c.level, cp.level),
+                  xp: savedXp,
+                  meleeSkill: Math.max(c.meleeSkill, Number(cp.meleeSkill.toFixed(1))),
+                  distanceSkill: Math.max(c.distanceSkill, Number(cp.distanceSkill.toFixed(1))),
+                  shieldingSkill: Math.max(c.shieldingSkill, Number(cp.shieldingSkill.toFixed(1))),
+                  magicLevel: Math.max(c.magicLevel, Number(cp.magicLevel.toFixed(1))),
+                }
+              : {}),
+            activeBlessings: nextActiveBlessings,
+            activeImbuements: nextActiveImbuements,
           }
         : c,
     );
@@ -758,14 +884,11 @@ export function bankRunLootToDepot(
     99999,
     depot.consecrationKarma + Math.max(0, Math.floor(options?.consecratedCount ?? 0)),
   );
-  const prevForge = depot.forge ?? createDefaultForgeState();
   const embersGained = Math.max(0, Math.floor(options?.bossEmbersEarned ?? 0));
-  // Hardcore Imbuement Stakes: Active Imbuements persist on extraction OR Amulet of Loss protection,
-  // and shatter on unblessed death! Boss Embers are soulbound trophies banked immediately on Boss slay.
   const nextForge: ForgeState = {
     abyssalDust: prevForge.abyssalDust,
     bossEmbers: Math.min(99_999, prevForge.bossEmbers + embersGained),
-    activeImbuements: died && !saveItems ? {} : { ...prevForge.activeImbuements },
+    activeImbuements: nextActiveImbuements,
     totalSalvaged: prevForge.totalSalvaged,
   };
 
@@ -805,7 +928,7 @@ export function bankRunLootToDepot(
     discoveredRelics: Array.from(relicSet),
     characters,
     lastVocation: options?.characterProgress?.vocationId ?? summary.vocationId,
-    activeBlessings: died ? [] : depot.activeBlessings,
+    activeBlessings: nextActiveBlessings,
     unlockedMaxFloor,
     cinderlordDefeated,
     consecrationKarma,
@@ -996,19 +1119,106 @@ export function craftForgeImbuement(
     return { nextDepot: depot, ok: false, reason: `Needs ${cost.embers} Boss Ember${cost.embers > 1 ? 's' : ''}` };
   }
 
+  const nextActiveImbuements: Partial<Record<ImbuementSlot, ActiveImbuement>> = {
+    ...(getActiveCharacter(depot)?.activeImbuements ?? prevForge.activeImbuements),
+    [def.slot]: { id, tier },
+  };
+  const nextCharacters = depot.characters.map((c) =>
+    c.id === depot.activeCharacterId ? { ...c, activeImbuements: nextActiveImbuements } : c,
+  );
+
   const nextDepot: DepotState = {
     ...depot,
     gold: depot.gold - cost.gold,
+    characters: nextCharacters,
     forge: {
       ...prevForge,
       abyssalDust: prevForge.abyssalDust - cost.dust,
       bossEmbers: prevForge.bossEmbers - cost.embers,
-      activeImbuements: {
-        ...prevForge.activeImbuements,
-        [def.slot]: { id, tier },
-      },
+      activeImbuements: nextActiveImbuements,
     },
   };
   saveDepot(nextDepot);
   return { nextDepot, ok: true };
+}
+
+const RECOVERY_RUNE_PREFIX = 'ASHGATE-RUNE-V2:';
+
+function computeRuneChecksum(str: string): string {
+  let h1 = 0x811c9dc5 >>> 0;
+  let h2 = 0x01000193 >>> 0;
+  for (let i = 0; i < str.length; i++) {
+    const c = str.charCodeAt(i);
+    h1 ^= c;
+    h1 = Math.imul(h1, 0x01000193) >>> 0;
+    h2 ^= c + (i & 0xff);
+    h2 = Math.imul(h2, 0x85ebca6b) >>> 0;
+  }
+  return `${h1.toString(16).padStart(8, '0')}${h2.toString(16).padStart(8, '0')}`;
+}
+
+function encodeUtf8Base64Url(str: string): string {
+  const bytes = new TextEncoder().encode(str);
+  let binary = '';
+  for (let i = 0; i < bytes.length; i++) binary += String.fromCharCode(bytes[i]!);
+  return btoa(binary).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/g, '');
+}
+
+function decodeUtf8Base64Url(b64url: string): string {
+  const padded = b64url.replace(/-/g, '+').replace(/_/g, '/') + '==='.slice((b64url.length + 3) % 4);
+  const binary = atob(padded);
+  const bytes = new Uint8Array(binary.length);
+  for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
+  return new TextDecoder().decode(bytes);
+}
+
+/**
+ * Encodes a portable, checksummed Hero Recovery Rune string containing all characters
+ * (including server `nameToken`s), Iron Vault stash, gold, Forge, Bestiary, and Karma.
+ * Strips heavy ghost sample arrays to keep the rune compact and copyable.
+ */
+export function encodeRecoveryRune(depot: DepotState): string {
+  const compact: DepotState = {
+    ...depot,
+    runHistory: depot.runHistory.slice(0, 10),
+    dailyGauntlet: {
+      ...depot.dailyGauntlet,
+      savedGhost: undefined,
+    },
+  };
+  const json = JSON.stringify(compact);
+  const b64 = encodeUtf8Base64Url(json);
+  const checksum = computeRuneChecksum(b64);
+  return `${RECOVERY_RUNE_PREFIX}${checksum}.${b64}`;
+}
+
+/**
+ * Validates integrity checksum & whitelists all items/bounds before restoring a Hero Recovery Rune.
+ */
+export function decodeRecoveryRune(
+  rawCode: string,
+): { ok: true; depot: DepotState } | { ok: false; reason: string } {
+  const trimmed = rawCode.trim();
+  if (!trimmed.startsWith(RECOVERY_RUNE_PREFIX)) {
+    return { ok: false, reason: 'Invalid Recovery Rune prefix (expected ASHGATE-RUNE-V2:).' };
+  }
+  const body = trimmed.slice(RECOVERY_RUNE_PREFIX.length);
+  const dot = body.indexOf('.');
+  if (dot !== 16) {
+    return { ok: false, reason: 'Malformed Recovery Rune header.' };
+  }
+  const givenSum = body.slice(0, dot).toLowerCase();
+  const b64 = body.slice(dot + 1);
+  if (!b64 || computeRuneChecksum(b64) !== givenSum) {
+    return { ok: false, reason: 'Recovery Rune checksum mismatch — rune was truncated or altered.' };
+  }
+  try {
+    const parsed = JSON.parse(decodeUtf8Base64Url(b64)) as Partial<DepotState>;
+    if (!parsed || typeof parsed !== 'object') {
+      return { ok: false, reason: 'Corrupted Recovery Rune payload.' };
+    }
+    return { ok: true, depot: sanitizeDepotObject(parsed) };
+  } catch {
+    return { ok: false, reason: 'Failed to decode Recovery Rune data.' };
+  }
 }

@@ -265,8 +265,9 @@ export function getBountyDelta(prevTier: GauntletTier, nextTier: GauntletTier): 
 }
 
 /**
- * Generates 2 deterministic Ashgate Rival Pace-Setter Ghosts for today's seed so even solo
- * or first-of-the-day players immediately see atmospheric Haunted Ghosts kiting the corridors!
+ * Generates 2 deterministic, corridor-navigating Ashgate Rival Pace-Setter Ghosts for today's seed.
+ * Uses tactical figure-8 room waypoints, stutter-step cast pauses, and diagonal boss retreats
+ * rather than synthetic wall-clipping circular orbits.
  */
 export function buildPaceSetterGhosts(
   spec: DailyGauntletSpec,
@@ -275,43 +276,64 @@ export function buildPaceSetterGhosts(
 ): HauntedGhostTrail[] {
   const rng = new SeededRng(spec.seed ^ 0x51a7c3);
 
-  const makeOrbitGhost = (
+  const makeTacticalGhost = (
     id: string,
     heroName: string,
     tier: GauntletTier,
     score: number,
     durationSec: number,
-    radiusX: number,
-    radiusY: number,
-    dirSign: number,
+    routeOffsets: Array<{ dx: number; dy: number; pauseSec?: number }>,
+    speedPxPerSec: number,
     fallsAtEnd: boolean,
     killerName: string,
   ): HauntedGhostTrail => {
     const samples: GhostSample[] = [];
     const step = 0.5;
-    const phase = rng.range(0, Math.PI * 2);
-    let lastX = centerX;
-    let lastY = centerY;
+    let curX = centerX;
+    let curY = centerY;
+    let wpIdx = 0;
+    let pauseRem = 0.4;
+    let facing: Direction4 = 'right';
+
     for (let t = 0; t <= durationSec; t += step) {
-      const ramp = Math.min(1, t / 6);
-      const ang = phase + dirSign * (t * 0.24);
-      const wobble = Math.sin(t * 0.75 + phase) * 28;
-      const x = centerX + Math.cos(ang) * (radiusX + wobble) * ramp;
-      const y = centerY + Math.sin(ang) * (radiusY + wobble * 0.65) * ramp;
-      const dx = x - lastX;
-      const dy = y - lastY;
-      const facing: Direction4 =
-        Math.abs(dx) >= Math.abs(dy) ? (dx >= 0 ? 'right' : 'left') : dy >= 0 ? 'down' : 'up';
       samples.push({
         t: Number(t.toFixed(2)),
-        x: Math.round(x),
-        y: Math.round(y),
+        x: Math.round(curX),
+        y: Math.round(curY),
         facing,
         floor: spec.floorNumber,
       });
-      lastX = x;
-      lastY = y;
+
+      if (pauseRem > 0) {
+        pauseRem = Math.max(0, pauseRem - step);
+        continue;
+      }
+
+      const targetOffset = routeOffsets[wpIdx % routeOffsets.length]!;
+      const tx = centerX + targetOffset.dx;
+      const ty = centerY + targetOffset.dy;
+      const dx = tx - curX;
+      const dy = ty - curY;
+      const dist = Math.hypot(dx, dy);
+      const maxMove = speedPxPerSec * step;
+
+      if (dist <= maxMove + 6) {
+        curX = tx;
+        curY = ty;
+        pauseRem = targetOffset.pauseSec ?? (rng.chance(0.4) ? 0.5 : 0);
+        wpIdx += 1;
+      } else {
+        // Subtle diagonal weave like real player kiting
+        const perp = Math.sin(t * 1.4 + wpIdx) * 8;
+        const nx = dx / dist;
+        const ny = dy / dist;
+        curX += nx * maxMove - ny * perp * 0.18;
+        curY += ny * maxMove + nx * perp * 0.18;
+        facing =
+          Math.abs(nx) >= Math.abs(ny) ? (nx >= 0 ? 'right' : 'left') : ny >= 0 ? 'down' : 'up';
+      }
     }
+
     return {
       id,
       heroName,
@@ -320,34 +342,56 @@ export function buildPaceSetterGhosts(
       tier,
       isPaceSetter: true,
       diedAt: fallsAtEnd
-        ? { x: Math.round(lastX), y: Math.round(lastY), floor: spec.floorNumber, killerName, t: durationSec }
+        ? { x: Math.round(curX), y: Math.round(curY), floor: spec.floorNumber, killerName, t: durationSec }
         : undefined,
       samples,
     };
   };
 
+  // Realistic cardinal corridor + corner room kiting routes (avoids central/pillar wall blocks)
+  const bronzeRoute = [
+    { dx: 0, dy: -120, pauseSec: 0.5 },
+    { dx: 185, dy: -120 },
+    { dx: 185, dy: 45, pauseSec: 0.8 },
+    { dx: 40, dy: 140 },
+    { dx: -175, dy: 140, pauseSec: 0.6 },
+    { dx: -175, dy: -60 },
+    { dx: -55, dy: -135 },
+  ];
+
+  const goldRoute = [
+    { dx: -195, dy: 0 },
+    { dx: -195, dy: -155, pauseSec: 0.4 },
+    { dx: 0, dy: -165 },
+    { dx: 205, dy: -155, pauseSec: 0.5 },
+    { dx: 205, dy: 0 },
+    { dx: 195, dy: 160, pauseSec: 0.4 },
+    { dx: 0, dy: 165 },
+    { dx: -205, dy: 155, pauseSec: 0.5 },
+    { dx: -95, dy: 45 },
+    { dx: 95, dy: -45, pauseSec: 0.6 },
+  ];
+
   return [
-    makeOrbitGhost(
+    makeTacticalGhost(
       `pace_bronze_${spec.dateKey}`,
       'Bronze Echo',
       'bronze',
       1480,
       78,
-      195,
-      145,
-      1,
+      bronzeRoute,
+      104,
       true,
       'Enraged Ambush',
     ),
-    makeOrbitGhost(
+    makeTacticalGhost(
       `pace_gold_${spec.dateKey}`,
       'Gold Champion',
       'gold',
       4820,
       195,
-      250,
-      180,
-      -1,
+      goldRoute,
+      128,
       false,
       '',
     ),

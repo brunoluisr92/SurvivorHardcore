@@ -1,7 +1,24 @@
 import type { VocationId } from '../data/types';
 import type { InputFrame } from '../sim/types';
+import type { KeybindPreset } from '../storage/persistence';
 
 export interface HotkeyConfig {
+  slots: string[];
+  heal: string;
+  curePoison: string;
+  light: string;
+  haste: string;
+  hpPotion: string;
+  mpPotion: string;
+  rune1: string;
+  rune2: string;
+  rune3: string;
+  rune4: string;
+  rune5: string;
+  quickSwapRing: string;
+}
+
+export interface HotkeyLabels {
   slots: string[];
   heal: string;
   curePoison: string;
@@ -32,6 +49,61 @@ export const DEFAULT_HOTKEYS: HotkeyConfig = {
   rune5: 'KeyB',
   quickSwapRing: 'KeyR',
 };
+
+export const COMPACT_HOTKEYS: HotkeyConfig = {
+  slots: ['Digit1', 'Digit2', 'Digit3', 'Digit4', 'KeyQ', 'KeyE', 'KeyR', 'KeyF'],
+  heal: 'Space',
+  curePoison: 'KeyV',
+  light: 'KeyG',
+  haste: 'ShiftLeft',
+  hpPotion: 'KeyZ',
+  mpPotion: 'KeyX',
+  rune1: 'Digit6',
+  rune2: 'KeyC',
+  rune3: 'Digit5',
+  rune4: 'Digit7',
+  rune5: 'Digit8',
+  quickSwapRing: 'KeyB',
+};
+
+export function getHotkeysForPreset(preset: KeybindPreset = 'classic'): HotkeyConfig {
+  return preset === 'compact' ? COMPACT_HOTKEYS : DEFAULT_HOTKEYS;
+}
+
+export function getHotkeyLabelsForPreset(preset: KeybindPreset = 'classic'): HotkeyLabels {
+  if (preset === 'compact') {
+    return {
+      slots: ['1', '2', '3', '4', 'Q', 'E', 'R', 'F'],
+      heal: 'SPC',
+      curePoison: 'V',
+      light: 'G',
+      haste: 'SHF',
+      hpPotion: 'Z',
+      mpPotion: 'X',
+      rune1: '6',
+      rune2: 'C',
+      rune3: '5',
+      rune4: '7',
+      rune5: '8',
+      quickSwapRing: 'B',
+    };
+  }
+  return {
+    slots: ['1', '2', '3', '4', '5', '6', '7', '8'],
+    heal: 'SPC',
+    curePoison: 'V',
+    light: 'F',
+    haste: 'SHF',
+    hpPotion: 'Q',
+    mpPotion: 'E',
+    rune1: 'Z',
+    rune2: 'X',
+    rune3: 'C',
+    rune4: 'G',
+    rune5: 'B',
+    quickSwapRing: 'R',
+  };
+}
 
 export function getVocationActionSlots(vocationId: VocationId): string[] {
   if (vocationId === 'adventurer') {
@@ -83,10 +155,15 @@ export function getVocationActionSlots(vocationId: VocationId): string[] {
   ];
 }
 
-export function getSpellHotkeyLabel(vocationId: VocationId, spellId: string): string | null {
+export function getSpellHotkeyLabel(
+  vocationId: VocationId,
+  spellId: string,
+  preset: KeybindPreset = 'classic',
+): string | null {
+  const labels = getHotkeyLabelsForPreset(preset);
   const slots = getVocationActionSlots(vocationId);
   const idx = slots.indexOf(spellId);
-  if (idx !== -1) return `[${idx + 1}]`;
+  if (idx !== -1) return `[${labels.slots[idx] ?? idx + 1}]`;
   if (
     spellId === 'adventurer_mend' ||
     spellId === 'wound_mend' ||
@@ -99,8 +176,8 @@ export function getSpellHotkeyLabel(vocationId: VocationId, spellId: string): st
     return '[SPACE / RMB]';
   }
   if (spellId === 'haste') return '[SHIFT]';
-  if (spellId === 'cure_poison') return '[V]';
-  if (spellId === 'lantern_light') return '[F]';
+  if (spellId === 'cure_poison') return `[${labels.curePoison}]`;
+  if (spellId === 'lantern_light') return `[${labels.light}]`;
   return null;
 }
 
@@ -132,10 +209,15 @@ export class InputManager {
   mouseScreenY = 0;
 
   private vocationId: VocationId = 'knight';
+  private keybindPreset: KeybindPreset = 'classic';
   private unlockedSpells: string[] = [];
   private inputEnabled = true;
   private canvasEl: HTMLElement | null = null;
   private onPauseToggle?: () => void;
+
+  setKeybindPreset(preset: KeybindPreset): void {
+    this.keybindPreset = preset === 'compact' ? 'compact' : 'classic';
+  }
 
   setInputEnabled(enabled: boolean): void {
     this.inputEnabled = enabled;
@@ -192,14 +274,15 @@ export class InputManager {
 
       this.keys.add(e.code);
 
+      const hotkeys = getHotkeysForPreset(this.keybindPreset);
       const slots = getVocationActionSlots(this.vocationId);
       const healId = getVocationHealSpell(this.vocationId, this.unlockedSpells);
 
-      // 1-8 and F1-F8 spell bar
-      const digitIdx = DEFAULT_HOTKEYS.slots.indexOf(e.code);
-      if (digitIdx !== -1 && slots[digitIdx]) {
+      // Combat slots (Classic 1-8 or Compact 1-4 + Q/E/R/F) and F1-F8
+      const slotIdx = hotkeys.slots.indexOf(e.code);
+      if (slotIdx !== -1 && slots[slotIdx]) {
         e.preventDefault();
-        this.queuedActions.push(slots[digitIdx]!);
+        this.queuedActions.push(slots[slotIdx]!);
         return;
       }
       if (e.code.startsWith('F') && e.code.length === 2) {
@@ -212,42 +295,42 @@ export class InputManager {
       }
 
       switch (e.code) {
-        case DEFAULT_HOTKEYS.heal:
+        case hotkeys.heal:
           e.preventDefault();
           this.queuedActions.push(healId);
           break;
-        case DEFAULT_HOTKEYS.curePoison:
+        case hotkeys.curePoison:
           this.queuedActions.push('cure_poison');
           break;
-        case DEFAULT_HOTKEYS.light:
+        case hotkeys.light:
           this.queuedActions.push('lantern_light');
           break;
-        case DEFAULT_HOTKEYS.haste:
+        case hotkeys.haste:
         case 'ShiftRight':
           this.queuedActions.push('haste');
           break;
-        case DEFAULT_HOTKEYS.hpPotion:
+        case hotkeys.hpPotion:
           this.queuedActions.push('use_hp_potion');
           break;
-        case DEFAULT_HOTKEYS.mpPotion:
+        case hotkeys.mpPotion:
           this.queuedActions.push('use_mp_potion');
           break;
-        case DEFAULT_HOTKEYS.rune1:
+        case hotkeys.rune1:
           this.queuedActions.push('rune_death');
           break;
-        case DEFAULT_HOTKEYS.rune2:
+        case hotkeys.rune2:
           this.queuedActions.push('rune_fireball');
           break;
-        case DEFAULT_HOTKEYS.rune3:
+        case hotkeys.rune3:
           this.queuedActions.push('rune_barrier');
           break;
-        case DEFAULT_HOTKEYS.rune4:
+        case hotkeys.rune4:
           this.queuedActions.push('rune_frost_nova');
           break;
-        case DEFAULT_HOTKEYS.rune5:
+        case hotkeys.rune5:
           this.queuedActions.push('rune_vitality');
           break;
-        case DEFAULT_HOTKEYS.quickSwapRing:
+        case hotkeys.quickSwapRing:
           this.queuedActions.push('quick_swap_ring');
           break;
       }

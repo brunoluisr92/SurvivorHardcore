@@ -387,30 +387,36 @@ export function MobileControls({
 
   const xpPct = Math.max(0, Math.min(100, (hud.xp / Math.max(1, hud.xpToNext)) * 100));
   const arcaneActive = hud.statuses.some((s) => s.type === 'magic_shield');
+  const hasAilment = hud.statuses.some(
+    (s) => s.type === 'poison' || s.type === 'burn' || s.type === 'drunk' || s.type === 'paralyze',
+  );
+  const lanternActive = hud.statuses.some((s) => s.type === 'light');
+  const hasExtraRing = hud.backpack.some((s) => s.itemId.endsWith('_ring'));
+  const [utilTrayOpen, setUtilTrayOpen] = useState(false);
 
   return (
     <>
-      {/* Gentle Rotate-to-Landscape Suggestion on Narrow Portrait Phones */}
+      {/* Gentle Rotate-to-Landscape Suggestion Positioned Cleanly Above Thumb Zone (Zero Top/Toast Overlap!) */}
       {isPortrait && !dismissRotateHint && (
         <div
           className="rpg-gold-frame"
           style={{
             position: 'fixed',
-            top: '56px',
+            bottom: 'max(214px, calc(env(safe-area-inset-bottom) + 210px))',
             left: '50%',
             transform: 'translateX(-50%)',
-            zIndex: 40,
-            padding: '6px 12px',
-            background: 'rgba(18, 13, 26, 0.96)',
+            zIndex: 30,
+            padding: '5px 10px',
+            background: 'rgba(18, 13, 22, 0.96)',
             display: 'flex',
             alignItems: 'center',
-            gap: '10px',
-            fontSize: '9px',
+            gap: '8px',
+            fontSize: '9.5px',
             color: '#fef08a',
-            maxWidth: '90vw',
+            maxWidth: '92vw',
           }}
         >
-          <span>ROTATE TO LANDSCAPE FOR TWIN-THUMB ARPG CONTROLS</span>
+          <span>ROTATE TO LANDSCAPE FOR TWIN-THUMB CONTROLS</span>
           <button
             type="button"
             onClick={() => setDismissRotateHint(true)}
@@ -444,7 +450,7 @@ export function MobileControls({
           className="rpg-iron-panel"
           style={{
             position: 'fixed',
-            top: 'max(66px, calc(env(safe-area-inset-top) + 60px))',
+            top: 'max(64px, calc(env(safe-area-inset-top) + 58px))',
             left: '50%',
             transform: 'translateX(-50%)',
             zIndex: 18,
@@ -491,7 +497,7 @@ export function MobileControls({
             </div>
           </div>
           <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
-            <span style={{ fontSize: '8px', color: '#fef08a', fontWeight: 700 }}>LV.{hud.level}</span>
+            <span style={{ fontSize: '8.5px', color: '#fef08a', fontWeight: 700 }}>LV.{hud.level}</span>
             <div style={{ flex: 1, height: '4px', background: '#0b0810', border: '1px solid #7c5c22', overflow: 'hidden' }}>
               <div style={{ width: `${xpPct}%`, height: '100%', background: 'linear-gradient(90deg, #b45309, #facc15, #fef08a)' }} />
             </div>
@@ -520,7 +526,7 @@ export function MobileControls({
           />
 
           <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '4px', marginBottom: '4px' }}>
-            <div style={{ fontSize: '8px', color: '#fef08a', textShadow: '1px 1px 0 #000' }}>
+            <div style={{ fontSize: '8.5px', color: '#fef08a', textShadow: '1px 1px 0 #000' }}>
               LV.{hud.level}
             </div>
             <div
@@ -552,14 +558,14 @@ export function MobileControls({
         </div>
       )}
 
-      {/* RIGHT HALF: Curved Baroque Thumb Skill Arc (Diablo Immortal / Wild Rift Style) */}
+      {/* RIGHT HALF: Decluttered 6-Button Core Arc + 2-Pill Potion Stack + Contextual Auto-Popping Utility Chips */}
       <div
         style={{
           position: 'fixed',
-          right: 'max(12px, env(safe-area-inset-right))',
-          bottom: 'max(12px, env(safe-area-inset-bottom))',
-          width: '238px',
-          height: '240px',
+          right: 'max(10px, env(safe-area-inset-right))',
+          bottom: 'max(10px, env(safe-area-inset-bottom))',
+          width: '216px',
+          height: '190px',
           zIndex: 18,
           pointerEvents: 'none',
           touchAction: 'none',
@@ -572,7 +578,7 @@ export function MobileControls({
             ref={cancelBtnRef}
             style={{
               position: 'absolute',
-              top: '-36px',
+              top: '-34px',
               right: '4px',
               padding: '6px 12px',
               borderRadius: '18px',
@@ -589,48 +595,68 @@ export function MobileControls({
         )}
 
         <div style={{ position: 'relative', width: '100%', height: '100%', pointerEvents: 'none' }}>
-          {/* Primary Attack Core Orb (Bottom-Right Anchor, 64px) */}
-          {renderSkillOrb(primaryAction, 64, { right: '4px', bottom: '6px', pointerEvents: 'auto' }, 'ATK', '#f0c75e')}
+          {/* 1. Primary Attack Core Orb (Bottom-Right Anchor, 62px) */}
+          {renderSkillOrb(primaryAction, 62, { right: '4px', bottom: '6px', pointerEvents: 'auto' }, 'ATK', '#f0c75e')}
 
-          {/* Curved Inner Combat Arc (3 x 52px Orbs around Core) */}
+          {/* 2–4. Curved Inner Combat Arc (3 x 50px Orbs around Core) */}
           {renderSkillOrb(
             arcSlots[0]!,
-            52,
-            { right: '80px', bottom: '6px', pointerEvents: 'auto' },
+            50,
+            { right: '76px', bottom: '6px', pointerEvents: 'auto' },
             skillPage === 0 ? '2' : skillPage === 1 ? '5' : 'ICE',
           )}
           {renderSkillOrb(
             arcSlots[1]!,
-            52,
-            { right: '68px', bottom: '68px', pointerEvents: 'auto' },
+            50,
+            { right: '64px', bottom: '64px', pointerEvents: 'auto' },
             skillPage === 0 ? '3' : skillPage === 1 ? '6' : 'FIRE',
           )}
           {renderSkillOrb(
             arcSlots[2]!,
-            52,
-            { right: '8px', bottom: '82px', pointerEvents: 'auto' },
+            50,
+            { right: '6px', bottom: '76px', pointerEvents: 'auto' },
             skillPage === 0 ? '4' : skillPage === 1 ? '7' : 'SD',
           )}
 
-          {/* Prominent Emerald HEAL Orb (inner-left thumb reach, 50px — or Vitality Rune on Page III!) */}
+          {/* 5. Prominent Emerald HEAL Orb (48px — or Vitality Rune on Page III!) */}
           {renderSkillOrb(
             skillPage === 2 && vitalRunes > 0 ? 'rune_vitality' : healId,
-            50,
-            { right: '142px', bottom: '12px', pointerEvents: 'auto' },
+            48,
+            { right: '134px', bottom: '10px', pointerEvents: 'auto' },
             skillPage === 2 && vitalRunes > 0 ? 'UH' : 'HEAL',
             '#4ade80',
           )}
 
-          {/* Quick Haste / Slot 8 (Arcane Shield!) / Wall Utility Orb (44px) */}
-          {renderSkillOrb(
-            utilityOrbAction,
-            44,
-            { right: '130px', bottom: '72px', pointerEvents: 'auto' },
-            utilityOrbLabel,
-            skillPage === 0 ? '#38bdf8' : skillPage === 1 ? '#60a5fa' : '#93c5fd',
-          )}
+          {/* 6. 3-Page Skill & Rune Switcher (I / II / RUNE) + Compact Target Lock */}
+          <button
+            type="button"
+            aria-label="Switch Skill Page"
+            onPointerDown={(e) => {
+              e.stopPropagation();
+              setSkillPage((p) => ((p + 1) % 3) as 0 | 1 | 2);
+            }}
+            style={{
+              position: 'absolute',
+              right: '10px',
+              bottom: '136px',
+              width: '44px',
+              height: '40px',
+              borderRadius: '14px',
+              background: skillPage > 0 ? '#3b2e16' : 'rgba(20, 16, 14, 0.94)',
+              border: '2px solid #c89b3c',
+              color: '#fef08a',
+              fontSize: '9.5px',
+              fontWeight: 700,
+              display: 'grid',
+              placeItems: 'center',
+              cursor: 'pointer',
+              pointerEvents: 'auto',
+              touchAction: 'none',
+            }}
+          >
+            {skillPage === 0 ? 'I/III' : skillPage === 1 ? 'II/III' : 'RUNE'}
+          </button>
 
-          {/* Cycle Target (TAB equivalent) Button — 44px */}
           <button
             type="button"
             aria-label="Cycle Target"
@@ -640,15 +666,16 @@ export function MobileControls({
             }}
             style={{
               position: 'absolute',
-              right: '78px',
-              bottom: '130px',
+              right: '62px',
+              bottom: '124px',
               width: '44px',
-              height: '44px',
-              borderRadius: '50%',
+              height: '38px',
+              borderRadius: '14px',
               background: 'radial-gradient(circle, #381a24 0%, #160c12 100%)',
-              border: '2px solid #ef4444',
+              border: '1.5px solid #ef4444',
               color: '#fecaca',
-              fontSize: '8px',
+              fontSize: '9px',
+              fontWeight: 700,
               display: 'grid',
               placeItems: 'center',
               cursor: 'pointer',
@@ -660,56 +687,136 @@ export function MobileControls({
             LOCK
           </button>
 
-          {/* 3-Page Skill & Rune Switcher (I / II / RUNE) — 42px */}
+          {/* Docked 2-Pill Potion Stack (HP & MP with Icons + Live Cooldown Sweep) */}
+          <div
+            style={{
+              position: 'absolute',
+              right: '136px',
+              bottom: '66px',
+              display: 'flex',
+              flexDirection: 'column',
+              gap: '6px',
+              pointerEvents: 'auto',
+            }}
+          >
+            <button
+              type="button"
+              aria-label="Health Potion"
+              onPointerDown={(e) => {
+                e.stopPropagation();
+                onTriggerAction('use_hp_potion');
+              }}
+              style={{
+                position: 'relative',
+                width: '54px',
+                height: '34px',
+                borderRadius: '17px',
+                background: 'linear-gradient(180deg, #3a1722 0%, #170b10 100%)',
+                border: '1.5px solid #ef4444',
+                opacity: hpPots > 0 ? 1 : 0.42,
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+                gap: '4px',
+                padding: '0 6px',
+                cursor: 'pointer',
+                overflow: 'hidden',
+                touchAction: 'none',
+              }}
+            >
+              <img src={getItemIconUrl('health_potion')} alt="HP" style={{ width: '20px', height: '20px', objectFit: 'contain' }} />
+              <span style={{ fontSize: '10px', fontWeight: 700, color: '#fecaca' }}>{hpPots}</span>
+              {potionCd > 0 && (
+                <span style={{ position: 'absolute', inset: 0, background: 'rgba(9,7,13,0.72)', display: 'grid', placeItems: 'center', fontSize: '9.5px', color: '#fff' }}>
+                  {potionCd.toFixed(1)}
+                </span>
+              )}
+            </button>
+
+            <button
+              type="button"
+              aria-label="Mana Potion"
+              onPointerDown={(e) => {
+                e.stopPropagation();
+                onTriggerAction('use_mp_potion');
+              }}
+              style={{
+                position: 'relative',
+                width: '54px',
+                height: '34px',
+                borderRadius: '17px',
+                background: 'linear-gradient(180deg, #172747 0%, #0b1121 100%)',
+                border: '1.5px solid #3b82f6',
+                opacity: mpPots > 0 ? 1 : 0.42,
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+                gap: '4px',
+                padding: '0 6px',
+                cursor: 'pointer',
+                overflow: 'hidden',
+                touchAction: 'none',
+              }}
+            >
+              <img src={getItemIconUrl('mana_potion')} alt="MP" style={{ width: '20px', height: '20px', objectFit: 'contain' }} />
+              <span style={{ fontSize: '10px', fontWeight: 700, color: '#bfdbfe' }}>{mpPots}</span>
+              {potionCd > 0 && (
+                <span style={{ position: 'absolute', inset: 0, background: 'rgba(9,7,13,0.72)', display: 'grid', placeItems: 'center', fontSize: '9.5px', color: '#fff' }}>
+                  {potionCd.toFixed(1)}
+                </span>
+              )}
+            </button>
+          </div>
+
+          {/* Contextual Auto-Popping Cure Chip (appears immediately when poisoned/burning/paralyzed!) */}
+          {hasAilment && (
+            <button
+              type="button"
+              aria-label="Cure Ailment"
+              onPointerDown={(e) => {
+                e.stopPropagation();
+                onTriggerAction('cure_poison');
+              }}
+              style={{
+                position: 'absolute',
+                right: '116px',
+                bottom: '146px',
+                width: '40px',
+                height: '40px',
+                borderRadius: '50%',
+                background: 'radial-gradient(circle, rgba(20,83,45,0.95) 0%, #0d1912 100%)',
+                border: '2px solid #4ade80',
+                boxShadow: '0 0 14px rgba(74, 222, 128, 0.75)',
+                display: 'grid',
+                placeItems: 'center',
+                cursor: 'pointer',
+                pointerEvents: 'auto',
+                touchAction: 'none',
+              }}
+            >
+              <img src={getActionIconUrl('cure_poison')} alt="Purify" style={{ width: '26px', height: '26px', objectFit: 'contain' }} />
+            </button>
+          )}
+
+          {/* Collapsible Icon-Based Utility Pill (Haste/Wall/Lantern/Ring — zero 7.5px text circles!) */}
           <button
             type="button"
-            aria-label="Switch Skill Page"
+            aria-label="Toggle Utility Tray"
             onPointerDown={(e) => {
               e.stopPropagation();
-              setSkillPage((p) => ((p + 1) % 3) as 0 | 1 | 2);
+              setUtilTrayOpen((v) => !v);
             }}
             style={{
               position: 'absolute',
-              right: '14px',
-              bottom: '144px',
-              width: '42px',
-              height: '42px',
-              borderRadius: '50%',
-              background: skillPage > 0 ? '#3b2e16' : 'rgba(22, 18, 30, 0.92)',
-              border: '2px solid #c89b3c',
-              color: '#fef08a',
+              right: '152px',
+              bottom: '146px',
+              width: '38px',
+              height: '32px',
+              borderRadius: '10px',
+              background: utilTrayOpen ? 'rgba(138,98,28,0.45)' : 'rgba(20, 16, 14, 0.9)',
+              border: '1.5px solid #8a7352',
+              color: '#f0d794',
               fontSize: '9px',
-              display: 'grid',
-              placeItems: 'center',
-              cursor: 'pointer',
-              pointerEvents: 'auto',
-              touchAction: 'none',
-            }}
-          >
-            {skillPage === 0 ? 'I/III' : skillPage === 1 ? 'II/III' : 'RUNE'}
-          </button>
-
-          {/* Ergonomic >=40px Utility Strip: Radiant Lantern + Cure Poison + Ring Swap */}
-          <button
-            type="button"
-            aria-label="Radiant Lantern"
-            onPointerDown={(e) => {
-              e.stopPropagation();
-              onTriggerAction('lantern_light');
-            }}
-            style={{
-              position: 'absolute',
-              right: '116px',
-              bottom: '182px',
-              width: '40px',
-              height: '40px',
-              borderRadius: '50%',
-              background: hud.statuses.some((s) => s.type === 'light')
-                ? 'rgba(113, 63, 18, 0.94)'
-                : 'rgba(26, 20, 14, 0.92)',
-              border: '1.5px solid #facc15',
-              color: '#fef08a',
-              fontSize: '7.5px',
               fontWeight: 700,
               display: 'grid',
               placeItems: 'center',
@@ -718,141 +825,111 @@ export function MobileControls({
               touchAction: 'none',
             }}
           >
-            LIGHT
+            {utilTrayOpen ? '✕' : 'UTIL'}
           </button>
 
-          <button
-            type="button"
-            aria-label="Cure Poison"
-            onPointerDown={(e) => {
-              e.stopPropagation();
-              onTriggerAction('cure_poison');
-            }}
-            style={{
-              position: 'absolute',
-              right: '66px',
-              bottom: '186px',
-              width: '40px',
-              height: '40px',
-              borderRadius: '50%',
-              background: 'rgba(18, 28, 22, 0.92)',
-              border: '1.5px solid #4ade80',
-              color: '#bbf7d0',
-              fontSize: '7.5px',
-              fontWeight: 700,
-              display: 'grid',
-              placeItems: 'center',
-              cursor: 'pointer',
-              pointerEvents: 'auto',
-              touchAction: 'none',
-            }}
-          >
-            CURE
-          </button>
-
-          <button
-            type="button"
-            aria-label="Quick Swap Ring"
-            onPointerDown={(e) => {
-              e.stopPropagation();
-              onTriggerAction('quick_swap_ring');
-            }}
-            style={{
-              position: 'absolute',
-              right: '16px',
-              bottom: '194px',
-              width: '40px',
-              height: '40px',
-              borderRadius: '50%',
-              background: 'rgba(24, 20, 34, 0.92)',
-              border: '1.5px solid #c084fc',
-              color: '#e9d5ff',
-              fontSize: '7.5px',
-              fontWeight: 700,
-              display: 'grid',
-              placeItems: 'center',
-              cursor: 'pointer',
-              pointerEvents: 'auto',
-              touchAction: 'none',
-            }}
-          >
-            RING
-          </button>
-
-          {/* Compact HP & MP Potion Pills with live Cooldown Sweep! */}
-          <button
-            type="button"
-            aria-label="Health Potion"
-            onPointerDown={(e) => {
-              e.stopPropagation();
-              onTriggerAction('use_hp_potion');
-            }}
-            style={{
-              position: 'absolute',
-              right: '176px',
-              bottom: '74px',
-              width: '42px',
-              height: '42px',
-              borderRadius: '50%',
-              background: 'radial-gradient(circle, #3a1722 0%, #170b10 100%)',
-              border: '2px solid #ef4444',
-              opacity: hpPots > 0 ? 1 : 0.42,
-              display: 'grid',
-              placeItems: 'center',
-              padding: 0,
-              cursor: 'pointer',
-              overflow: 'hidden',
-              pointerEvents: 'auto',
-              touchAction: 'none',
-            }}
-          >
-            <img src={getItemIconUrl('health_potion')} alt="HP" style={{ width: '24px', height: '24px', imageRendering: 'pixelated', objectFit: 'contain' }} />
-            {potionCd > 0 && (
-              <span style={{ position: 'absolute', inset: 0, background: 'rgba(9,7,13,0.72)', display: 'grid', placeItems: 'center', fontSize: '9px', color: '#fff' }}>
-                {potionCd.toFixed(1)}
-              </span>
-            )}
-            <span style={{ position: 'absolute', bottom: '-1px', right: '2px', fontSize: '9px', background: '#0c0a0e', padding: '0 3px', borderRadius: '6px', color: '#fecaca' }}>
-              {hpPots}
-            </span>
-          </button>
-
-          <button
-            type="button"
-            aria-label="Mana Potion"
-            onPointerDown={(e) => {
-              e.stopPropagation();
-              onTriggerAction('use_mp_potion');
-            }}
-            style={{
-              position: 'absolute',
-              right: '132px',
-              bottom: '126px',
-              width: '42px',
-              height: '42px',
-              borderRadius: '50%',
-              background: 'radial-gradient(circle, #172747 0%, #0b1121 100%)',
-              border: '2px solid #3b82f6',
-              opacity: mpPots > 0 ? 1 : 0.42,
-              display: 'grid',
-              placeItems: 'center',
-              padding: 0,
-              cursor: 'pointer',
-              overflow: 'hidden',
-              pointerEvents: 'auto',
-              touchAction: 'none',
-            }}
-          >
-            <img src={getItemIconUrl('mana_potion')} alt="MP" style={{ width: '24px', height: '24px', imageRendering: 'pixelated', objectFit: 'contain' }} />
-            {potionCd > 0 && (
-              <span style={{ position: 'absolute', inset: 0, background: 'rgba(9,7,13,0.72)', display: 'grid', placeItems: 'center', fontSize: '9px', color: '#fff' }}>
-                {potionCd.toFixed(1)}
-              </span>
-            )}
-            <span style={{ position: 'absolute', bottom: '-1px', right: '2px', fontSize: '9px', background: '#0c0a0e', padding: '0 3px', borderRadius: '6px', color: '#bfdbfe' }}>
-              {mpPots}
-            </span>
-          </button>
+          {utilTrayOpen && (
+            <div
+              className="rpg-iron-panel"
+              style={{
+                position: 'absolute',
+                right: '10px',
+                bottom: '184px',
+                padding: '5px',
+                display: 'flex',
+                gap: '6px',
+                pointerEvents: 'auto',
+                zIndex: 25,
+              }}
+            >
+              <button
+                type="button"
+                aria-label={utilityOrbLabel}
+                onPointerDown={(e) => {
+                  e.stopPropagation();
+                  onTriggerAction(utilityOrbAction);
+                  setUtilTrayOpen(false);
+                }}
+                style={{
+                  width: '38px',
+                  height: '38px',
+                  borderRadius: '8px',
+                  background: '#16121c',
+                  border: '1.5px solid #38bdf8',
+                  display: 'grid',
+                  placeItems: 'center',
+                  cursor: 'pointer',
+                }}
+              >
+                <img src={getActionIconUrl(utilityOrbAction)} alt={utilityOrbLabel} style={{ width: '26px', height: '26px', objectFit: 'contain' }} />
+              </button>
+              <button
+                type="button"
+                aria-label="Radiant Lantern"
+                onPointerDown={(e) => {
+                  e.stopPropagation();
+                  onTriggerAction('lantern_light');
+                  setUtilTrayOpen(false);
+                }}
+                style={{
+                  width: '38px',
+                  height: '38px',
+                  borderRadius: '8px',
+                  background: lanternActive ? 'rgba(113,63,18,0.9)' : '#16121c',
+                  border: '1.5px solid #facc15',
+                  display: 'grid',
+                  placeItems: 'center',
+                  cursor: 'pointer',
+                }}
+              >
+                <img src={getActionIconUrl('lantern_light')} alt="Lantern" style={{ width: '26px', height: '26px', objectFit: 'contain' }} />
+              </button>
+              <button
+                type="button"
+                aria-label="Purify"
+                onPointerDown={(e) => {
+                  e.stopPropagation();
+                  onTriggerAction('cure_poison');
+                  setUtilTrayOpen(false);
+                }}
+                style={{
+                  width: '38px',
+                  height: '38px',
+                  borderRadius: '8px',
+                  background: '#122018',
+                  border: '1.5px solid #4ade80',
+                  display: 'grid',
+                  placeItems: 'center',
+                  cursor: 'pointer',
+                }}
+              >
+                <img src={getActionIconUrl('cure_poison')} alt="Purify" style={{ width: '26px', height: '26px', objectFit: 'contain' }} />
+              </button>
+              {hasExtraRing && (
+                <button
+                  type="button"
+                  aria-label="Quick Swap Ring"
+                  onPointerDown={(e) => {
+                    e.stopPropagation();
+                    onTriggerAction('quick_swap_ring');
+                    setUtilTrayOpen(false);
+                  }}
+                  style={{
+                    width: '38px',
+                    height: '38px',
+                    borderRadius: '8px',
+                    background: '#1c1528',
+                    border: '1.5px solid #c084fc',
+                    display: 'grid',
+                    placeItems: 'center',
+                    cursor: 'pointer',
+                  }}
+                >
+                  <img src={getActionIconUrl('quick_swap_ring')} alt="Ring" style={{ width: '26px', height: '26px', objectFit: 'contain' }} />
+                </button>
+              )}
+            </div>
+          )}
         </div>
       </div>
     </>

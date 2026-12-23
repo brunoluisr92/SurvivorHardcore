@@ -677,6 +677,9 @@ body,
     flex-basis: 100%;
     overflow-x: auto;
     padding-bottom: 2px;
+    padding-right: 18px;
+    mask-image: linear-gradient(90deg, #000 0%, #000 92%, transparent 100%);
+    -webkit-mask-image: linear-gradient(90deg, #000 0%, #000 92%, transparent 100%);
   }
   .rpg-combat-chronicle {
     width: clamp(210px, 19.5vw, 310px) !important;

@@ -50,6 +50,7 @@ export function ForgeDrawer({
   const [slot, setSlot] = useState<ImbuementSlot>('weapon');
   const [notice, setNotice] = useState<string>('');
   const [armedItemId, setArmedItemId] = useState<string | null>(null);
+  const [armedBulk, setArmedBulk] = useState<boolean>(false);
 
   const forge = depot.forge;
   const unstagedStash = availableStash ?? depot.stash;
@@ -75,6 +76,7 @@ export function ForgeDrawer({
   };
 
   const handleSalvageClick = (itemId: string) => {
+    setArmedBulk(false);
     const def = getItemDef(itemId);
     const dust = getSalvageDustValue(itemId);
     if (def && onInspectItem) {
@@ -98,8 +100,21 @@ export function ForgeDrawer({
   };
 
   const handleSalvageDuplicates = () => {
-    const res = salvageDuplicateEquipment(depot, unstagedStash);
     setArmedItemId(null);
+    if (dupPlan.totalItems <= 0) {
+      setArmedBulk(false);
+      setNotice('No duplicate unstaged Vault equipment to salvage.');
+      return;
+    }
+    if (!armedBulk) {
+      setArmedBulk(true);
+      setNotice(
+        `ARMED: Click again to permanently salvage ${dupPlan.totalItems} duplicate relic${dupPlan.totalItems === 1 ? '' : 's'} for +${dupPlan.totalDust} Abyssal Dust (1 copy of each is kept).`,
+      );
+      return;
+    }
+    const res = salvageDuplicateEquipment(depot, unstagedStash);
+    setArmedBulk(false);
     if (res.salvaged <= 0) {
       setNotice('No duplicate unstaged Vault equipment to salvage.');
       return;
@@ -111,28 +126,28 @@ export function ForgeDrawer({
   };
 
   return (
-    <div style={{ display: 'flex', flexDirection: 'column', gap: '11px' }}>
-      {/* Blacksmith Vorak Portrait + Forge Resource Bar */}
+    <div style={{ display: 'flex', flexDirection: 'column', gap: '9px' }}>
+      {/* Compact Vorak Resource & Active-Slots Bar (fits above the fold at 1440x900 & 1280x720) */}
       <div
         className="rpg-well"
         style={{
-          padding: '11px 14px',
+          padding: '7px 12px',
           display: 'flex',
           alignItems: 'center',
           justifyContent: 'space-between',
           flexWrap: 'wrap',
-          gap: '12px',
+          gap: '8px',
           borderColor: 'rgba(184, 114, 52, 0.55)',
           background:
-            'linear-gradient(90deg, rgba(84,36,14,0.34) 0%, rgba(16,13,11,0.96) 55%, rgba(48,22,10,0.36) 100%)',
+            'linear-gradient(90deg, rgba(84,36,14,0.3) 0%, rgba(16,13,11,0.96) 55%, rgba(48,22,10,0.32) 100%)',
         }}
       >
-        <div style={{ display: 'flex', alignItems: 'center', gap: '10px', flex: '1 1 280px' }}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
           <div
             className="rpg-slot"
             style={{
-              width: '52px',
-              height: '52px',
+              width: '38px',
+              height: '38px',
               display: 'grid',
               placeItems: 'center',
               borderColor: '#b87234',
@@ -142,25 +157,21 @@ export function ForgeDrawer({
             <img
               src="/assets/sprites/blacksmith_vorak.png"
               alt="Blacksmith Vorak"
-              style={{ width: '44px', height: '44px', objectFit: 'contain' }}
+              style={{ width: '32px', height: '32px', objectFit: 'contain' }}
             />
           </div>
-          <div>
-            <div style={{ fontFamily: 'var(--font-title)', fontSize: '11.5px', fontWeight: 700, letterSpacing: '0.8px', color: '#de8747' }}>
-              BLACKSMITH VORAK
-            </div>
-            <div style={{ fontFamily: 'var(--font-lore)', fontSize: '14.5px', color: '#d4c6ae', lineHeight: 1.2 }}>
-              "Bring me your spare steel and Boss Embers. My anvil binds runes that bite back."
-            </div>
+          <div style={{ fontSize: '11px', color: '#d4c6ae' }}>
+            <strong style={{ color: '#e6c16c' }}>{activeCount}/3</strong> Active on Hero
+            <span style={{ color: '#c87266', marginLeft: '6px' }}>• Character-bound; shatters without AoL</span>
           </div>
         </div>
 
-        <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
-          <div className="rpg-tag-iron" style={{ borderColor: '#9e7840', color: '#e6c16c', padding: '4px 9px' }}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: '6px', flexWrap: 'wrap' }}>
+          <div className="rpg-tag-iron" style={{ borderColor: '#9e7840', color: '#e6c16c', padding: '3px 8px', fontSize: '11px' }}>
             <img
               src="/assets/loot/loot_gold.png"
               alt="Gold"
-              style={{ width: '15px', height: '15px', objectFit: 'contain' }}
+              style={{ width: '14px', height: '14px', objectFit: 'contain' }}
             />
             <span>{depot.gold.toLocaleString()} gp</span>
           </div>
@@ -169,9 +180,9 @@ export function ForgeDrawer({
             style={{
               borderColor: '#7b5594',
               color: '#c4a1db',
-              padding: '4px 9px',
+              padding: '3px 8px',
+              fontSize: '11px',
             }}
-            title="Salvage spare Vault equipment into Abyssal Dust"
           >
             ✦ {forge.abyssalDust.toLocaleString()} DUST
           </div>
@@ -180,18 +191,11 @@ export function ForgeDrawer({
             style={{
               borderColor: '#b8632a',
               color: '#e69b5c',
-              padding: '4px 9px',
+              padding: '3px 8px',
+              fontSize: '11px',
             }}
-            title="Guaranteed drop from Floor Raid Bosses (+1 on Floor -1/-2, +2 on Floor -3/-4)"
           >
             <FlameIcon size={11} color="#de8747" /> {forge.bossEmbers} EMBER{forge.bossEmbers === 1 ? '' : 'S'}
-          </div>
-          <div style={{ fontSize: '10.5px', color: '#b8aa92', width: '100%', textAlign: 'right' }}>
-            Active Imbuements:{' '}
-            <strong style={{ color: '#e6c16c' }}>{activeCount} / 3</strong>{' '}
-            <span style={{ color: '#c87266' }}>
-              • Shatters on death without an Amulet of Loss
-            </span>
           </div>
         </div>
       </div>
@@ -406,6 +410,8 @@ export function ForgeDrawer({
               fontFamily: 'var(--font-title)',
               fontSize: '11px',
               fontWeight: 700,
+              borderColor: armedBulk ? '#facc15' : undefined,
+              boxShadow: armedBulk ? '0 0 14px rgba(239, 68, 68, 0.55)' : undefined,
               opacity: dupPlan.totalItems > 0 ? 1 : 0.55,
               cursor: dupPlan.totalItems > 0 ? 'pointer' : 'not-allowed',
               letterSpacing: '0.7px',
@@ -414,7 +420,9 @@ export function ForgeDrawer({
             {dupPlan.totalItems > 0 ? (
               <span style={{ display: 'inline-flex', alignItems: 'center', justifyContent: 'center', gap: '6px' }}>
                 <AnvilIcon size={12} color="#fef08a" />
-                SALVAGE {dupPlan.totalItems} DUPLICATE RELICS (+{dupPlan.totalDust} DUST)
+                {armedBulk
+                  ? `CONFIRM SALVAGE ${dupPlan.totalItems} DUPLICATES (+${dupPlan.totalDust} DUST)?`
+                  : `SALVAGE ${dupPlan.totalItems} DUPLICATE RELICS (+${dupPlan.totalDust} DUST)`}
               </span>
             ) : (
               'NO DUPLICATE GEAR IN VAULT (KEEPS 1 OF EACH)'
@@ -488,7 +496,7 @@ export function ForgeDrawer({
                     </span>
                     <span
                       style={{
-                        fontSize: '8px',
+                        fontSize: '10.5px',
                         color: armed ? '#fef08a' : '#d4cedb',
                         maxWidth: '100%',
                         overflow: 'hidden',

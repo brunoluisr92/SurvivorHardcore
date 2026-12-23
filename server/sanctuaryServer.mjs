@@ -22,7 +22,16 @@ import { fileURLToPath } from 'node:url';
 
 const PORT = Number(process.env.SANCTUARY_PORT || process.env.PORT || 8787);
 const HOST = process.env.SANCTUARY_HOST || '127.0.0.1';
+const TRUST_PROXY = process.env.TRUST_PROXY === '1' || process.env.TRUST_PROXY === 'true';
 const WS_GUID = '258EAFA5-E914-47DA-95CA-C5AB0DC85B11';
+
+const SANCTUARY_MIN_X = 176;
+const SANCTUARY_MAX_X = 868;
+const SANCTUARY_MIN_Y = 178;
+const SANCTUARY_MAX_Y = 508;
+const ALLOWED_EMOTES = new Set(['cheer', 'salute', 'kneel', 'toast']);
+const ALLOWED_CLOAKS = new Set(['crimson', 'sapphire', 'emerald', 'amber', 'obsidian']);
+const CHAT_BLOCKLIST = /\b(f+u+c+k+|s+h+i+t+|b+i+t+c+h+|n+i+g+g+[ae]+r*|f+a+g+g*o*t*|k+y+s+|c+u+n+t+)\b/gi;
 
 const MAX_CLIENTS = 200;
 const MAX_CLIENTS_PER_IP = 8;
@@ -95,6 +104,7 @@ const DATA_DIR = path.join(__dirname, 'data');
 const NAMES_FILE = path.join(DATA_DIR, 'names.json');
 const GRAVES_FILE = path.join(DATA_DIR, 'graves.json');
 const GAUNTLET_FILE = path.join(DATA_DIR, 'gauntlet.json');
+const OATH_FILE = path.join(DATA_DIR, 'oath.json');
 
 let nextClientId = 1;
 /** @type {Map<string, { id: string; ip: string; socket: import('node:net').Socket; peer: any; buffer: Buffer; connectedAt: number; lastSeen: number; chatTimes: number[]; moveTimes: number[]; profileTimes: number[]; pingTimes: number[] }>} */
@@ -138,6 +148,37 @@ function computeServerGauntletTier(score) {
   if (score >= 2600) return 'silver';
   if (score >= 1200) return 'bronze';
   return 'none';
+}
+
+function getServerGauntletStartingFloor(dateKey) {
+  const [y, m, d] = dateKey.split('-').map((n) => Number(n));
+  const epochDays = Math.floor(Date.UTC(y || 2026, (m || 1) - 1, d || 1) / 86_400_000);
+  return ((epochDays % 3) + 3) % 3 + 1;
+}
+
+function getServerIsoWeekKey(nowMs = Date.now()) {
+  const d = new Date(nowMs);
+  const utc = new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate()));
+  const dayNum = utc.getUTCDay() || 7;
+  utc.setUTCDate(utc.getUTCDate() + 4 - dayNum);
+  const yearStart = new Date(Date.UTC(utc.getUTCFullYear(), 0, 1));
+  const weekNo = Math.ceil(((utc.getTime() - yearStart.getTime()) / 86_400_000 + 1) / 7);
+  return `${utc.getUTCFullYear()}-W${String(weekNo).padStart(2, '0')}`;
+}
+
+function getWeeklyOathMetricAndGoal(weekKey) {
+  let hash = 2166136261 >>> 0;
+  for (let i = 0; i < weekKey.length; i++) {
+    hash ^= weekKey.charCodeAt(i);
+    hash = Math.imul(hash, 16777619) >>> 0;
+  }
+  const pool = [
+    { metric: 'kills', goal: 2500 },
+    { metric: 'bosses', goal: 45 },
+    { metric: 'kills', goal: 3000 },
+    { metric: 'bosses', goal: 50 },
+  ];
+  return pool[hash % pool.length];
 }
 
 // Queued async atomic JSON writer (prevents blocking the event loop on large writes!)
@@ -198,7 +239,7 @@ loadPersistedNames();
 
 /** @type {Array<{ id: string; heroName: string; level: number; vocationId: string; floorNumber: number; killerId: string; killerName: string; droppedItemId: string; goldValue: number; createdAt: number; creatorIp?: string }>} */
 let fallenGraves = [];
-/** @type {Map<string, number>} */
+/** @type {Map<string, { gold: number; consecrators: string[] }>} */
 const pendingTributes = new Map();
 
 function loadPersistedGraves() {
@@ -219,9 +260,16 @@ function loadPersistedGraves() {
     }
     if (raw?.tributes && typeof raw.tributes === 'object') {
       for (const [k, v] of Object.entries(raw.tributes)) {
-        const n = Math.max(0, Math.min(50000, Math.floor(Number(v) || 0)));
-        if (n > 0 && pendingTributes.size < MAX_PENDING_TRIBUTES) {
-          pendingTributes.set(k.toLowerCase(), n);
+        if (pendingTributes.size >= MAX_PENDING_TRIBUTES) break;
+        if (typeof v === 'number') {
+          const n = Math.max(0, Math.min(50000, Math.floor(v) || 0));
+          if (n > 0) pendingTributes.set(k.toLowerCase(), { gold: n, consecrators: [] });
+        } else if (v && typeof v === 'object') {
+          const n = Math.max(0, Math.min(50000, Math.floor(Number(v.gold) || 0)));
+          const consecrators = Array.isArray(v.consecrators)
+            ? v.consecrators.filter((s) => typeof s === 'string').map((s) => s.slice(0, 18)).slice(0, 8)
+            : [];
+          if (n > 0) pendingTributes.set(k.toLowerCase(), { gold: n, consecrators });
         }
       }
     }
@@ -240,6 +288,40 @@ function savePersistedGraves() {
 }
 
 loadPersistedGraves();
+
+/** @type {{ weekKey: string; progress: number; contributors: string[] }} */
+let weeklyOathState = { weekKey: getServerIsoWeekKey(), progress: 0, contributors: [] };
+
+function ensureCurrentWeeklyOath() {
+  const wk = getServerIsoWeekKey();
+  if (weeklyOathState.weekKey !== wk) {
+    weeklyOathState = { weekKey: wk, progress: 0, contributors: [] };
+  }
+}
+
+function loadPersistedOath() {
+  try {
+    if (!fs.existsSync(OATH_FILE)) return;
+    const raw = JSON.parse(fs.readFileSync(OATH_FILE, 'utf8'));
+    if (raw && typeof raw.weekKey === 'string' && raw.weekKey === getServerIsoWeekKey()) {
+      weeklyOathState = {
+        weekKey: raw.weekKey,
+        progress: Math.max(0, Math.min(1_000_000, Math.floor(Number(raw.progress) || 0))),
+        contributors: Array.isArray(raw.contributors)
+          ? raw.contributors.filter((s) => typeof s === 'string').slice(0, 500)
+          : [],
+      };
+    }
+  } catch {
+    // Ignore corrupt local oath file
+  }
+}
+
+function savePersistedOath() {
+  scheduleAtomicWrite(OATH_FILE, () => JSON.stringify(weeklyOathState));
+}
+
+loadPersistedOath();
 
 /**
  * Daily Sunken Gauntlet Leaderboard + Compact Haunted Ghost Trails (keyed by UTC date YYYY-MM-DD)
@@ -295,6 +377,13 @@ function getCorsHeaders(origin) {
 }
 
 function getClientIp(req) {
+  if (TRUST_PROXY) {
+    const xff = req.headers['x-forwarded-for'];
+    if (typeof xff === 'string' && xff.trim()) {
+      const first = xff.split(',')[0].trim();
+      if (first) return first.slice(0, 64);
+    }
+  }
   return String(req.socket.remoteAddress || '127.0.0.1');
 }
 
@@ -437,6 +526,35 @@ function resolveVerifiedHeroName(requestedName, nameToken, fallbackId) {
   return cleaned;
 }
 
+function sanitizeChatText(val) {
+  const cleaned = sanitizeStr(val, 100, '');
+  if (!cleaned) return '';
+  return cleaned.replace(CHAT_BLOCKLIST, (m) => '*'.repeat(Math.min(6, m.length)));
+}
+
+function sanitizeCloak(val) {
+  return typeof val === 'string' && ALLOWED_CLOAKS.has(val) ? val : 'crimson';
+}
+
+function sanitizePeerExtras(msg) {
+  return {
+    level: Math.max(1, Math.min(200, Math.floor(Number(msg.level) || 1))),
+    cloakAccent: sanitizeCloak(msg.cloakAccent),
+    hasKarmaHalo: Boolean(msg.hasKarmaHalo),
+    hasGauntletCrown: Boolean(msg.hasGauntletCrown),
+    karma: Math.max(0, Math.min(99999, Math.floor(Number(msg.karma) || 0))),
+    bestFloor: Math.max(1, Math.min(4, Math.floor(Number(msg.bestFloor) || 1))),
+    weaponId: sanitizeStr(msg.weaponId, 36, ''),
+    armorId: sanitizeStr(msg.armorId, 36, ''),
+  };
+}
+
+function emitHallHerald(text) {
+  const clean = sanitizeStr(text, 160, '');
+  if (!clean) return;
+  broadcast({ type: 'hall_announce', text: clean });
+}
+
 function handleMessage(client, rawText) {
   client.lastSeen = Date.now();
   let msg;
@@ -453,14 +571,16 @@ function handleMessage(client, rawText) {
     const verifiedName = resolveVerifiedHeroName(msg.name, msg.nameToken, client.id);
     const rx = Number(msg.x);
     const ry = Number(msg.y);
+    const extras = sanitizePeerExtras(msg);
     client.peer = {
       id: client.id,
       name: verifiedName,
       title: sanitizeStr(msg.title, 24, ''),
       vocationId: sanitizeVoc(msg.vocationId),
       isPromoted: Boolean(msg.isPromoted),
-      x: Math.max(100, Math.min(680, Number.isFinite(rx) ? rx : 384)),
-      y: Math.max(100, Math.min(460, Number.isFinite(ry) ? ry : 278)),
+      ...extras,
+      x: Math.max(SANCTUARY_MIN_X, Math.min(SANCTUARY_MAX_X, Number.isFinite(rx) ? rx : 512)),
+      y: Math.max(SANCTUARY_MIN_Y, Math.min(SANCTUARY_MAX_Y, Number.isFinite(ry) ? ry : 332)),
       facing: sanitizeFacing(msg.facing),
       isMoving: false,
     };
@@ -479,8 +599,8 @@ function handleMessage(client, rawText) {
     if (!allowSlidingRate(client.moveTimes, 25, 1000)) return;
     const rx = Number(msg.x);
     const ry = Number(msg.y);
-    if (Number.isFinite(rx)) client.peer.x = Math.max(100, Math.min(680, rx));
-    if (Number.isFinite(ry)) client.peer.y = Math.max(100, Math.min(460, ry));
+    if (Number.isFinite(rx)) client.peer.x = Math.max(SANCTUARY_MIN_X, Math.min(SANCTUARY_MAX_X, rx));
+    if (Number.isFinite(ry)) client.peer.y = Math.max(SANCTUARY_MIN_Y, Math.min(SANCTUARY_MAX_Y, ry));
     client.peer.facing = sanitizeFacing(msg.facing);
     client.peer.isMoving = Boolean(msg.isMoving);
     broadcast(
@@ -499,9 +619,11 @@ function handleMessage(client, rawText) {
 
   if (msg.type === 'profile') {
     if (!allowSlidingRate(client.profileTimes, 4, 1000)) return;
+    const extras = sanitizePeerExtras(msg);
     client.peer.title = sanitizeStr(msg.title, 24, '');
     client.peer.vocationId = sanitizeVoc(msg.vocationId);
     client.peer.isPromoted = Boolean(msg.isPromoted);
+    Object.assign(client.peer, extras);
     broadcast(
       {
         type: 'peer_profile',
@@ -510,6 +632,23 @@ function handleMessage(client, rawText) {
         title: client.peer.title,
         vocationId: client.peer.vocationId,
         isPromoted: client.peer.isPromoted,
+        ...extras,
+      },
+      client.id,
+    );
+    return;
+  }
+
+  if (msg.type === 'emote') {
+    if (!allowSlidingRate(client.chatTimes, 4, 5000)) return;
+    const emote = typeof msg.emote === 'string' ? msg.emote.toLowerCase() : '';
+    if (!ALLOWED_EMOTES.has(emote)) return;
+    broadcast(
+      {
+        type: 'peer_emote',
+        id: client.id,
+        name: client.peer.name,
+        emote,
       },
       client.id,
     );
@@ -517,9 +656,12 @@ function handleMessage(client, rawText) {
   }
 
   if (msg.type === 'chat') {
-    if (!allowSlidingRate(client.chatTimes, 3, 2000)) return;
-    const text = sanitizeStr(msg.text, 100, '');
+    if (!allowSlidingRate(client.chatTimes, 3, 2500)) return;
+    const text = sanitizeChatText(msg.text);
     if (!text) return;
+    if (client.lastChatText === text && Date.now() - (client.lastChatAt || 0) < 4000) return;
+    client.lastChatText = text;
+    client.lastChatAt = Date.now();
     broadcast(
       {
         type: 'peer_chat',
@@ -623,8 +765,153 @@ const server = http.createServer((req, res) => {
         registeredHeroes: claimedNames.size,
         gravesApi: true,
         gauntletApi: true,
+        pulseApi: true,
+        oathApi: true,
       }),
     );
+    return;
+  }
+
+  if (url.pathname === '/api/pulse' && req.method === 'GET') {
+    ensureCurrentWeeklyOath();
+    const todayKey = getServerUtcDateKey();
+    const todayEntries = Array.isArray(gauntletByDate[todayKey]) ? gauntletByDate[todayKey] : [];
+    const top = [...todayEntries].sort((a, b) => b.score - a.score)[0];
+    const latest = fallenGraves[0];
+    const oathSpec = getWeeklyOathMetricAndGoal(weeklyOathState.weekKey);
+    res.writeHead(200, corsHeaders);
+    res.end(
+      JSON.stringify({
+        online: clients.size,
+        registeredHeroes: claimedNames.size,
+        ...(top ? { topGauntlet: { heroName: top.heroName, score: top.score, vocationId: top.vocationId } } : {}),
+        ...(latest
+          ? {
+              latestGrave: {
+                heroName: latest.heroName,
+                level: latest.level,
+                floorNumber: latest.floorNumber,
+                killerName: latest.killerName,
+              },
+            }
+          : {}),
+        worldOath: {
+          weekKey: weeklyOathState.weekKey,
+          progress: weeklyOathState.progress,
+          goal: oathSpec.goal,
+        },
+      }),
+    );
+    return;
+  }
+
+  if (url.pathname === '/api/oath/weekly' && req.method === 'GET') {
+    ensureCurrentWeeklyOath();
+    const oathSpec = getWeeklyOathMetricAndGoal(weeklyOathState.weekKey);
+    res.writeHead(200, corsHeaders);
+    res.end(
+      JSON.stringify({
+        weekKey: weeklyOathState.weekKey,
+        metric: oathSpec.metric,
+        goal: oathSpec.goal,
+        progress: weeklyOathState.progress,
+        contributors: weeklyOathState.contributors.length,
+      }),
+    );
+    return;
+  }
+
+  if (url.pathname === '/api/oath/progress' && req.method === 'POST') {
+    if (!isAllowedOrigin(origin)) {
+      res.writeHead(403, corsHeaders);
+      res.end(JSON.stringify({ ok: false, reason: 'origin_denied' }));
+      return;
+    }
+    if (!allowIpBucket('oath_progress', getClientIp(req), 12, 60_000)) {
+      res.writeHead(429, corsHeaders);
+      res.end(JSON.stringify({ ok: false, reason: 'rate_limited' }));
+      return;
+    }
+    readJsonBody(req, res, corsHeaders, 1024, (p) => {
+      ensureCurrentWeeklyOath();
+      const heroName = sanitizeStr(p.heroName, 18, '');
+      const record = heroName ? claimedNames.get(heroName.toLowerCase()) : null;
+      if (record && !tokensEqual(p.nameToken, record.tokenHash)) {
+        res.writeHead(403, corsHeaders);
+        res.end(JSON.stringify({ ok: false, reason: 'unauthorized' }));
+        return;
+      }
+      const oathSpec = getWeeklyOathMetricAndGoal(weeklyOathState.weekKey);
+      const rawDelta =
+        oathSpec.metric === 'bosses'
+          ? Math.max(0, Math.min(4, Math.floor(Number(p.bossesDelta) || 0)))
+          : Math.max(0, Math.min(250, Math.floor(Number(p.killsDelta) || 0)));
+      const wasComplete = weeklyOathState.progress >= oathSpec.goal;
+      if (rawDelta > 0) {
+        weeklyOathState.progress = Math.min(1_000_000, weeklyOathState.progress + rawDelta);
+        if (heroName && !weeklyOathState.contributors.includes(heroName) && weeklyOathState.contributors.length < 500) {
+          weeklyOathState.contributors.push(heroName);
+        }
+        savePersistedOath();
+        if (!wasComplete && weeklyOathState.progress >= oathSpec.goal) {
+          emitHallHerald(`Weekly World Oath fulfilled! Ashgate united to complete ${weeklyOathState.weekKey} — claim your crest at Warden Vael!`);
+        }
+      }
+      res.writeHead(200, corsHeaders);
+      res.end(
+        JSON.stringify({
+          ok: true,
+          progress: weeklyOathState.progress,
+          goal: oathSpec.goal,
+          contributors: weeklyOathState.contributors.length,
+        }),
+      );
+    });
+    return;
+  }
+
+  if (url.pathname === '/api/herald/milestone' && req.method === 'POST') {
+    if (!isAllowedOrigin(origin)) {
+      res.writeHead(403, corsHeaders);
+      res.end(JSON.stringify({ ok: false, reason: 'origin_denied' }));
+      return;
+    }
+    if (!allowIpBucket('herald_milestone', getClientIp(req), 6, 60_000)) {
+      res.writeHead(429, corsHeaders);
+      res.end(JSON.stringify({ ok: false, reason: 'rate_limited' }));
+      return;
+    }
+    readJsonBody(req, res, corsHeaders, 1024, (p) => {
+      const heroName = sanitizeStr(p.heroName, 18, '');
+      const kind = sanitizeStr(p.kind, 24, '');
+      const detail = sanitizeStr(p.detail, 48, '');
+      if (!heroName) {
+        res.writeHead(400, corsHeaders);
+        res.end(JSON.stringify({ ok: false, reason: 'invalid' }));
+        return;
+      }
+      const record = claimedNames.get(heroName.toLowerCase());
+      if (record && !tokensEqual(p.nameToken, record.tokenHash)) {
+        res.writeHead(403, corsHeaders);
+        res.end(JSON.stringify({ ok: false, reason: 'unauthorized' }));
+        return;
+      }
+      if (kind === 'awakening' && detail) {
+        emitHallHerald(`${heroName} swore the Level 8 Oath of the ${detail}!`);
+      } else if (kind === 'boss_kill' && detail) {
+        emitHallHerald(`${heroName} vanquished ${detail} in the Sunken Depths!`);
+      } else if (kind === 'bounty_avenged' && detail) {
+        emitHallHerald(`${heroName} claimed a Revenge Bounty, avenging ${detail}!`);
+      } else if (kind === 'oath_claimed' && detail) {
+        emitHallHerald(`${heroName} earned the Weekly World Oath title "${detail}"!`);
+      } else {
+        res.writeHead(400, corsHeaders);
+        res.end(JSON.stringify({ ok: false, reason: 'unknown_kind' }));
+        return;
+      }
+      res.writeHead(200, corsHeaders);
+      res.end(JSON.stringify({ ok: true }));
+    });
     return;
   }
 
@@ -802,14 +1089,25 @@ const server = http.createServer((req, res) => {
       const [removed] = fallenGraves.splice(idx, 1);
       const tribute = Math.max(25, Math.min(500, Math.round(removed.goldValue * 0.5)));
       const key = removed.heroName.toLowerCase();
+      const rescuerLabel = consecratorName || 'A fellow delver';
       if (claimedNames.has(key)) {
         if (!pendingTributes.has(key) && pendingTributes.size >= MAX_PENDING_TRIBUTES) {
           const oldestKey = pendingTributes.keys().next().value;
           if (oldestKey) pendingTributes.delete(oldestKey);
         }
-        pendingTributes.set(key, Math.min(50000, (pendingTributes.get(key) || 0) + tribute));
+        const prev = pendingTributes.get(key) || { gold: 0, consecrators: [] };
+        const nextConsecrators = prev.consecrators.includes(rescuerLabel)
+          ? prev.consecrators
+          : [...prev.consecrators, rescuerLabel].slice(-8);
+        pendingTributes.set(key, {
+          gold: Math.min(50000, prev.gold + tribute),
+          consecrators: nextConsecrators,
+        });
       }
       savePersistedGraves();
+      emitHallHerald(
+        `${rescuerLabel} consecrated ${removed.heroName}'s Fallen Hero Grave on Floor -${removed.floorNumber} (+${tribute} gp tribute)!`,
+      );
       res.writeHead(200, corsHeaders);
       res.end(JSON.stringify({ ok: true, tribute }));
     });
@@ -838,13 +1136,15 @@ const server = http.createServer((req, res) => {
         res.end(JSON.stringify({ ok: false, gold: 0 }));
         return;
       }
-      const gold = pendingTributes.get(key) || 0;
+      const entry = pendingTributes.get(key);
+      const gold = entry?.gold || 0;
+      const consecrators = entry?.consecrators || [];
       if (gold > 0) {
         pendingTributes.delete(key);
         savePersistedGraves();
       }
       res.writeHead(200, corsHeaders);
-      res.end(JSON.stringify({ ok: true, gold }));
+      res.end(JSON.stringify({ ok: true, gold, consecrators }));
     });
     return;
   }
@@ -933,20 +1233,39 @@ const server = http.createServer((req, res) => {
         });
       }
 
-      const kills = Math.max(0, Math.min(2500, Math.floor(Number(p.kills) || 0)));
-      const gold = Math.max(0, Math.min(100_000, Math.floor(Number(p.gold) || 0)));
-      const floorReached = Math.max(1, Math.min(10, Math.floor(Number(p.floorReached) || 1)));
-      const elapsedSeconds = Math.max(0, Math.min(1800, Math.round(Number(p.elapsedSeconds) || 0)));
-      const bossDefeated = Boolean(p.bossDefeated);
-      // Server-side realistic upper bound matching computeGauntletScore formula
-      const maxPlausibleScore =
-        kills * 18 +
-        Math.round(gold * 0.5) +
-        floorReached * 1000 +
-        (bossDefeated ? 1500 : 0) +
-        elapsedSeconds * 4 +
-        1200;
-      const score = Math.max(0, Math.min(Math.min(120_000, maxPlausibleScore), Math.floor(Number(p.score) || 0)));
+      const startingFloor = getServerGauntletStartingFloor(dateKey);
+      const elapsedSeconds = Math.max(1, Math.min(1800, Math.round(Number(p.elapsedSeconds) || 0)));
+      // Trajectory plausibility: if ghost samples exist, enforce span matches elapsed time within tolerance
+      if (cleanSamples.length >= 4) {
+        const span = cleanSamples[cleanSamples.length - 1].t - cleanSamples[0].t;
+        if (span > elapsedSeconds + 15) {
+          res.writeHead(400, corsHeaders);
+          res.end(JSON.stringify({ ok: false, reason: 'invalid_trajectory' }));
+          return;
+        }
+      }
+      // Realistic per-second combat/loot ceilings preventing spoofed 2500-kill / 100k-gold POSTs
+      const maxPlausibleKills = Math.min(1400, Math.floor(elapsedSeconds * 3.2 + 25));
+      const maxPlausibleGold = Math.min(18_000, Math.floor(elapsedSeconds * 28 + 300));
+      const kills = Math.max(0, Math.min(maxPlausibleKills, Math.floor(Number(p.kills) || 0)));
+      const gold = Math.max(0, Math.min(maxPlausibleGold, Math.floor(Number(p.gold) || 0)));
+      const floorReached = Math.max(startingFloor, Math.min(startingFloor + 4, Math.floor(Number(p.floorReached) || startingFloor)));
+      const bossDefeated = Boolean(p.bossDefeated) && elapsedSeconds >= 45;
+      const extracted = Boolean(p.extracted) && bossDefeated;
+
+      // Server-recomputed score matching `src/data/gauntlet.ts:computeGauntletScore` 1:1!
+      const floorsCleared = Math.max(0, floorReached - startingFloor) + (bossDefeated ? 1 : 0);
+      const killPts = kills * 18;
+      const goldPts = Math.round(gold * 2);
+      const bossPts = bossDefeated ? 2500 : 0;
+      const floorPts = floorsCleared * 900;
+      const extractPts = extracted ? 600 : 0;
+      const speedBonus = bossDefeated
+        ? Math.max(0, Math.round((240 - Math.min(240, elapsedSeconds)) * 6))
+        : 0;
+      const computedScore = Math.max(0, killPts + goldPts + bossPts + floorPts + extractPts + speedBonus);
+      const clientScore = Math.max(0, Math.floor(Number(p.score) || 0));
+      const score = Math.min(computedScore, clientScore > 0 ? clientScore : computedScore);
       // Recompute tier strictly server-side from validated score!
       const tier = computeServerGauntletTier(score);
 
@@ -993,6 +1312,11 @@ const server = http.createServer((req, res) => {
       gauntletByDate[dateKey] = list.slice(0, 40);
       savePersistedGauntlet();
       const rank = gauntletByDate[dateKey].findIndex((e) => e.id === entry.id) + 1;
+      if (rank === 1 && score >= 1200) {
+        emitHallHerald(
+          `${heroName} claimed #1 on today's Daily Sunken Gauntlet (${score.toLocaleString()} pts)!`,
+        );
+      }
       res.writeHead(200, corsHeaders);
       res.end(
         JSON.stringify({
