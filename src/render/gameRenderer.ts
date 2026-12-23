@@ -2954,15 +2954,15 @@ export class GameRenderer {
           prop.kind === 'barrel'
             ? (destructibleTex ?? this.sprites.lootBag ?? this.sprites.tileFloor)
             : prop.kind === 'oil_cask'
-              ? (this.sprites.propBarrel ?? this.sprites.lootBag ?? this.sprites.tileFloor)
+              ? (this.sprites.propOilCask ?? this.sprites.propBarrel ?? this.sprites.tileFloor)
               : prop.kind === 'crypt_brazier'
-                ? (this.sprites.tileBrazierHd ?? this.sprites.propShrineFury ?? this.sprites.tileFloor)
+                ? (this.sprites.propCryptBrazierUnlit ?? this.sprites.tileBrazierHd ?? this.sprites.tileFloor)
                 : prop.kind === 'boss_bell'
-                  ? (this.sprites.propShrineFury ?? this.sprites.tileBlessingShrine ?? this.sprites.tileFloor)
+                  ? (this.sprites.propBossBell ?? this.sprites.propShrineFury ?? this.sprites.tileFloor)
                   : prop.kind === 'waygate'
-                    ? (this.sprites.propShrineMana ?? this.sprites.tileBlessingShrine ?? this.sprites.tileFloor)
+                    ? (this.sprites.propWaygate ?? this.sprites.propShrineMana ?? this.sprites.tileFloor)
                     : prop.kind === 'abyssal_sigil'
-                      ? (this.sprites.vfxCastSigil ?? this.sprites.tileFloor)
+                      ? (this.sprites.propAbyssalSigil ?? this.sprites.vfxCastSigil ?? this.sprites.tileFloor)
                       : prop.kind === 'cursed_chest'
                         ? (this.sprites.propCursedChest ?? this.sprites.lootBag ?? this.sprites.tileFloor)
                         : prop.kind === 'tombstone'
@@ -3028,23 +3028,35 @@ export class GameRenderer {
           entry.sprite.texture = this.sprites.propTombstoneConsecrated;
         }
       }
+      // Swap Floor -2 Crypt Brazier from Unlit Ash Bowl -> Blazing Lit Sanctified Brazier!
+      if (prop.kind === 'crypt_brazier') {
+        const wantedTex =
+          prop.state === 'used'
+            ? (this.sprites.propCryptBrazierLit ?? this.sprites.tileBrazierHd)
+            : (this.sprites.propCryptBrazierUnlit ?? this.sprites.tileBrazierHd);
+        if (wantedTex && entry.sprite.texture !== wantedTex) {
+          entry.sprite.texture = wantedTex;
+        }
+      }
 
       const targetH =
         prop.kind === 'barrel'
           ? 38
           : prop.kind === 'oil_cask'
-            ? 42
-            : prop.kind === 'abyssal_sigil'
-              ? 88
-              : prop.kind === 'waygate'
-                ? 62
-                : prop.kind === 'crypt_brazier'
-                  ? 48
-                  : prop.kind === 'cursed_chest'
-                    ? 46
-                    : prop.kind === 'tombstone'
-                      ? 60
-                      : 56;
+            ? 44
+            : prop.kind === 'boss_bell'
+              ? 64
+              : prop.kind === 'abyssal_sigil'
+                ? 76
+                : prop.kind === 'waygate'
+                  ? 68
+                  : prop.kind === 'crypt_brazier'
+                    ? 50
+                    : prop.kind === 'cursed_chest'
+                      ? 46
+                      : prop.kind === 'tombstone'
+                        ? 60
+                        : 56;
       const sc = targetH / Math.max(1, entry.sprite.texture.height);
       const flipX = prop.kind === 'barrel' && prop.id % 2 === 1 ? -1 : 1;
       entry.sprite.scale.set(sc * flipX, sc);
@@ -3054,24 +3066,24 @@ export class GameRenderer {
       const keepFullBright = Boolean(prop.consecrated) || prop.kind === 'crypt_brazier';
       entry.sprite.alpha =
         prop.kind === 'abyssal_sigil'
-          ? 0.55
+          ? 0.92
           : prop.state === 'used' && !keepFullBright
             ? 0.45
             : 1;
       entry.sprite.tint =
-        prop.kind === 'oil_cask'
+        prop.kind === 'oil_cask' && !this.sprites.propOilCask
           ? 0xff7b47
-          : prop.kind === 'boss_bell'
+          : prop.kind === 'boss_bell' && !this.sprites.propBossBell
             ? 0xfca5a5
-            : prop.kind === 'waygate'
+            : prop.kind === 'waygate' && !this.sprites.propWaygate
               ? 0x7dd3fc
-              : prop.kind === 'abyssal_sigil'
+              : prop.kind === 'abyssal_sigil' && !this.sprites.propAbyssalSigil
                 ? 0xc084fc
-                : prop.kind === 'crypt_brazier'
+                : prop.kind === 'crypt_brazier' && !this.sprites.propCryptBrazierUnlit
                   ? prop.state === 'used'
                     ? 0xfef08a
                     : 0x8b857e
-                  : prop.state === 'used' && !prop.consecrated
+                  : prop.state === 'used' && !prop.consecrated && prop.kind !== 'crypt_brazier'
                     ? 0x6b635a
                     : prop.kind === 'shrine_mana' && !this.sprites.propShrineMana
                       ? 0x93c5fd

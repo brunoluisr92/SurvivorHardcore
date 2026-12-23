@@ -59,6 +59,12 @@ export interface SpriteBundle {
   abyssal_overlord: Texture;
   abyssal_overlord_attack: Texture;
   propBarrel: Texture | null;
+  propOilCask: Texture | null;
+  propBossBell: Texture | null;
+  propWaygate: Texture | null;
+  propCryptBrazierUnlit: Texture | null;
+  propCryptBrazierLit: Texture | null;
+  propAbyssalSigil: Texture | null;
   propCrateCluster: Texture | null;
   propRubbleUrns: Texture | null;
   propCursedChest: Texture | null;
@@ -643,6 +649,12 @@ async function loadSpriteBundleInternal(): Promise<SpriteBundle> {
     abyssalOverlordRaw,
     abyssalOverlordAtkRaw,
     propBarrel,
+    propOilCask,
+    propBossBell,
+    propWaygate,
+    propCryptBrazierUnlit,
+    propCryptBrazierLit,
+    propAbyssalSigil,
     propCrateCluster,
     propRubbleUrns,
     propCursedChest,
@@ -779,6 +791,12 @@ async function loadSpriteBundleInternal(): Promise<SpriteBundle> {
     L(manifest.sprites['abyssal_overlord']),
     L('/assets/sprites/abyssal_overlord_attack.png'),
     L('/assets/sprites/prop_barrel.png'),
+    L('/assets/props/prop_oil_cask.png'),
+    L('/assets/props/prop_boss_bell.png'),
+    L('/assets/props/prop_waygate.png'),
+    L('/assets/props/prop_crypt_brazier_unlit.png'),
+    L('/assets/props/prop_crypt_brazier_lit.png'),
+    L('/assets/props/prop_abyssal_sigil.png'),
     L('/assets/sprites/prop_crate_cluster.png'),
     L('/assets/sprites/prop_rubble_urns.png'),
     L('/assets/sprites/prop_cursed_chest.png'),
@@ -943,6 +961,12 @@ async function loadSpriteBundleInternal(): Promise<SpriteBundle> {
     abyssal_overlord: abyssalOverlord,
     abyssal_overlord_attack: abyssalOverlordAtkRaw ?? abyssalOverlord,
     propBarrel,
+    propOilCask,
+    propBossBell,
+    propWaygate,
+    propCryptBrazierUnlit,
+    propCryptBrazierLit,
+    propAbyssalSigil,
     propCrateCluster,
     propRubbleUrns,
     propCursedChest,
