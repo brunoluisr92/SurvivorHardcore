@@ -188,7 +188,7 @@ export function CharacterCreateScreen({
         height: '100dvh',
         overflowX: 'hidden',
         overflowY: 'auto',
-        backgroundColor: '#09070c',
+        backgroundColor: '#070606',
         display: 'flex',
         flexDirection: 'column',
         alignItems: 'center',
@@ -196,7 +196,7 @@ export function CharacterCreateScreen({
         padding: '24px 20px',
       }}
     >
-      {/* Bespoke HD-2D Hall of Heroes Backdrop */}
+      {/* Bespoke Dark-Medieval Crypt Hall of Heroes Backdrop */}
       <div
         style={{
           position: 'fixed',
@@ -204,7 +204,7 @@ export function CharacterCreateScreen({
           backgroundImage: 'url(/assets/sanctuary/character_hall_bg.jpg)',
           backgroundSize: 'cover',
           backgroundPosition: 'center',
-          filter: 'brightness(0.58) contrast(1.06)',
+          filter: 'brightness(0.62) contrast(1.06)',
           zIndex: 0,
         }}
       />
@@ -213,7 +213,7 @@ export function CharacterCreateScreen({
           position: 'fixed',
           inset: 0,
           background:
-            'radial-gradient(ellipse at 32% 45%, rgba(212, 164, 66, 0.1) 0%, rgba(10, 7, 13, 0.82) 78%)',
+            'radial-gradient(ellipse at 36% 44%, rgba(196, 136, 52, 0.12) 0%, rgba(8, 6, 5, 0.86) 78%)',
           zIndex: 1,
         }}
       />
@@ -231,7 +231,7 @@ export function CharacterCreateScreen({
           gap: '18px',
         }}
       >
-        <BaroqueCorners size={12} />
+        <BaroqueCorners size={16} />
 
         {/* Header Bar */}
         <div
@@ -241,12 +241,12 @@ export function CharacterCreateScreen({
             alignItems: 'center',
             gap: '12px',
             flexWrap: 'wrap',
-            borderBottom: '1px solid rgba(200, 155, 60, 0.3)',
+            borderBottom: '1px solid rgba(158, 120, 64, 0.35)',
             paddingBottom: '14px',
           }}
         >
           <div>
-            <div style={{ fontSize: '11px', letterSpacing: '3px', color: '#f0c75e', fontWeight: 700 }}>
+            <div style={{ fontFamily: 'var(--font-title)', fontSize: '11px', letterSpacing: '3.2px', color: '#d4a857', fontWeight: 700 }}>
               ASHGATE HALL OF HEROES
             </div>
             <h1
@@ -254,7 +254,7 @@ export function CharacterCreateScreen({
                 fontFamily: 'var(--font-title)',
                 fontSize: 'clamp(22px, 3vw, 30px)',
                 margin: '4px 0 0',
-                color: '#fff6d6',
+                color: '#f5ebd6',
                 letterSpacing: '1.5px',
               }}
             >
@@ -267,14 +267,13 @@ export function CharacterCreateScreen({
               <button
                 type="button"
                 onClick={() => setMode(mode === 'create' ? 'roster' : 'create')}
-                className="rpg-well"
+                className="rpg-btn-brass"
                 style={{
                   padding: '8px 14px',
-                  fontSize: '12px',
-                  fontWeight: 600,
-                  color: '#fef08a',
-                  borderColor: '#c89b3c',
-                  cursor: 'pointer',
+                  fontFamily: 'var(--font-title)',
+                  fontSize: '11px',
+                  fontWeight: 700,
+                  letterSpacing: '0.8px',
                 }}
               >
                 {mode === 'create' ? `← HERO ROSTER (${depot.characters.length})` : '+ NEW HERO'}
@@ -283,13 +282,13 @@ export function CharacterCreateScreen({
             <button
               type="button"
               onClick={onBackToTitle}
-              className="rpg-well"
+              className="rpg-btn-iron"
               style={{
                 padding: '8px 14px',
-                fontSize: '12px',
-                fontWeight: 600,
-                color: '#d4cedb',
-                cursor: 'pointer',
+                fontFamily: 'var(--font-title)',
+                fontSize: '11px',
+                fontWeight: 700,
+                letterSpacing: '0.8px',
               }}
             >
               ← TITLE
@@ -306,7 +305,7 @@ export function CharacterCreateScreen({
               alignItems: 'stretch',
             }}
           >
-            {/* Left: Animated HD-2D Novice Adventurer Preview Pedestal over Sunlit Hall Dais */}
+            {/* Left: Torchlit Iron Pedestal for Novice Adventurer */}
             <div
               className="rpg-gold-frame"
               style={{
@@ -317,14 +316,12 @@ export function CharacterCreateScreen({
                 justifyContent: 'space-between',
                 textAlign: 'center',
                 gap: '12px',
-                backgroundImage:
-                  'linear-gradient(180deg, rgba(16,12,18,0.52) 0%, rgba(16,12,18,0.34) 48%, rgba(14,10,16,0.92) 100%), url(/assets/sanctuary/character_hall_bg.jpg)',
-                backgroundSize: 'cover',
-                backgroundPosition: '28% 58%',
+                background:
+                  'radial-gradient(ellipse at 50% 42%, rgba(212,148,62,0.16) 0%, rgba(19,15,12,0.94) 58%, rgba(10,8,7,0.99) 100%)',
                 overflow: 'hidden',
               }}
             >
-              <div style={{ fontSize: '11px', letterSpacing: '2px', color: '#94a3b8', fontWeight: 700 }}>
+              <div style={{ fontFamily: 'var(--font-title)', fontSize: '10.5px', letterSpacing: '2px', color: '#9c8d77', fontWeight: 700 }}>
                 LEVEL 1 • NO VOCATION
               </div>
 
@@ -380,15 +377,15 @@ export function CharacterCreateScreen({
                 </div>
                 <div
                   style={{
-                    fontFamily: 'var(--font-log)',
-                    fontSize: '16px',
-                    color: '#c4bcd0',
+                    fontFamily: 'var(--font-lore)',
+                    fontSize: '15.5px',
+                    color: '#c2b49a',
                     marginTop: '4px',
                     lineHeight: 1.3,
                   }}
                 >
                   Begins with Short Sword, Wooden Buckler &amp; Leather Tunic. Reach{' '}
-                  <strong style={{ color: '#f0c75e' }}>Level 8</strong> to awaken as Knight,
+                  <strong style={{ color: '#e6c16c' }}>Level 8</strong> to awaken as Knight,
                   Sorcerer, Paladin, or Druid!
                 </div>
               </div>
@@ -422,16 +419,16 @@ export function CharacterCreateScreen({
                     style={{
                       width: '100%',
                       padding: '12px 14px',
-                      background: 'rgba(11, 8, 16, 0.94)',
+                      background: '#0d0b0a',
                       border: `1.5px solid ${
                         nameStatus === 'available'
-                          ? '#4ade80'
+                          ? '#5b9a72'
                           : nameStatus === 'taken' || nameStatus === 'invalid'
-                            ? '#ef4444'
-                            : 'rgba(200, 155, 60, 0.55)'
+                            ? '#b83c32'
+                            : 'rgba(158, 120, 64, 0.55)'
                       }`,
-                      borderRadius: '6px',
-                      color: '#fff6d6',
+                      borderRadius: '2px',
+                      color: '#f5ebd6',
                       fontSize: '16px',
                       fontWeight: 600,
                       fontFamily: 'var(--font-ui)',
@@ -440,15 +437,15 @@ export function CharacterCreateScreen({
                   />
                   <div
                     style={{
-                      fontFamily: 'var(--font-log)',
+                      fontFamily: 'var(--font-lore)',
                       fontSize: '15px',
                       marginTop: '6px',
                       color:
                         nameStatus === 'available'
-                          ? '#4ade80'
+                          ? '#72b586'
                           : nameStatus === 'taken' || nameStatus === 'invalid'
-                            ? '#f87171'
-                            : '#b5acc2',
+                            ? '#d4665b'
+                            : '#9c8d77',
                     }}
                   >
                     {nameStatus === 'checking' ? 'Checking Ashgate Registry...' : statusMessage}
@@ -535,17 +532,14 @@ export function CharacterCreateScreen({
               <button
                 type="submit"
                 disabled={submitting || nameStatus !== 'available'}
-                className="rpg-gold-frame rpg-cta"
+                className={nameStatus === 'available' ? 'rpg-btn-crimson rpg-cta' : 'rpg-btn-iron'}
                 style={{
                   padding: '14px 24px',
-                  background:
-                    nameStatus === 'available'
-                      ? 'linear-gradient(180deg, #9e1f26 0%, #5c0e14 100%)'
-                      : 'rgba(34, 28, 44, 0.7)',
-                  color: nameStatus === 'available' ? '#fef08a' : '#7c728d',
-                  fontSize: '14px',
+                  fontFamily: 'var(--font-title)',
+                  fontSize: '13.5px',
                   fontWeight: 700,
-                  letterSpacing: '1.5px',
+                  letterSpacing: '1.6px',
+                  opacity: nameStatus === 'available' ? 1 : 0.52,
                   cursor: nameStatus === 'available' ? 'pointer' : 'not-allowed',
                   display: 'inline-flex',
                   alignItems: 'center',
@@ -553,7 +547,7 @@ export function CharacterCreateScreen({
                   gap: '10px',
                 }}
               >
-                <StarIcon size={15} color={nameStatus === 'available' ? '#fef08a' : '#7c728d'} />
+                <StarIcon size={15} color={nameStatus === 'available' ? '#f0d794' : '#857867'} />
                 {submitting ? 'REGISTERING HERO...' : 'ENTER ASHGATE TEMPLE →'}
               </button>
             </div>
@@ -603,7 +597,9 @@ export function CharacterCreateScreen({
                           alignItems: 'center',
                           gap: '12px',
                           cursor: 'pointer',
-                          background: isSelected ? 'rgba(34, 24, 48, 0.92)' : 'rgba(16, 12, 22, 0.85)',
+                          background: isSelected
+                            ? 'linear-gradient(90deg, rgba(64,46,24,0.42) 0%, rgba(21,17,14,0.96) 100%)'
+                            : 'rgba(14, 12, 10, 0.9)',
                         }}
                       >
                         <div
@@ -672,15 +668,15 @@ export function CharacterCreateScreen({
                   <button
                     type="button"
                     onClick={() => setMode('create')}
-                    className="rpg-well"
+                    className="rpg-btn-iron"
                     style={{
                       padding: '12px',
-                      borderStyle: 'dashed',
-                      borderColor: 'rgba(200, 155, 60, 0.5)',
-                      color: '#f0c75e',
-                      fontSize: '12px',
+                      borderColor: 'rgba(158, 120, 64, 0.55)',
+                      color: '#e6c16c',
+                      fontFamily: 'var(--font-title)',
+                      fontSize: '11.5px',
                       fontWeight: 700,
-                      cursor: 'pointer',
+                      letterSpacing: '1px',
                       textAlign: 'center',
                     }}
                   >
@@ -688,7 +684,7 @@ export function CharacterCreateScreen({
                   </button>
                 </div>
 
-                {/* Right Column: Sunlit Hall Showcase for Active Hero */}
+                {/* Right Column: Torchlit Crypt Reliquary Showcase for Active Hero */}
                 <div
                   className="rpg-gold-frame"
                   style={{
@@ -697,10 +693,8 @@ export function CharacterCreateScreen({
                     flexDirection: 'column',
                     justifyContent: 'space-between',
                     gap: '16px',
-                    backgroundImage:
-                      'linear-gradient(180deg, rgba(16,12,20,0.48) 0%, rgba(14,10,18,0.88) 72%, rgba(12,9,16,0.96) 100%), url(/assets/sanctuary/character_hall_bg.jpg)',
-                    backgroundSize: 'cover',
-                    backgroundPosition: 'center',
+                    background:
+                      'radial-gradient(ellipse at 24% 34%, rgba(212,148,62,0.16) 0%, rgba(19,15,12,0.95) 58%, rgba(11,9,8,0.99) 100%)',
                   }}
                 >
                   {(() => {
@@ -715,10 +709,22 @@ export function CharacterCreateScreen({
                         display: 'grid',
                         placeItems: 'center',
                         background: karmaTier?.hasSanctuaryHalo
-                          ? 'radial-gradient(circle, rgba(250,204,21,0.34) 0%, transparent 72%)'
-                          : 'radial-gradient(circle, rgba(212,164,66,0.22) 0%, transparent 72%)',
+                          ? 'radial-gradient(circle, rgba(230,193,108,0.28) 0%, transparent 72%)'
+                          : 'radial-gradient(circle, rgba(196,136,52,0.18) 0%, transparent 72%)',
                       }}
                     >
+                      {/* Grounded stone-dais contact shadow */}
+                      <div
+                        style={{
+                          position: 'absolute',
+                          bottom: '8px',
+                          width: '92px',
+                          height: '20px',
+                          borderRadius: '50%',
+                          background: 'radial-gradient(ellipse, rgba(0,0,0,0.85) 0%, transparent 72%)',
+                          pointerEvents: 'none',
+                        }}
+                      />
                       {karmaTier?.hasSanctuaryHalo && (
                         <div
                           style={{
@@ -727,30 +733,30 @@ export function CharacterCreateScreen({
                             width: '54px',
                             height: '12px',
                             borderRadius: '50%',
-                            border: '2px solid #fef08a',
-                            boxShadow: '0 0 12px rgba(250,204,21,0.85)',
+                            border: '2px solid #f0d794',
+                            boxShadow: '0 0 12px rgba(230,193,108,0.75)',
                           }}
                         />
                       )}
                       <img
                         src={`/assets/sprites/${focusedHero.vocationId}.png`}
                         alt={focusedHero.name}
-                        style={{ height: '120px', width: 'auto', objectFit: 'contain', filter: 'drop-shadow(0 8px 14px rgba(0,0,0,0.85))' }}
+                        style={{ height: '120px', width: 'auto', objectFit: 'contain', filter: 'drop-shadow(0 8px 14px rgba(0,0,0,0.9))', position: 'relative', zIndex: 1 }}
                       />
                     </div>
                     <div style={{ flex: 1, minWidth: '180px' }}>
-                      <div style={{ fontSize: '11px', fontWeight: 700, letterSpacing: '1.8px', color: focusedVoc.accentColor, display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
+                      <div style={{ fontFamily: 'var(--font-title)', fontSize: '11px', fontWeight: 700, letterSpacing: '1.8px', color: focusedVoc.accentColor, display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
                         <span>{focusedPromoted ? `★ ${focusedVoc.promotedName.toUpperCase()}` : focusedVoc.name.toUpperCase()}</span>
                         {karmaTier && (
-                          <span style={{ fontSize: '10px', color: karmaTier.color, border: `1px solid ${karmaTier.color}`, padding: '1px 6px' }}>
+                          <span className="rpg-tag-iron" style={{ fontSize: '9.5px', color: karmaTier.color, borderColor: karmaTier.color }}>
                             ✦ {karmaTier.title.toUpperCase()} ({depot.consecrationKarma} KARMA)
                           </span>
                         )}
                       </div>
-                      <h2 style={{ fontFamily: 'var(--font-title)', fontSize: '28px', margin: '2px 0 6px', color: '#fff6d6' }}>
+                      <h2 style={{ fontFamily: 'var(--font-title)', fontSize: '28px', margin: '2px 0 6px', color: '#f5ebd6' }}>
                         {focusedHero.name}
                       </h2>
-                      <div style={{ fontSize: '13px', color: '#dcd5e6', lineHeight: 1.4 }}>
+                      <div style={{ fontFamily: 'var(--font-lore)', fontSize: '16px', color: '#c2b49a', lineHeight: 1.35 }}>
                         {focusedVoc.tagline}
                       </div>
                     </div>
@@ -768,36 +774,35 @@ export function CharacterCreateScreen({
                     }}
                   >
                     <div>
-                      <div style={{ fontSize: '10px', color: '#9c92aa' }}>LEVEL</div>
-                      <strong style={{ color: '#fef08a', fontSize: '15px' }}>{focusedHero.level}</strong>
+                      <div style={{ fontSize: '9.5px', letterSpacing: '0.8px', color: '#8f806c' }}>LEVEL</div>
+                      <strong style={{ color: '#e6c16c', fontSize: '16px' }}>{focusedHero.level}</strong>
                     </div>
                     <div>
-                      <div style={{ fontSize: '10px', color: '#9c92aa' }}>MELEE / DIST</div>
-                      <strong style={{ color: '#fff', fontSize: '15px' }}>
+                      <div style={{ fontSize: '9.5px', letterSpacing: '0.8px', color: '#8f806c' }}>MELEE / DIST</div>
+                      <strong style={{ color: '#ebe1cd', fontSize: '16px' }}>
                         {Math.floor(focusedHero.meleeSkill)} / {Math.floor(focusedHero.distanceSkill)}
                       </strong>
                     </div>
                     <div>
-                      <div style={{ fontSize: '10px', color: '#9c92aa' }}>SHIELDING</div>
-                      <strong style={{ color: '#93c5fd', fontSize: '15px' }}>{Math.floor(focusedHero.shieldingSkill)}</strong>
+                      <div style={{ fontSize: '9.5px', letterSpacing: '0.8px', color: '#8f806c' }}>SHIELDING</div>
+                      <strong style={{ color: '#7ba7cf', fontSize: '16px' }}>{Math.floor(focusedHero.shieldingSkill)}</strong>
                     </div>
                     <div>
-                      <div style={{ fontSize: '10px', color: '#9c92aa' }}>MAGIC LVL</div>
-                      <strong style={{ color: '#c084fc', fontSize: '15px' }}>{Math.floor(focusedHero.magicLevel)}</strong>
+                      <div style={{ fontSize: '9.5px', letterSpacing: '0.8px', color: '#8f806c' }}>MAGIC LVL</div>
+                      <strong style={{ color: '#ad84c7', fontSize: '16px' }}>{Math.floor(focusedHero.magicLevel)}</strong>
                     </div>
                   </div>
 
                   <button
                     type="button"
                     onClick={() => handleSelectCharacter(focusedHero)}
-                    className="rpg-gold-frame rpg-cta"
+                    className="rpg-btn-crimson rpg-cta"
                     style={{
                       padding: '14px 24px',
-                      background: 'linear-gradient(180deg, #9e1f26 0%, #5c0e14 100%)',
-                      color: '#fef08a',
-                      fontSize: '14px',
+                      fontFamily: 'var(--font-title)',
+                      fontSize: '13.5px',
                       fontWeight: 700,
-                      letterSpacing: '1.5px',
+                      letterSpacing: '1.6px',
                       cursor: 'pointer',
                     }}
                   >

@@ -1,38 +1,68 @@
-/* SurvivorHardcore — Classic Pixel-Bevel Medieval RPG Design Tokens */
+/* SurvivorHardcore — Gritty Dark-Medieval Wrought-Iron & Weathered Parchment Tokens */
 :root {
   color-scheme: dark;
-  --bg-void: #0c0a0e;
-  --stone-dark: #1c1921;
-  --stone-mid: #2e2a35;
-  --stone-light: #433e4b;
+  --bg-void: #070606;
+  --iron-deep: #0d0b0a;
+  --iron-plate: #171412;
+  --iron-raised: #241f1c;
+  --iron-edge: #3d352e;
+  --iron-rivet: #574c42;
 
-  --ui-frame-bg: #1a171d;
-  --ui-panel-bg: #242029;
-  --ui-bevel-light: #5c5566;
-  --ui-bevel-dark: #0f0d12;
-  --ui-gold-trim: #c89b3c;
-  --ui-gold-bright: #f0c75e;
+  --stone-dark: #151210;
+  --stone-mid: #231f1b;
+  --stone-light: #3b332c;
 
-  --ui-hp-fill: #c92a2a;
-  --ui-hp-hi: #e03131;
-  --ui-hp-lo: #8c1818;
+  --ui-frame-bg: #14110f;
+  --ui-panel-bg: #1c1815;
+  --ui-bevel-light: #4f453b;
+  --ui-bevel-dark: #080706;
 
-  --ui-mp-fill: #1c5ed6;
-  --ui-mp-hi: #337bff;
-  --ui-mp-lo: #123a8c;
+  --brass-dark: #5c4326;
+  --brass-mid: #9e7840;
+  --brass-bright: #d4a857;
+  --brass-flare: #f0d794;
+  --ui-gold-trim: #b88b3d;
+  --ui-gold-bright: #e6c16c;
 
-  --ui-xp-fill: #b07d2b;
-  --ui-xp-hi: #e6b84c;
+  --ink-bone: #ebe1cd;
+  --ink-vellum: #c2b49a;
+  --ink-ash: #857867;
+  --parchment-tint: linear-gradient(180deg, rgba(38, 31, 22, 0.92), rgba(20, 16, 12, 0.96));
 
-  --log-loot: #4ade80;
-  --log-raid: #ff4d4d;
-  --log-spell: #ffa94d;
-  --log-system: #d4cedb;
+  --herald-blood: #9e2420;
+  --herald-blood-hi: #c84b3e;
+  --herald-verdigris: #3b7a57;
+  --herald-verdigris-hi: #72b586;
+  --herald-steel: #3e678c;
+  --herald-steel-hi: #7ba7cf;
+  --herald-plum: #6d4685;
+  --herald-plum-hi: #ad84c7;
+  --herald-ember: #a84a1e;
+  --herald-ember-hi: #de8747;
+
+  --ui-hp-fill: #9e2420;
+  --ui-hp-hi: #c83e36;
+  --ui-hp-lo: #5c1210;
+
+  --ui-mp-fill: #244f8c;
+  --ui-mp-hi: #4378bf;
+  --ui-mp-lo: #12294d;
+
+  --ui-xp-fill: #9e7430;
+  --ui-xp-hi: #d9ae59;
+
+  --log-loot: #72b586;
+  --log-raid: #d4574a;
+  --log-spell: #de9247;
+  --log-system: #c7bba6;
+
+  --tex-iron-grain: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='120' height='120'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.82' numOctaves='3' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='120' height='120' filter='url(%23n)' opacity='0.055'/%3E%3C/svg%3E");
 
   --font-pixel: 'Plus Jakarta Sans', system-ui, -apple-system, sans-serif;
   --font-ui: 'Plus Jakarta Sans', system-ui, -apple-system, sans-serif;
-  --font-title: 'Almendra', Georgia, serif;
-  --font-log: 'Plus Jakarta Sans', system-ui, -apple-system, sans-serif;
+  --font-title: 'Cinzel', Georgia, serif;
+  --font-lore: 'Crimson Pro', Georgia, serif;
+  --font-log: 'Crimson Pro', Georgia, serif;
 }
 
 * {
@@ -49,51 +79,181 @@ body,
   height: 100%;
   overflow: hidden;
   background-color: var(--bg-void);
-  color: #f1ebf7;
+  color: var(--ink-bone);
   font-family: var(--font-ui);
   font-variant-numeric: tabular-nums;
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
 }
 
-/* Handcrafted HD-2D Obsidian & Antique Gold RPG Frames */
+/* Handcrafted Forged Soot-Iron & Oxidized Brass Frames */
 .rpg-frame {
-  background: linear-gradient(180deg, rgba(30, 25, 38, 0.94) 0%, rgba(16, 13, 22, 0.96) 100%);
-  border: 1px solid rgba(132, 118, 152, 0.45);
-  border-radius: 5px;
+  background:
+    var(--tex-iron-grain),
+    linear-gradient(180deg, rgba(31, 26, 22, 0.96) 0%, rgba(16, 13, 11, 0.98) 100%);
+  border: 1px solid rgba(112, 96, 78, 0.52);
+  border-radius: 3px;
   box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.08),
-    0 6px 20px rgba(0, 0, 0, 0.72);
-  backdrop-filter: blur(6px);
+    inset 0 1px 0 rgba(240, 215, 148, 0.1),
+    inset 0 -1px 0 rgba(0, 0, 0, 0.8),
+    0 6px 20px rgba(0, 0, 0, 0.82);
 }
 
 .rpg-well {
-  background: linear-gradient(180deg, rgba(16, 13, 22, 0.92) 0%, rgba(25, 20, 34, 0.92) 100%);
-  border: 1px solid rgba(114, 102, 133, 0.42);
-  border-radius: 4px;
-  box-shadow: inset 0 2px 6px rgba(0, 0, 0, 0.55);
+  background: linear-gradient(180deg, rgba(12, 10, 9, 0.95) 0%, rgba(21, 18, 15, 0.94) 100%);
+  border: 1px solid rgba(92, 79, 65, 0.48);
+  border-radius: 2px;
+  box-shadow:
+    inset 0 2px 6px rgba(0, 0, 0, 0.72),
+    inset 0 -1px 0 rgba(212, 168, 87, 0.06);
 }
 
 .rpg-gold-frame {
-  background: linear-gradient(180deg, rgba(36, 29, 46, 0.96) 0%, rgba(16, 13, 22, 0.98) 100%);
-  border: 1.5px solid var(--ui-gold-trim);
-  border-radius: 6px;
+  background:
+    var(--tex-iron-grain),
+    linear-gradient(180deg, rgba(34, 28, 22, 0.97) 0%, rgba(15, 12, 10, 0.99) 100%);
+  border: 1.5px solid var(--brass-mid);
+  border-radius: 3px;
   box-shadow:
-    inset 0 1px 0 rgba(254, 240, 138, 0.35),
-    0 0 0 1px rgba(9, 7, 12, 0.9),
-    0 10px 30px rgba(0, 0, 0, 0.85);
+    inset 0 1px 0 rgba(240, 215, 148, 0.3),
+    inset 0 0 0 1px rgba(92, 67, 38, 0.35),
+    0 0 0 1px #060505,
+    0 12px 32px rgba(0, 0, 0, 0.9);
 }
 
-/* Ornate Medieval Iron & Gold Riveted Action Bar Dock */
-.rpg-dock {
-  background: linear-gradient(180deg, #25202d 0%, #17141c 55%, #110e15 100%);
-  border: 2px solid #756b84;
-  outline: 2px solid #09070c;
+/* Weathered Dark-Parchment Lore & Notice Box */
+.rpg-vellum-note {
+  background:
+    var(--tex-iron-grain),
+    var(--parchment-tint);
+  border: 1px solid rgba(158, 120, 64, 0.38);
+  border-radius: 2px;
   box-shadow:
-    inset 0 1px 0 rgba(240, 199, 94, 0.35),
-    inset 0 -2px 0 #0b090e,
-    inset 0 0 0 3px #191520,
-    0 10px 28px rgba(0, 0, 0, 0.92);
+    inset 0 1px 0 rgba(240, 215, 148, 0.12),
+    inset 0 0 18px rgba(0, 0, 0, 0.55),
+    0 4px 12px rgba(0, 0, 0, 0.65);
+  font-family: var(--font-lore);
+  color: var(--ink-vellum);
+}
+
+/* Forged Wrought-Iron, Burnished Brass & Blood-Enamel Tactile Buttons */
+.rpg-btn-iron {
+  background:
+    var(--tex-iron-grain),
+    linear-gradient(180deg, #2b2520 0%, #191512 52%, #110e0c 100%);
+  border: 1px solid #594d40;
+  border-radius: 2px;
+  color: var(--ink-bone);
+  box-shadow:
+    inset 0 1px 0 rgba(240, 215, 148, 0.14),
+    inset 0 -1px 0 rgba(0, 0, 0, 0.85),
+    0 2px 6px rgba(0, 0, 0, 0.72);
+  cursor: pointer;
+  transition: border-color 120ms ease, filter 120ms ease, transform 80ms ease, box-shadow 120ms ease;
+}
+
+.rpg-btn-iron:hover:not(:disabled) {
+  border-color: var(--brass-bright);
+  color: #f7eedb;
+  filter: brightness(1.1);
+  box-shadow:
+    inset 0 1px 0 rgba(240, 215, 148, 0.28),
+    0 0 12px rgba(212, 168, 87, 0.16),
+    0 3px 9px rgba(0, 0, 0, 0.82);
+}
+
+.rpg-btn-iron:active:not(:disabled) {
+  transform: translateY(1px);
+}
+
+.rpg-btn-brass {
+  background:
+    var(--tex-iron-grain),
+    linear-gradient(180deg, #543e20 0%, #332412 55%, #21170c 100%);
+  border: 1px solid var(--brass-bright);
+  border-radius: 2px;
+  color: #f6e6be;
+  box-shadow:
+    inset 0 1px 0 rgba(240, 215, 148, 0.36),
+    inset 0 -1px 0 rgba(0, 0, 0, 0.85),
+    0 0 12px rgba(212, 168, 87, 0.14),
+    0 3px 8px rgba(0, 0, 0, 0.78);
+  cursor: pointer;
+  transition: border-color 120ms ease, filter 120ms ease, transform 80ms ease, box-shadow 120ms ease;
+}
+
+.rpg-btn-brass:hover:not(:disabled) {
+  border-color: var(--brass-flare);
+  filter: brightness(1.12);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 243, 200, 0.48),
+    0 0 16px rgba(212, 168, 87, 0.26),
+    0 4px 12px rgba(0, 0, 0, 0.85);
+}
+
+.rpg-btn-brass:active:not(:disabled) {
+  transform: translateY(1px);
+}
+
+.rpg-btn-crimson {
+  background:
+    var(--tex-iron-grain),
+    linear-gradient(180deg, #8c231e 0%, #5c1411 54%, #3b0c0a 100%);
+  border: 1.5px solid #c99443;
+  border-radius: 2px;
+  color: #f8eed8;
+  text-shadow: 0 1px 3px rgba(0, 0, 0, 0.9);
+  box-shadow:
+    inset 0 1px 0 rgba(240, 215, 148, 0.34),
+    inset 0 -2px 0 rgba(28, 5, 4, 0.85),
+    0 0 0 1px #080606,
+    0 6px 18px rgba(0, 0, 0, 0.85);
+  cursor: pointer;
+  transition: border-color 120ms ease, filter 120ms ease, transform 80ms ease, box-shadow 120ms ease;
+}
+
+.rpg-btn-crimson:hover:not(:disabled) {
+  border-color: var(--brass-flare);
+  filter: brightness(1.13);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 240, 196, 0.45),
+    0 0 18px rgba(180, 52, 42, 0.35),
+    0 8px 22px rgba(0, 0, 0, 0.9);
+  transform: translateY(-1px);
+}
+
+.rpg-btn-crimson:active:not(:disabled) {
+  transform: translateY(1px);
+}
+
+/* Chiseled Iron Stamp Badge (Replaces 99px Neon Pills) */
+.rpg-tag-iron {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 2px 8px;
+  background: linear-gradient(180deg, #211c18 0%, #120f0d 100%);
+  border: 1px solid #4c4136;
+  border-radius: 2px;
+  box-shadow: inset 0 1px 0 rgba(240, 215, 148, 0.1), 0 1px 3px rgba(0, 0, 0, 0.72);
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.7px;
+  color: var(--ink-vellum);
+}
+
+/* Ornate Medieval Iron & Oxidized Brass Riveted Action Bar Dock */
+.rpg-dock {
+  background:
+    var(--tex-iron-grain),
+    linear-gradient(180deg, #26201b 0%, #161310 55%, #0e0c0a 100%);
+  border: 2px solid #6b5a47;
+  outline: 2px solid #060505;
+  box-shadow:
+    inset 0 1px 0 rgba(212, 168, 87, 0.32),
+    inset 0 -2px 0 #090706,
+    inset 0 0 0 3px #181411,
+    0 12px 30px rgba(0, 0, 0, 0.94);
   position: relative;
 }
 
@@ -104,8 +264,8 @@ body,
   top: -3px;
   bottom: -3px;
   width: 6px;
-  background: linear-gradient(180deg, #f0c75e 0%, #9b7223 50%, #5c4112 100%);
-  border: 1px solid #09070c;
+  background: linear-gradient(180deg, #d4a857 0%, #7d5b28 50%, #422e13 100%);
+  border: 1px solid #060505;
   pointer-events: none;
 }
 
@@ -118,20 +278,23 @@ body,
 }
 
 .rpg-slot {
-  background: radial-gradient(circle at 50% 35%, rgba(42, 34, 54, 0.94) 0%, rgba(16, 13, 22, 0.96) 100%);
-  border: 1px solid rgba(114, 102, 133, 0.55);
-  border-radius: 5px;
+  background: radial-gradient(circle at 50% 35%, rgba(30, 25, 21, 0.96) 0%, rgba(12, 10, 8, 0.99) 100%);
+  border: 1px solid rgba(105, 90, 74, 0.62);
+  border-radius: 2px;
   box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.08),
-    inset 0 -2px 5px rgba(0, 0, 0, 0.65),
-    0 3px 8px rgba(0, 0, 0, 0.6);
+    inset 0 2px 5px rgba(0, 0, 0, 0.85),
+    inset 0 -1px 0 rgba(212, 168, 87, 0.08),
+    0 2px 6px rgba(0, 0, 0, 0.72);
   transition: transform 90ms ease, border-color 140ms ease, box-shadow 140ms ease, filter 120ms ease;
 }
 
 .rpg-slot:hover:not(:disabled) {
-  border-color: #f0c75e;
-  box-shadow: 0 0 14px rgba(240, 199, 94, 0.25), 0 4px 12px rgba(0, 0, 0, 0.75);
-  filter: brightness(1.1);
+  border-color: var(--brass-bright);
+  box-shadow:
+    inset 0 2px 4px rgba(0, 0, 0, 0.7),
+    0 0 12px rgba(212, 168, 87, 0.24),
+    0 4px 10px rgba(0, 0, 0, 0.8);
+  filter: brightness(1.08);
   transform: translateY(-1px);
 }
 
@@ -140,11 +303,11 @@ body,
 }
 
 .rpg-keycap {
-  background: linear-gradient(180deg, rgba(48, 40, 62, 0.95) 0%, rgba(20, 16, 28, 0.96) 100%);
-  border: 1px solid rgba(154, 140, 176, 0.55);
-  border-radius: 3px;
-  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.85);
-  color: #f8fafc;
+  background: linear-gradient(180deg, #2d2620 0%, #14110e 100%);
+  border: 1px solid #6b5b49;
+  border-radius: 2px;
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.92), inset 0 1px 0 rgba(240, 215, 148, 0.16);
+  color: #f2e8d4;
   font-family: var(--font-ui);
   font-weight: 700;
   font-size: 9px;
@@ -153,58 +316,64 @@ body,
   text-shadow: 0 1px 2px #000;
 }
 
-/* Unified Ornate Baroque Iron & Burnished-Gold HUD Panels */
+/* Unified Wrought-Iron & Burnished-Brass HUD Panels */
 .rpg-iron-panel {
   background:
-    radial-gradient(circle at 50% 0%, rgba(240, 199, 94, 0.09) 0%, transparent 60%),
-    linear-gradient(180deg, rgba(34, 28, 44, 0.94) 0%, rgba(16, 13, 22, 0.96) 100%);
-  border: 1px solid rgba(132, 118, 152, 0.55);
-  border-radius: 6px;
+    var(--tex-iron-grain),
+    radial-gradient(circle at 50% 0%, rgba(212, 168, 87, 0.08) 0%, transparent 62%),
+    linear-gradient(180deg, rgba(31, 26, 22, 0.96) 0%, rgba(14, 11, 10, 0.98) 100%);
+  border: 1px solid rgba(114, 96, 76, 0.62);
+  border-radius: 3px;
   box-shadow:
-    inset 0 1px 0 rgba(240, 199, 94, 0.28),
-    inset 0 -1px 0 rgba(0, 0, 0, 0.7),
-    0 10px 28px rgba(0, 0, 0, 0.82);
-  backdrop-filter: blur(8px);
+    inset 0 1px 0 rgba(240, 215, 148, 0.22),
+    inset 0 -1px 0 rgba(0, 0, 0, 0.85),
+    0 0 0 1px #060505,
+    0 10px 28px rgba(0, 0, 0, 0.88);
+  backdrop-filter: blur(6px);
   position: relative;
 }
 
 .rpg-baroque-console {
   background:
-    radial-gradient(ellipse at 50% 0%, rgba(240, 199, 94, 0.14) 0%, transparent 65%),
-    linear-gradient(180deg, rgba(44, 36, 56, 0.96) 0%, rgba(22, 17, 30, 0.97) 52%, rgba(14, 11, 20, 0.98) 100%);
-  border: 1.5px solid #c89b3c;
-  border-radius: 7px;
+    var(--tex-iron-grain),
+    radial-gradient(ellipse at 50% 0%, rgba(212, 168, 87, 0.11) 0%, transparent 62%),
+    linear-gradient(180deg, rgba(34, 28, 23, 0.97) 0%, rgba(18, 15, 12, 0.985) 54%, rgba(11, 9, 8, 0.99) 100%);
+  border: 1.5px solid #9e7840;
+  border-radius: 3px;
   box-shadow:
-    inset 0 1px 0 rgba(254, 240, 138, 0.42),
-    inset 0 -2px 0 rgba(9, 7, 12, 0.85),
-    0 0 0 1px rgba(9, 7, 12, 0.92),
-    0 12px 32px rgba(0, 0, 0, 0.9);
-  backdrop-filter: blur(10px);
+    inset 0 1px 0 rgba(240, 215, 148, 0.34),
+    inset 0 0 0 1px rgba(72, 56, 36, 0.35),
+    inset 0 -2px 0 rgba(6, 5, 5, 0.9),
+    0 0 0 1px #060505,
+    0 16px 40px rgba(0, 0, 0, 0.94);
+  backdrop-filter: blur(8px);
   position: relative;
 }
 
-/* Gothic Tarot Draft Card for Level Advancement & Level 8 Oracle Awakening */
+/* Gothic Reliquary Draft Card for Level Advancement & Level 8 Oracle Awakening */
 .rpg-tarot-card {
   background:
-    radial-gradient(ellipse at 50% 15%, rgba(240, 199, 94, 0.12) 0%, transparent 65%),
-    linear-gradient(180deg, rgba(38, 30, 50, 0.96) 0%, rgba(18, 14, 25, 0.98) 100%);
-  border: 1.5px solid rgba(200, 155, 60, 0.55);
-  border-radius: 8px;
+    var(--tex-iron-grain),
+    radial-gradient(ellipse at 50% 15%, rgba(212, 168, 87, 0.11) 0%, transparent 64%),
+    linear-gradient(180deg, rgba(35, 29, 23, 0.97) 0%, rgba(16, 13, 10, 0.99) 100%);
+  border: 1.5px solid rgba(168, 128, 66, 0.62);
+  border-radius: 3px;
   box-shadow:
-    inset 0 1px 0 rgba(254, 240, 138, 0.25),
-    0 10px 26px rgba(0, 0, 0, 0.8);
+    inset 0 1px 0 rgba(240, 215, 148, 0.24),
+    inset 0 0 0 1px rgba(0, 0, 0, 0.55),
+    0 10px 26px rgba(0, 0, 0, 0.86);
   transition: transform 160ms cubic-bezier(0.22, 1, 0.36, 1), border-color 160ms ease, box-shadow 160ms ease;
   position: relative;
   overflow: hidden;
 }
 
 .rpg-tarot-card:hover:not(:disabled) {
-  transform: translateY(-6px) scale(1.015);
-  border-color: #fef08a;
+  transform: translateY(-5px) scale(1.012);
+  border-color: var(--brass-flare);
   box-shadow:
-    inset 0 1px 0 rgba(254, 240, 138, 0.55),
-    0 0 28px rgba(240, 199, 94, 0.35),
-    0 16px 36px rgba(0, 0, 0, 0.9);
+    inset 0 1px 0 rgba(255, 240, 196, 0.45),
+    0 0 24px rgba(212, 168, 87, 0.28),
+    0 16px 36px rgba(0, 0, 0, 0.92);
 }
 
 @keyframes orbShimmer {
@@ -213,19 +382,30 @@ body,
 }
 
 @keyframes orbArcanePulse {
-  0%, 100% { box-shadow: 0 0 14px rgba(59, 130, 246, 0.65), inset 0 0 12px rgba(147, 197, 253, 0.45); }
-  50% { box-shadow: 0 0 26px rgba(96, 165, 250, 0.95), inset 0 0 18px rgba(224, 242, 254, 0.7); }
+  0%, 100% { box-shadow: 0 0 14px rgba(67, 120, 191, 0.65), inset 0 0 12px rgba(147, 197, 253, 0.4); }
+  50% { box-shadow: 0 0 26px rgba(107, 165, 230, 0.92), inset 0 0 18px rgba(224, 242, 254, 0.65); }
 }
 
 .rpg-orb-bezel {
   position: relative;
   border-radius: 50%;
-  background: conic-gradient(from 20deg, #8a6422, #f0c75e, #594119, #d9a74a, #3b2a10, #c89b3c, #8a6422);
+  background: conic-gradient(
+    from 18deg,
+    #3b3129,
+    #9e7840,
+    #26201b,
+    #d4a857,
+    #211b16,
+    #78592b,
+    #1c1714,
+    #c2964a,
+    #3b3129
+  );
   padding: 5px;
   box-shadow:
-    0 0 0 2px #09070c,
-    0 6px 18px rgba(0, 0, 0, 0.92),
-    inset 0 2px 3px rgba(254, 240, 138, 0.5);
+    0 0 0 2px #070606,
+    0 8px 22px rgba(0, 0, 0, 0.95),
+    inset 0 2px 3px rgba(240, 215, 148, 0.42);
 }
 
 .rpg-orb-arcane {
@@ -238,8 +418,8 @@ body,
   height: 100%;
   border-radius: 50%;
   overflow: hidden;
-  background: radial-gradient(circle at 50% 60%, #17121e 0%, #09070d 85%);
-  box-shadow: inset 0 4px 12px rgba(0, 0, 0, 0.95);
+  background: radial-gradient(circle at 50% 60%, #191411 0%, #090706 86%);
+  box-shadow: inset 0 5px 14px rgba(0, 0, 0, 0.96);
 }
 
 .rpg-orb-wave {
@@ -258,24 +438,24 @@ body,
   inset: 0;
   border-radius: 50%;
   background:
-    radial-gradient(ellipse at 32% 22%, rgba(255, 255, 255, 0.38) 0%, rgba(255, 255, 255, 0.08) 28%, transparent 52%),
-    radial-gradient(circle at 50% 50%, transparent 56%, rgba(0, 0, 0, 0.62) 100%);
+    radial-gradient(ellipse at 32% 22%, rgba(255, 248, 230, 0.34) 0%, rgba(255, 248, 230, 0.07) 28%, transparent 52%),
+    radial-gradient(circle at 50% 50%, transparent 54%, rgba(0, 0, 0, 0.68) 100%);
   pointer-events: none;
 }
 
 .rpg-medallion {
-  background: radial-gradient(circle at 50% 35%, #342c44 0%, #16121d 75%, #0c0a0f 100%);
-  border: 2px solid #c89b3c;
-  outline: 2px solid #09070c;
+  background: radial-gradient(circle at 50% 35%, #2e261f 0%, #16120f 75%, #0a0807 100%);
+  border: 2px solid #9e7840;
+  outline: 2px solid #070606;
   box-shadow:
-    inset 0 0 10px rgba(0, 0, 0, 0.8),
-    0 4px 12px rgba(0, 0, 0, 0.85);
+    inset 0 0 10px rgba(0, 0, 0, 0.86),
+    0 4px 12px rgba(0, 0, 0, 0.9);
 }
 
 .rpg-bar-track {
-  background: linear-gradient(180deg, #0d0b11 0%, #18141f 100%);
-  border: 1px solid #4d4559;
-  box-shadow: inset 0 2px 4px rgba(0, 0, 0, 0.9);
+  background: linear-gradient(180deg, #0b0908 0%, #171310 100%);
+  border: 1px solid #4d4136;
+  box-shadow: inset 0 2px 4px rgba(0, 0, 0, 0.92);
   position: relative;
   overflow: hidden;
 }
@@ -287,14 +467,14 @@ body,
   right: 0;
   top: 0;
   height: 40%;
-  background: linear-gradient(180deg, rgba(255, 255, 255, 0.16), transparent);
+  background: linear-gradient(180deg, rgba(255, 244, 220, 0.12), transparent);
   pointer-events: none;
 }
 
 .rpg-chronicle {
-  background: linear-gradient(90deg, rgba(14, 11, 18, 0.86) 0%, rgba(14, 11, 18, 0.52) 78%, transparent 100%);
-  border-left: 2px solid #c89b3c;
-  box-shadow: -2px 0 10px rgba(0, 0, 0, 0.6);
+  background: linear-gradient(90deg, rgba(13, 11, 9, 0.9) 0%, rgba(13, 11, 9, 0.56) 78%, transparent 100%);
+  border-left: 2px solid #9e7840;
+  box-shadow: -2px 0 10px rgba(0, 0, 0, 0.65);
   mask-image: linear-gradient(180deg, transparent 0%, #000 18%, #000 100%);
   -webkit-mask-image: linear-gradient(180deg, transparent 0%, #000 18%, #000 100%);
 }
@@ -304,57 +484,63 @@ body,
   height: 30px;
   display: grid;
   place-items: center;
-  background: linear-gradient(180deg, #2b2535 0%, #17141d 100%);
-  border: 1px solid #6b627a;
-  outline: 1px solid #09070c;
-  color: #e2dce9;
+  background: linear-gradient(180deg, #2a231e 0%, #15120f 100%);
+  border: 1px solid #5c4e41;
+  border-radius: 2px;
+  outline: 1px solid #070606;
+  color: var(--ink-bone);
   font-size: 11px;
   cursor: pointer;
-  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.75);
+  box-shadow: inset 0 1px 0 rgba(240, 215, 148, 0.14), 0 2px 6px rgba(0, 0, 0, 0.8);
   transition: filter 100ms ease, border-color 100ms ease, transform 80ms ease;
 }
 
-/* Cathedral-Matched Carved Stone & Brass Header Strip */
+/* Cathedral-Matched Forged Soot-Iron & Burnished Brass Header Strip */
 .rpg-cathedral-bar {
   background:
-    linear-gradient(180deg, rgba(46, 36, 28, 0.94) 0%, rgba(24, 19, 17, 0.96) 52%, rgba(16, 13, 14, 0.98) 100%);
-  border: 1.5px solid #c89b3c;
-  border-radius: 6px;
+    var(--tex-iron-grain),
+    linear-gradient(180deg, rgba(39, 31, 24, 0.96) 0%, rgba(21, 17, 14, 0.97) 52%, rgba(13, 11, 9, 0.99) 100%);
+  border: 1.5px solid #9e7840;
+  border-radius: 3px;
   box-shadow:
-    inset 0 1px 0 rgba(254, 240, 138, 0.42),
-    inset 0 -2px 0 rgba(8, 6, 9, 0.88),
-    0 0 0 1px rgba(8, 6, 9, 0.94),
-    0 12px 32px rgba(0, 0, 0, 0.88);
-  backdrop-filter: blur(8px);
+    inset 0 1px 0 rgba(240, 215, 148, 0.34),
+    inset 0 -2px 0 rgba(6, 5, 5, 0.9),
+    0 0 0 1px #060505,
+    0 12px 32px rgba(0, 0, 0, 0.92);
+  backdrop-filter: blur(6px);
   position: relative;
 }
 
-/* Illustrated Cathedral-Matched Window Header Banner */
+/* Illustrated Dark-Medieval Window Header Banner */
 .rpg-window-banner {
   position: relative;
   flex-shrink: 0;
-  min-height: 112px;
-  border-radius: 6px;
+  min-height: 120px;
+  border-radius: 2px;
   overflow: hidden;
-  border: 1px solid rgba(212, 164, 66, 0.65);
-  background-color: #161114;
+  border: 1px solid rgba(184, 139, 61, 0.65);
+  background-color: #120e0c;
   background-size: cover;
   background-position: center;
   box-shadow:
-    inset 0 0 0 1px rgba(254, 240, 138, 0.16),
-    0 8px 24px rgba(0, 0, 0, 0.72);
+    inset 0 0 0 1px rgba(240, 215, 148, 0.14),
+    inset 0 -20px 30px rgba(8, 6, 5, 0.72),
+    0 8px 24px rgba(0, 0, 0, 0.82);
 }
 
 .rpg-window-banner::before {
   content: '';
   position: absolute;
   inset: 0;
-  background: linear-gradient(
-    90deg,
-    rgba(12, 9, 12, 0.86) 0%,
-    rgba(12, 9, 12, 0.34) 55%,
-    rgba(12, 9, 12, 0.78) 100%
-  );
+  background:
+    linear-gradient(
+      90deg,
+      rgba(9, 7, 6, 0.92) 0%,
+      rgba(9, 7, 6, 0.62) 38%,
+      rgba(9, 7, 6, 0.24) 68%,
+      rgba(9, 7, 6, 0.72) 100%
+    ),
+    linear-gradient(180deg, rgba(8, 6, 5, 0.16) 0%, rgba(8, 6, 5, 0.74) 100%);
   pointer-events: none;
 }
 
@@ -368,7 +554,7 @@ body,
 }
 
 .rpg-cta:hover {
-  filter: brightness(1.14);
+  filter: brightness(1.12);
   transform: translateY(-1px);
 }
 
@@ -386,33 +572,33 @@ body,
   inset: 0;
   pointer-events: none;
   z-index: 8;
-  box-shadow: inset 0 0 110px rgba(220, 38, 38, 0.72), inset 0 0 36px rgba(153, 27, 27, 0.85);
+  box-shadow: inset 0 0 110px rgba(185, 28, 28, 0.72), inset 0 0 36px rgba(127, 29, 29, 0.88);
   animation: lowHpPulse 0.9s ease-in-out infinite;
 }
 
-/* Dark Obsidian-Iron Scrollbars */
+/* Soot-Iron Scrollbars */
 *::-webkit-scrollbar {
   width: 6px;
   height: 6px;
 }
 
 *::-webkit-scrollbar-track {
-  background: #120f17;
-  border-left: 1px solid #2b2636;
+  background: #0c0a09;
+  border-left: 1px solid #26201b;
 }
 
 *::-webkit-scrollbar-thumb {
-  background: #4e465c;
-  border: 1px solid #120f17;
+  background: #4a3f34;
+  border: 1px solid #0c0a09;
 }
 
 *::-webkit-scrollbar-thumb:hover {
-  background: #c89b3c;
+  background: #b88b3d;
 }
 
 .rpg-icon-btn:hover {
-  border-color: #f0c75e;
-  color: #fef08a;
+  border-color: var(--brass-bright);
+  color: var(--brass-flare);
 }
 
 

@@ -23,11 +23,11 @@ import { AnvilIcon, FlameIcon } from './PixelIcons';
 import { getItemIconUrl } from './spellIcons';
 
 const RARITY_BORDER: Record<string, string> = {
-  common: '#5c5566',
-  uncommon: '#4ade80',
-  rare: '#60a5fa',
-  epic: '#c084fc',
-  legendary: '#f0c75e',
+  common: '#52473d',
+  uncommon: '#5b9a72',
+  rare: '#5885b3',
+  epic: '#8d63a8',
+  legendary: '#c89b3c',
 };
 
 const SLOT_LABELS: Array<{ id: ImbuementSlot; label: string; hint: string }> = [
@@ -112,70 +112,87 @@ export function ForgeDrawer({
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: '11px' }}>
-      {/* Forge Resource Bar & Hardcore Stakes Summary */}
+      {/* Blacksmith Vorak Portrait + Forge Resource Bar */}
       <div
         className="rpg-well"
         style={{
-          padding: '10px 14px',
+          padding: '11px 14px',
           display: 'flex',
           alignItems: 'center',
           justifyContent: 'space-between',
           flexWrap: 'wrap',
-          gap: '10px',
-          borderColor: 'rgba(249, 115, 22, 0.5)',
+          gap: '12px',
+          borderColor: 'rgba(184, 114, 52, 0.55)',
           background:
-            'linear-gradient(90deg, rgba(124,45,18,0.28) 0%, rgba(16,12,24,0.94) 55%, rgba(67,20,7,0.34) 100%)',
+            'linear-gradient(90deg, rgba(84,36,14,0.34) 0%, rgba(16,13,11,0.96) 55%, rgba(48,22,10,0.36) 100%)',
         }}
       >
-        <div style={{ display: 'flex', alignItems: 'center', gap: '12px', flexWrap: 'wrap' }}>
-          <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: '10px', flex: '1 1 280px' }}>
+          <div
+            className="rpg-slot"
+            style={{
+              width: '52px',
+              height: '52px',
+              display: 'grid',
+              placeItems: 'center',
+              borderColor: '#b87234',
+              flexShrink: 0,
+            }}
+          >
+            <img
+              src="/assets/sprites/blacksmith_vorak.png"
+              alt="Blacksmith Vorak"
+              style={{ width: '44px', height: '44px', objectFit: 'contain' }}
+            />
+          </div>
+          <div>
+            <div style={{ fontFamily: 'var(--font-title)', fontSize: '11.5px', fontWeight: 700, letterSpacing: '0.8px', color: '#de8747' }}>
+              BLACKSMITH VORAK
+            </div>
+            <div style={{ fontFamily: 'var(--font-lore)', fontSize: '14.5px', color: '#d4c6ae', lineHeight: 1.2 }}>
+              "Bring me your spare steel and Boss Embers. My anvil binds runes that bite back."
+            </div>
+          </div>
+        </div>
+
+        <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
+          <div className="rpg-tag-iron" style={{ borderColor: '#9e7840', color: '#e6c16c', padding: '4px 9px' }}>
             <img
               src="/assets/loot/loot_gold.png"
               alt="Gold"
-              style={{ width: '18px', height: '18px', objectFit: 'contain' }}
+              style={{ width: '15px', height: '15px', objectFit: 'contain' }}
             />
-            <span style={{ fontSize: '12px', fontWeight: 700, color: '#facc15' }}>
-              {depot.gold.toLocaleString()} gp
-            </span>
+            <span>{depot.gold.toLocaleString()} gp</span>
           </div>
           <div
+            className="rpg-tag-iron"
             style={{
-              fontSize: '12px',
-              fontWeight: 700,
-              color: '#c084fc',
-              padding: '2px 9px',
-              borderRadius: '4px',
-              background: 'rgba(88, 28, 135, 0.35)',
-              border: '1px solid rgba(192, 132, 252, 0.45)',
+              borderColor: '#7b5594',
+              color: '#c4a1db',
+              padding: '4px 9px',
             }}
             title="Salvage spare Vault equipment into Abyssal Dust"
           >
-            ✦ {forge.abyssalDust.toLocaleString()} ABYSSAL DUST
+            ✦ {forge.abyssalDust.toLocaleString()} DUST
           </div>
           <div
+            className="rpg-tag-iron"
             style={{
-              fontSize: '12px',
-              fontWeight: 700,
-              color: '#fb923c',
-              padding: '2px 9px',
-              borderRadius: '4px',
-              background: 'rgba(154, 52, 18, 0.38)',
-              border: '1px solid rgba(251, 146, 60, 0.55)',
-              display: 'inline-flex',
-              alignItems: 'center',
-              gap: '5px',
+              borderColor: '#b8632a',
+              color: '#e69b5c',
+              padding: '4px 9px',
             }}
             title="Guaranteed drop from Floor Raid Bosses (+1 on Floor -1/-2, +2 on Floor -3/-4)"
           >
-            <FlameIcon size={12} color="#fb923c" /> {forge.bossEmbers} BOSS EMBER{forge.bossEmbers === 1 ? '' : 'S'}
+            <FlameIcon size={11} color="#de8747" /> {forge.bossEmbers} EMBER{forge.bossEmbers === 1 ? '' : 'S'}
           </div>
-        </div>
-        <div style={{ fontSize: '11px', color: '#dcd5e6' }}>
-          Active Imbuements:{' '}
-          <strong style={{ color: '#fef08a' }}>{activeCount} / 3</strong>{' '}
-          <span style={{ color: '#fca5a5' }}>
-            • Shatters on death unless protected by an Amulet of Loss
-          </span>
+          <div style={{ fontSize: '10.5px', color: '#b8aa92', width: '100%', textAlign: 'right' }}>
+            Active Imbuements:{' '}
+            <strong style={{ color: '#e6c16c' }}>{activeCount} / 3</strong>{' '}
+            <span style={{ color: '#c87266' }}>
+              • Shatters on death without an Amulet of Loss
+            </span>
+          </div>
         </div>
       </div>
 
@@ -209,20 +226,18 @@ export function ForgeDrawer({
                   key={s.id}
                   type="button"
                   onClick={() => setSlot(s.id)}
-                  className={active ? 'rpg-gold-frame' : 'rpg-well'}
+                  className={active ? 'rpg-btn-brass' : 'rpg-btn-iron'}
                   style={{
                     padding: '7px 8px',
-                    cursor: 'pointer',
                     textAlign: 'center',
-                    background: active ? 'rgba(200, 155, 60, 0.2)' : 'rgba(14, 11, 20, 0.85)',
                   }}
                 >
                   <div
                     style={{
                       fontFamily: 'var(--font-title)',
-                      fontSize: '12px',
+                      fontSize: '11.5px',
                       fontWeight: 700,
-                      color: active ? '#fef08a' : '#d4cedb',
+                      color: active ? '#f6e6be' : '#d4c6ae',
                       letterSpacing: '0.8px',
                     }}
                   >
@@ -233,7 +248,7 @@ export function ForgeDrawer({
                       fontSize: '9.5px',
                       fontWeight: 700,
                       marginTop: '2px',
-                      color: imbDef ? imbDef.colorHex : '#7e748f',
+                      color: imbDef ? imbDef.colorHex : '#857867',
                     }}
                   >
                     {imbDef && imbued
@@ -254,10 +269,10 @@ export function ForgeDrawer({
                   className="rpg-well"
                   style={{
                     padding: '10px 11px',
-                    borderColor: isEquipped ? im.colorHex : 'rgba(120, 106, 142, 0.35)',
+                    borderColor: isEquipped ? im.colorHex : 'rgba(92, 79, 65, 0.48)',
                     background: isEquipped
-                      ? 'linear-gradient(180deg, rgba(44, 30, 52, 0.85) 0%, rgba(16, 12, 24, 0.94) 100%)'
-                      : 'rgba(14, 11, 20, 0.88)',
+                      ? 'linear-gradient(180deg, rgba(52, 39, 24, 0.55) 0%, rgba(16, 13, 11, 0.96) 100%)'
+                      : 'rgba(14, 12, 10, 0.92)',
                   }}
                 >
                   <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '8px' }}>
@@ -385,18 +400,15 @@ export function ForgeDrawer({
             type="button"
             disabled={dupPlan.totalItems <= 0}
             onClick={handleSalvageDuplicates}
-            className="rpg-gold-frame rpg-cta"
+            className={dupPlan.totalItems > 0 ? 'rpg-btn-crimson rpg-cta' : 'rpg-btn-iron'}
             style={{
               padding: '9px 12px',
-              background:
-                dupPlan.totalItems > 0
-                  ? 'linear-gradient(180deg, #9a3412 0%, #6c2008 100%)'
-                  : 'rgba(26, 20, 34, 0.7)',
-              color: dupPlan.totalItems > 0 ? '#fef08a' : '#857b96',
+              fontFamily: 'var(--font-title)',
               fontSize: '11px',
               fontWeight: 700,
+              opacity: dupPlan.totalItems > 0 ? 1 : 0.55,
               cursor: dupPlan.totalItems > 0 ? 'pointer' : 'not-allowed',
-              letterSpacing: '0.6px',
+              letterSpacing: '0.7px',
             }}
           >
             {dupPlan.totalItems > 0 ? (

@@ -31,10 +31,10 @@ const SHRINE_ITEMS = [
 ];
 
 const TAG_COLOR: Record<string, string> = {
-  offense: '#ef4444',
-  defense: '#60a5fa',
-  utility: '#38bdf8',
-  mastery: '#f0c75e',
+  offense: '#c84b3e',
+  defense: '#7ba7cf',
+  utility: '#6ca8ba',
+  mastery: '#d4a857',
 };
 
 function renderTagIcon(tag: string, color: string) {
@@ -67,20 +67,20 @@ export function LevelUpModal({
   return (
     <div style={tarotBackdropStyle}>
       <div
-        className="rpg-gold-frame"
+        className="rpg-baroque-console"
         style={{
           position: 'relative',
-          padding: '26px 28px 24px',
           width: '820px',
           maxWidth: '95vw',
           maxHeight: '93vh',
-          overflowY: 'auto',
-          background:
-            'radial-gradient(ellipse at 50% 0%, rgba(212, 164, 66, 0.16) 0%, rgba(16, 12, 22, 0.98) 54%, rgba(10, 8, 14, 0.99) 100%)',
-          boxShadow: '0 0 60px rgba(240, 199, 94, 0.22), 0 24px 60px rgba(0,0,0,0.92)',
+          overflow: 'hidden',
+          display: 'flex',
+          flexDirection: 'column',
+          boxShadow: '0 0 60px rgba(212, 168, 87, 0.2), 0 24px 60px rgba(0,0,0,0.94)',
         }}
       >
-        <BaroqueCorners size={12} />
+        <BaroqueCorners size={16} />
+        <div style={{ overflowY: 'auto', padding: '26px 28px 24px', flex: 1 }}>
 
         {/* Header Crest with Smooth HD-2D Hero Medallion */}
         <div
@@ -301,17 +301,14 @@ export function LevelUpModal({
                     {isKeystone ? '✦ GOLDEN KEYSTONE' : `ARCANA ${roman}`}
                   </span>
                   <span
+                    className="rpg-tag-iron"
                     style={{
-                      fontSize: '10px',
+                      fontSize: '9.5px',
                       fontWeight: 700,
                       padding: '2px 8px',
-                      borderRadius: '99px',
-                      border: `1px solid ${color}`,
-                      background: isKeystone ? 'rgba(250, 204, 21, 0.22)' : `${color}1e`,
+                      borderColor: color,
+                      background: isKeystone ? 'rgba(138, 98, 28, 0.28)' : 'rgba(14, 11, 9, 0.9)',
                       color,
-                      display: 'inline-flex',
-                      alignItems: 'center',
-                      gap: '5px',
                       letterSpacing: '0.8px',
                     }}
                   >
@@ -377,6 +374,7 @@ export function LevelUpModal({
             );
           })}
         </div>
+        </div>
       </div>
     </div>
   );
@@ -418,20 +416,20 @@ export function VocationAwakeningModal({
   return (
     <div style={tarotBackdropStyle}>
       <div
-        className="rpg-gold-frame"
+        className="rpg-baroque-console"
         style={{
           position: 'relative',
-          padding: '26px 26px 22px',
           width: '980px',
           maxWidth: '96vw',
           maxHeight: '94dvh',
-          overflowY: 'auto',
-          background:
-            'radial-gradient(ellipse at 50% 0%, rgba(240, 199, 94, 0.2) 0%, rgba(16, 12, 24, 0.98) 52%, rgba(9, 7, 13, 0.99) 100%)',
-          boxShadow: '0 0 80px rgba(240, 199, 94, 0.28), 0 26px 64px rgba(0,0,0,0.95)',
+          overflow: 'hidden',
+          display: 'flex',
+          flexDirection: 'column',
+          boxShadow: '0 0 80px rgba(212, 168, 87, 0.24), 0 26px 64px rgba(0,0,0,0.96)',
         }}
       >
-        <BaroqueCorners size={13} />
+        <BaroqueCorners size={16} />
+        <div style={{ overflowY: 'auto', padding: '26px 26px 22px', flex: 1 }}>
 
         <div style={{ textAlign: 'center', marginBottom: '18px' }}>
           <div
@@ -509,15 +507,14 @@ export function VocationAwakeningModal({
                 }}
               >
                 <span
+                  className="rpg-tag-iron"
                   style={{
                     fontSize: '9px',
                     fontWeight: 700,
-                    letterSpacing: '1.2px',
+                    letterSpacing: '1.1px',
                     color: v.accentColor,
                     padding: '2px 8px',
-                    borderRadius: '99px',
-                    border: `1px solid ${v.accentColor}88`,
-                    background: `${v.accentColor}1a`,
+                    borderColor: `${v.accentColor}99`,
                   }}
                 >
                   {role.badge}
@@ -642,25 +639,22 @@ export function VocationAwakeningModal({
             type="button"
             disabled={!selected}
             onClick={() => selected && onChoose(selected)}
-            className="rpg-gold-frame rpg-cta"
+            className={selected ? 'rpg-btn-crimson rpg-cta' : 'rpg-btn-iron'}
             style={{
               padding: '13px 34px',
-              background: selected
-                ? 'linear-gradient(180deg, #b82424 0%, #681010 100%)'
-                : 'rgba(30, 24, 38, 0.7)',
-              color: selected ? '#fef08a' : '#857b96',
               fontFamily: 'var(--font-title)',
-              fontSize: '14px',
+              fontSize: '13.5px',
               fontWeight: 700,
               letterSpacing: '1.6px',
               cursor: selected ? 'pointer' : 'not-allowed',
-              opacity: selected ? 1 : 0.65,
+              opacity: selected ? 1 : 0.55,
             }}
           >
             {selected
               ? `SWEAR OATH AS ${VOCATIONS[selected].name.toUpperCase()} →`
               : 'SELECT A VOCATION ABOVE'}
           </button>
+        </div>
         </div>
       </div>
     </div>
@@ -916,22 +910,28 @@ export function PauseModal({
   return (
     <div style={tarotBackdropStyle}>
       <div
-        className="rpg-gold-frame"
+        className="rpg-baroque-console"
         style={{
           position: 'relative',
-          padding: '18px 20px 18px',
           width: '760px',
           maxWidth: '95vw',
           maxHeight: '92dvh',
-          overflowY: 'auto',
+          overflow: 'hidden',
           display: 'flex',
           flexDirection: 'column',
-          gap: '14px',
-          background:
-            'linear-gradient(180deg, rgba(28, 22, 26, 0.98) 0%, rgba(14, 11, 16, 0.99) 100%)',
         }}
       >
-        <BaroqueCorners size={12} />
+        <BaroqueCorners size={16} />
+        <div
+          style={{
+            overflowY: 'auto',
+            padding: '18px 20px 18px',
+            display: 'flex',
+            flexDirection: 'column',
+            gap: '14px',
+            flex: 1,
+          }}
+        >
 
         {/* Illustrated Cathedral Header Banner */}
         <div
@@ -1032,15 +1032,13 @@ export function PauseModal({
                 key={t.id}
                 type="button"
                 onClick={() => setTab(t.id)}
-                className={active ? 'rpg-gold-frame' : 'rpg-well'}
+                className={active ? 'rpg-btn-brass' : 'rpg-btn-iron'}
                 style={{
                   padding: '9px 10px',
                   fontFamily: 'var(--font-title)',
-                  fontSize: '13px',
+                  fontSize: '12px',
                   fontWeight: 700,
                   letterSpacing: '0.8px',
-                  color: active ? '#fef08a' : '#b8afc7',
-                  cursor: 'pointer',
                 }}
               >
                 {t.label}
@@ -1346,6 +1344,7 @@ export function PauseModal({
             </div>
           </div>
         )}
+        </div>
       </div>
     </div>
   );
@@ -1576,7 +1575,7 @@ export function RunEndModal({
   return (
     <div style={backdropStyle}>
       <div
-        className="rpg-gold-frame"
+        className="rpg-baroque-console"
         style={{
           position: 'relative',
           padding: 0,
@@ -1587,10 +1586,9 @@ export function RunEndModal({
           display: 'flex',
           flexDirection: 'column',
           textAlign: 'center',
-          background: '#110d17',
         }}
       >
-        <BaroqueCorners size={10} />
+        <BaroqueCorners size={16} />
 
         {/* Illustrated Gothic Banner Header with Victorious Hero or Killer Portrait */}
         <div
@@ -1894,7 +1892,7 @@ export function RunEndModal({
 const backdropStyle: React.CSSProperties = {
   position: 'fixed',
   inset: 0,
-  background: 'rgba(8, 6, 11, 0.78)',
+  background: 'rgba(7, 6, 5, 0.82)',
   backdropFilter: 'blur(4px)',
   display: 'grid',
   placeItems: 'center',
@@ -1905,7 +1903,7 @@ const tarotBackdropStyle: React.CSSProperties = {
   position: 'fixed',
   inset: 0,
   background:
-    'radial-gradient(circle at 50% 35%, rgba(212, 164, 66, 0.12) 0%, rgba(6, 4, 11, 0.88) 72%)',
+    'radial-gradient(circle at 50% 35%, rgba(196, 136, 52, 0.13) 0%, rgba(7, 6, 5, 0.9) 72%)',
   backdropFilter: 'blur(6px)',
   display: 'grid',
   placeItems: 'center',

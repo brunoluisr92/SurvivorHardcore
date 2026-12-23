@@ -12,6 +12,7 @@ import { ABYSSAL_SEALS } from '../data/seals';
 import { VOCATIONS } from '../data/vocations';
 import { fetchDailyGauntletLeaderboard } from '../sanctuary/gauntletService';
 import { hasActiveGauntletCrown, type DepotState } from '../storage/persistence';
+import { CrownIcon } from './PixelIcons';
 import { getItemIconUrl } from './spellIcons';
 
 export function GauntletDrawer({
@@ -108,9 +109,9 @@ export function GauntletDrawer({
           justifyContent: 'space-between',
           gap: '14px',
           flexWrap: 'wrap',
-          borderColor: '#c89b3c',
+          borderColor: '#9e7840',
           background:
-            'radial-gradient(ellipse at 12% 50%, rgba(250, 204, 21, 0.14) 0%, rgba(15, 11, 21, 0.96) 65%)',
+            'radial-gradient(ellipse at 12% 50%, rgba(212, 168, 87, 0.14) 0%, rgba(14, 11, 9, 0.97) 65%)',
         }}
       >
         <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
@@ -148,24 +149,25 @@ export function GauntletDrawer({
 
         <div style={{ display: 'flex', gap: '8px', alignItems: 'center', flexWrap: 'wrap' }}>
           <div className="rpg-slot" style={{ padding: '6px 10px', textAlign: 'center' }}>
-            <div style={{ fontSize: '9px', color: '#9c92aa' }}>STREAK</div>
-            <div style={{ fontFamily: 'var(--font-title)', fontSize: '16px', color: '#facc15' }}>
+            <div style={{ fontSize: '9px', color: '#8f806c' }}>STREAK</div>
+            <div style={{ fontFamily: 'var(--font-title)', fontSize: '16px', color: '#e6c16c' }}>
               {dg.streak}d
             </div>
           </div>
           {crownActive && (
             <div
-              className="rpg-gold-frame"
+              className="rpg-tag-iron"
               style={{
                 padding: '6px 10px',
                 fontSize: '10px',
                 fontWeight: 700,
-                color: '#fef08a',
-                background: 'rgba(202, 138, 4, 0.22)',
+                color: '#f0d794',
+                borderColor: '#d4a857',
+                background: 'linear-gradient(180deg, rgba(118,84,28,0.45) 0%, rgba(36,24,10,0.85) 100%)',
               }}
               title="24-hour Golden Gauntlet Champion Crown Aura active in Ashgate Temple!"
             >
-              👑 CHAMPION CROWN ACTIVE
+              <CrownIcon size={12} color="#e6c16c" /> CHAMPION CROWN ACTIVE
             </div>
           )}
         </div>
@@ -284,8 +286,8 @@ export function GauntletDrawer({
                   justifyContent: 'space-between',
                   alignItems: 'center',
                   padding: '5px 8px',
-                  background: row.isSelf ? 'rgba(200, 155, 60, 0.18)' : 'rgba(16, 12, 22, 0.85)',
-                  border: `1px solid ${row.isSelf ? '#facc15' : 'rgba(101, 91, 117, 0.35)'}`,
+                  background: row.isSelf ? 'rgba(158, 120, 64, 0.2)' : 'rgba(13, 11, 9, 0.9)',
+                  border: `1px solid ${row.isSelf ? '#d4a857' : 'rgba(92, 79, 65, 0.42)'}`,
                   fontSize: '11px',
                 }}
               >
@@ -316,18 +318,15 @@ export function GauntletDrawer({
       <button
         type="button"
         onClick={() => onStartGauntlet(!officialUsedToday, entries)}
-        className="rpg-gold-frame rpg-cta"
+        className={officialUsedToday ? 'rpg-btn-iron rpg-cta' : 'rpg-btn-crimson rpg-cta'}
         style={{
           padding: '13px',
-          background: officialUsedToday
-            ? 'linear-gradient(180deg, #1d4ed8 0%, #1e3a8a 100%)'
-            : 'linear-gradient(180deg, #b45309 0%, #78350f 100%)',
-          color: '#fef08a',
+          borderColor: officialUsedToday ? '#5885b3' : '#c99443',
+          color: '#f5ebd6',
           fontFamily: 'var(--font-title)',
-          fontSize: '13.5px',
+          fontSize: '13px',
           fontWeight: 700,
           letterSpacing: '1.2px',
-          cursor: 'pointer',
         }}
       >
         {officialUsedToday

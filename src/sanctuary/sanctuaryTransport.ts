@@ -126,6 +126,22 @@ function createNpcPeers(): SanctuaryPeer[] {
       waitTimer: 999,
       chatTimer: 26,
     },
+    {
+      id: 'npc_vorak',
+      name: 'Blacksmith Vorak',
+      vocationId: 'knight',
+      x: 290,
+      y: 222,
+      facing: 'right',
+      isMoving: false,
+      animTimer: 0,
+      isNpc: true,
+      speechRemaining: 0,
+      targetX: 290,
+      targetY: 222,
+      waitTimer: 999,
+      chatTimer: 24,
+    },
   ];
 }
 
@@ -264,7 +280,13 @@ export class LocalSanctuaryTransport implements SanctuaryPresenceTransport {
     }
 
     if (lower === 'forge' || lower === 'vorak' || lower === 'imbue' || lower === 'salvage' || lower === 'anvil') {
-      this.pushMessage('Blacksmith Vorak', 'npc', 'Bring me duplicate relics or Boss Embers — we will temper steel worthy of the Abyss!');
+      const reply = 'Bring me duplicate relics or Boss Embers — we will temper steel worthy of the Abyss!';
+      const vorak = this.npcPeers.find((p) => p.id === 'npc_vorak');
+      if (vorak) {
+        vorak.speechText = reply;
+        vorak.speechRemaining = 5.0;
+      }
+      this.pushMessage('Blacksmith Vorak', 'npc', reply);
       return { openStation: 'forge' };
     }
 
@@ -314,11 +336,13 @@ export class LocalSanctuaryTransport implements SanctuaryPresenceTransport {
       }
       peer.chatTimer -= dt;
       if (peer.chatTimer <= 0) {
-        peer.chatTimer = peer.id === 'npc_lyssa' ? 28 : 22;
+        peer.chatTimer = peer.id === 'npc_lyssa' ? 28 : peer.id === 'npc_vorak' ? 25 : 22;
         peer.speechText =
           peer.id === 'npc_lyssa'
             ? 'Seek the Phoenix & Preservation Blessings before Floors -2 to -4!'
-            : 'Fresh Frost Nova & Vitality Runes! Say "trade" anytime.';
+            : peer.id === 'npc_vorak'
+              ? 'Salvage duplicate relics into Abyssal Dust — say "forge" anytime!'
+              : 'Fresh Frost Nova & Vitality Runes! Say "trade" anytime.';
         peer.speechRemaining = 5.0;
       }
     }

@@ -90,11 +90,11 @@ const TEMPLE_SHOP_IDS = [
 ];
 
 const RARITY_BORDER: Record<string, string> = {
-  common: '#5c5566',
-  uncommon: '#4ade80',
-  rare: '#60a5fa',
-  epic: '#c084fc',
-  legendary: '#f0c75e',
+  common: '#52473d',
+  uncommon: '#5b9a72',
+  rare: '#5885b3',
+  epic: '#8d63a8',
+  legendary: '#c89b3c',
 };
 
 const PREVIEW_SLOTS: EquipmentSlot[] = ['amulet', 'weapon', 'armor', 'shield', 'ring', 'boots'];
@@ -696,7 +696,7 @@ export function SanctuaryScreen({
         width: '100vw',
         height: '100vh',
         overflow: 'hidden',
-        backgroundColor: '#09070d',
+        backgroundColor: '#070606',
       }}
     >
       {/* Live Walkable 2.5D Ashgate Temple Sanctuary PixiJS Canvas */}
@@ -735,29 +735,30 @@ export function SanctuaryScreen({
             padding: '8px 14px',
           }}
         >
-          <BaroqueCorners size={9} />
+          <BaroqueCorners size={13} />
 
           {/* Left: Back + Heroes Roster + Temple Emblem */}
           <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexShrink: 0 }}>
             <button
               type="button"
               onClick={onBackToTitle}
-              className="rpg-icon-btn"
-              style={{ width: 'auto', padding: '0 8px', fontSize: '10px', fontWeight: 600 }}
+              className="rpg-btn-iron"
+              style={{ height: '30px', padding: '0 9px', fontFamily: 'var(--font-title)', fontSize: '10px', fontWeight: 700, letterSpacing: '0.6px' }}
             >
               ← TITLE
             </button>
             <button
               type="button"
               onClick={onOpenHeroes}
-              className="rpg-well"
+              className="rpg-btn-iron"
               style={{
-                padding: '5px 10px',
+                height: '30px',
+                padding: '0 10px',
+                fontFamily: 'var(--font-title)',
                 fontSize: '10px',
                 fontWeight: 700,
-                color: '#86efac',
-                borderColor: 'rgba(134, 239, 172, 0.5)',
-                cursor: 'pointer',
+                letterSpacing: '0.6px',
+                color: '#d4c6ae',
                 whiteSpace: 'nowrap',
               }}
               title="Switch Hero or Create a New Unique Character"
@@ -772,14 +773,14 @@ export function SanctuaryScreen({
                   fontWeight: 700,
                   letterSpacing: '1.6px',
                   color: 'var(--ui-gold-bright)',
-                  textShadow: '0 2px 6px #09070c',
+                  textShadow: '0 2px 6px #070606',
                   lineHeight: 1.05,
                   whiteSpace: 'nowrap',
                 }}
               >
                 ASHGATE TEMPLE
               </div>
-              <div style={{ fontSize: '9px', color: '#c4bcd0', marginTop: '2px', whiteSpace: 'nowrap' }}>
+              <div style={{ fontSize: '9.5px', color: '#c2b49a', marginTop: '2px', whiteSpace: 'nowrap' }}>
                 {activeHeroName} • Lv.{activeHeroLevel} {voc.name}
                 {karmaTier && (
                   <span
@@ -793,16 +794,15 @@ export function SanctuaryScreen({
             </div>
           </div>
 
-          {/* Center: 1-Click Veteran Quick-Access Station Buttons */}
+          {/* Center: 1-Click Cohesive Forged-Iron Station Tabs */}
           <div className="rpg-temple-stations">
             {(
               [
-                { id: 'vault' as const, label: 'VAULT', accent: '#f0c75e', badge: riskedItemCount > 0 ? `+${riskedItemCount}` : null },
-                { id: 'merchant' as const, label: 'MERCHANT', accent: '#4ade80', badge: null },
+                { id: 'vault' as const, label: 'VAULT', badge: riskedItemCount > 0 ? `+${riskedItemCount}` : null },
+                { id: 'merchant' as const, label: 'MERCHANT', badge: null },
                 {
                   id: 'vocation' as const,
                   label: 'ORACLE',
-                  accent: canAwakenAtOracle ? '#fef08a' : '#60a5fa',
                   badge: canAwakenAtOracle
                     ? '✦ AWAKEN!'
                     : vocationId === 'adventurer'
@@ -811,11 +811,10 @@ export function SanctuaryScreen({
                         ? `★${voc.name.slice(0, 3).toUpperCase()}`
                         : voc.name.slice(0, 3).toUpperCase(),
                 },
-                { id: 'blessings' as const, label: 'BLESSINGS', accent: '#f97316', badge: `${depot.activeBlessings.length}/3` },
+                { id: 'blessings' as const, label: 'BLESSINGS', badge: `${depot.activeBlessings.length}/3` },
                 {
                   id: 'forge' as const,
                   label: 'FORGE',
-                  accent: '#fb923c',
                   badge:
                     Object.keys(depot.forge.activeImbuements).length > 0
                       ? `${Object.keys(depot.forge.activeImbuements).length}/3`
@@ -823,11 +822,10 @@ export function SanctuaryScreen({
                         ? `ember:${depot.forge.bossEmbers}`
                         : null,
                 },
-                { id: 'bestiary' as const, label: 'BESTIARY', accent: '#c084fc', badge: null },
+                { id: 'bestiary' as const, label: 'BESTIARY', badge: null },
                 {
                   id: 'gauntlet' as const,
                   label: 'GAUNTLET',
-                  accent: '#facc15',
                   badge: hasGauntletCrown ? 'crown' : gauntletOfficialReady ? 'DAILY' : null,
                 },
               ]
@@ -841,12 +839,14 @@ export function SanctuaryScreen({
                     setInspected(null);
                     setActiveDrawer((cur) => (cur === btn.id ? null : btn.id));
                   }}
-                  className={active ? 'rpg-gold-frame' : 'rpg-well'}
+                  className={active ? 'rpg-btn-brass' : 'rpg-btn-iron'}
                   style={{
                     padding: '6px 9px',
-                    fontSize: '9px',
-                    color: active ? '#fef08a' : btn.accent,
-                    cursor: 'pointer',
+                    fontFamily: 'var(--font-title)',
+                    fontSize: '9.5px',
+                    fontWeight: 700,
+                    letterSpacing: '0.6px',
+                    color: active ? '#f8ecd0' : '#d6c8b0',
                     display: 'inline-flex',
                     alignItems: 'center',
                     gap: '5px',
@@ -858,21 +858,23 @@ export function SanctuaryScreen({
                   {btn.badge && (
                     <span
                       style={{
+                        fontFamily: 'var(--font-ui)',
                         fontSize: '8px',
+                        fontWeight: 700,
                         padding: '1px 4px',
-                        background: 'rgba(12, 10, 16, 0.85)',
-                        border: `1px solid ${btn.accent}`,
-                        color: '#fef08a',
+                        background: 'rgba(10, 8, 7, 0.88)',
+                        border: `1px solid ${active ? '#d4a857' : '#6b5944'}`,
+                        color: '#e6c16c',
                         display: 'inline-flex',
                         alignItems: 'center',
                         gap: '2px',
                       }}
                     >
                       {btn.badge === 'crown' ? (
-                        <CrownIcon size={10} color="#facc15" />
+                        <CrownIcon size={10} color="#e6c16c" />
                       ) : btn.badge.startsWith('ember:') ? (
                         <>
-                          <FlameIcon size={9} color="#fb923c" />
+                          <FlameIcon size={9} color="#de8747" />
                           {btn.badge.slice(6)}
                         </>
                       ) : (
@@ -904,7 +906,7 @@ export function SanctuaryScreen({
                 display: 'flex',
                 alignItems: 'center',
                 gap: '6px',
-                borderColor: '#c89b3c',
+                borderColor: '#9e7840',
                 whiteSpace: 'nowrap',
               }}
             >
@@ -913,27 +915,26 @@ export function SanctuaryScreen({
                 alt="Gold"
                 style={{ width: '18px', height: '18px', objectFit: 'contain' }}
               />
-              <span style={{ fontSize: '11px', color: 'var(--ui-gold-bright)' }}>{depot.gold} gp</span>
+              <span style={{ fontSize: '11px', fontWeight: 700, color: 'var(--ui-gold-bright)' }}>{depot.gold.toLocaleString()} gp</span>
             </div>
 
             <button
               type="button"
               onClick={() => setActiveDrawer('stairs')}
-              className="rpg-gold-frame rpg-cta"
+              className="rpg-btn-crimson rpg-cta"
               style={{
                 padding: '7px 12px',
-                background: 'linear-gradient(180deg, #8b1e24 0%, #5a1015 100%)',
-                color: '#fef08a',
-                fontSize: '9px',
+                fontFamily: 'var(--font-title)',
+                fontSize: '9.5px',
+                fontWeight: 700,
                 letterSpacing: '0.8px',
-                cursor: 'pointer',
                 display: 'inline-flex',
                 alignItems: 'center',
                 gap: '6px',
                 whiteSpace: 'nowrap',
               }}
             >
-              <SwordIcon size={11} color="#fef08a" />
+              <SwordIcon size={11} color="#f0d794" />
               {selectedSeals.length > 0
                 ? `DESCEND (-${selectedFloor} • ${selectedSeals.length} SEAL${selectedSeals.length > 1 ? 'S' : ''}) →`
                 : `DESCEND (-${selectedFloor}) →`}
@@ -977,7 +978,7 @@ export function SanctuaryScreen({
           gap: '6px',
         }}
       >
-        <BaroqueCorners size={8} />
+        <BaroqueCorners size={12} />
         {touchControlsActive && (
           <button
             type="button"
@@ -988,7 +989,7 @@ export function SanctuaryScreen({
               right: '6px',
               background: 'none',
               border: 'none',
-              color: '#f87171',
+              color: '#c84b3e',
               fontSize: '10px',
               cursor: 'pointer',
             }}
@@ -1001,7 +1002,10 @@ export function SanctuaryScreen({
             display: 'flex',
             justifyContent: 'space-between',
             alignItems: 'center',
-            fontSize: '9px',
+            fontFamily: 'var(--font-title)',
+            fontSize: '9.5px',
+            fontWeight: 700,
+            letterSpacing: '0.9px',
             color: 'var(--ui-gold-bright)',
             padding: touchControlsActive ? '0 24px 0 2px' : '0 2px',
           }}
@@ -1009,8 +1013,9 @@ export function SanctuaryScreen({
           <span>SANCTUARY CHAT</span>
           <span
             style={{
-              color: connectionMode === 'online' ? '#4ade80' : '#93c5fd',
-              fontSize: '8px',
+              fontFamily: 'var(--font-ui)',
+              color: connectionMode === 'online' ? '#72b586' : '#7ba7cf',
+              fontSize: '8.5px',
             }}
           >
             {connectionMode === 'online'
@@ -1025,10 +1030,10 @@ export function SanctuaryScreen({
           style={{
             height: '112px',
             overflowY: 'auto',
-            padding: '6px 8px',
-            fontFamily: 'var(--font-log)',
-            fontSize: '15px',
-            lineHeight: 1.18,
+            padding: '6px 9px',
+            fontFamily: 'var(--font-lore)',
+            fontSize: '14.5px',
+            lineHeight: 1.24,
           }}
         >
           {chatMessages.map((msg) => (
@@ -1039,17 +1044,17 @@ export function SanctuaryScreen({
                 wordBreak: 'break-word',
                 color:
                   msg.tone === 'player'
-                    ? '#fef08a'
+                    ? '#f0d794'
                     : msg.tone === 'npc'
-                      ? '#4ade80'
+                      ? '#8bc49b'
                       : msg.tone === 'announce'
-                        ? '#f97316'
+                        ? '#de8747'
                         : msg.tone === 'adventurer'
-                          ? '#93c5fd'
-                          : '#b5acc2',
+                          ? '#9bbce0'
+                          : '#b5a790',
               }}
             >
-              <strong style={{ color: msg.tone === 'player' ? '#facc15' : undefined }}>
+              <strong style={{ color: msg.tone === 'player' ? '#e6c16c' : undefined }}>
                 {msg.sender}:
               </strong>{' '}
               {msg.text}
@@ -1066,28 +1071,28 @@ export function SanctuaryScreen({
             value={chatInput}
             onChange={(e) => setChatInput(e.target.value)}
             maxLength={96}
-            placeholder='Press [Enter] to chat ("hi", "trade", "help")'
+            placeholder='Press [Enter] to chat ("hi", "forge", "trade", "help")'
             style={{
               flex: 1,
-              background: '#0d0a10',
-              border: '1px solid rgba(200, 155, 60, 0.45)',
-              borderRadius: '4px',
-              color: '#fef08a',
+              background: '#0c0a09',
+              border: '1px solid rgba(158, 120, 64, 0.45)',
+              borderRadius: '2px',
+              color: '#f0d794',
               fontFamily: 'var(--font-ui)',
-              fontSize: '12.5px',
+              fontSize: '12px',
               padding: '5px 9px',
               outline: 'none',
             }}
           />
           <button
             type="submit"
-            className="rpg-well"
+            className="rpg-btn-brass"
             style={{
               padding: '4px 10px',
-              fontSize: '9px',
-              color: 'var(--ui-gold-bright)',
-              borderColor: '#c89b3c',
-              cursor: 'pointer',
+              fontFamily: 'var(--font-title)',
+              fontSize: '9.5px',
+              fontWeight: 700,
+              letterSpacing: '0.6px',
             }}
           >
             SAY
@@ -1172,16 +1177,27 @@ export function SanctuaryScreen({
               width: '100%',
               maxWidth: activeDrawer === 'vocation' ? '920px' : '860px',
               maxHeight: '100%',
-              overflowY: 'auto',
-              padding: '16px',
+              overflow: 'hidden',
               display: 'flex',
               flexDirection: 'column',
-              gap: '12px',
             }}
           >
-            <BaroqueCorners size={11} />
+            <BaroqueCorners size={16} />
 
-            {/* Illustrated Cathedral-Matched Station Header Banner */}
+            {/* Inner scroll container so wrought-iron corner clasps never scroll or clip! */}
+            <div
+              style={{
+                overflowY: 'auto',
+                padding: '16px',
+                display: 'flex',
+                flexDirection: 'column',
+                gap: '12px',
+                flex: 1,
+                minHeight: 0,
+              }}
+            >
+
+            {/* Illustrated Dark-Medieval Station Header Banner (100% Dedicated Per-Drawer Art!) */}
             <div
               className="rpg-window-banner"
               style={{
@@ -1195,9 +1211,13 @@ export function SanctuaryScreen({
                         : activeDrawer === 'vocation'
                           ? 'url(/assets/sanctuary/oracle_banner.jpg)'
                           : activeDrawer === 'forge'
-                            ? 'radial-gradient(circle at 82% 68%, rgba(251,146,60,0.48) 0%, rgba(185,28,28,0.28) 38%, rgba(12,7,18,0.88) 76%), url(/assets/sanctuary/vault_banner.jpg)'
-                            : 'url(/assets/sanctuary/ashgate_cathedral_bg.jpg)',
-                padding: '16px 18px',
+                            ? 'url(/assets/sanctuary/forge_banner.jpg)'
+                            : activeDrawer === 'bestiary'
+                              ? 'url(/assets/sanctuary/bestiary_banner.jpg)'
+                              : activeDrawer === 'gauntlet'
+                                ? 'url(/assets/sanctuary/gauntlet_banner.jpg)'
+                                : 'url(/assets/sanctuary/stairs_banner.jpg)',
+                padding: '16px 20px',
                 display: 'flex',
                 justifyContent: 'space-between',
                 alignItems: 'center',
@@ -1208,12 +1228,12 @@ export function SanctuaryScreen({
                 <h2
                   style={{
                     fontFamily: 'var(--font-title)',
-                    fontSize: '25px',
+                    fontSize: '24px',
                     fontWeight: 700,
-                    color: '#fff6d6',
+                    color: '#f7ebd0',
                     margin: 0,
-                    letterSpacing: '1.2px',
-                    textShadow: '0 2px 10px rgba(0,0,0,0.95)',
+                    letterSpacing: '1.3px',
+                    textShadow: '0 2px 10px rgba(0,0,0,0.96)',
                   }}
                 >
                   {activeDrawer === 'vault'
@@ -1232,7 +1252,7 @@ export function SanctuaryScreen({
                                 ? 'CATACOMBS STAIRS — CHOOSE DESCENT FLOOR'
                                 : 'THE ORACLE OF ASHGATE — VOCATIONS & PROMOTION'}
                 </h2>
-                <div style={{ fontSize: '11.5px', fontWeight: 500, color: '#e5ddcf', marginTop: '3px', textShadow: '0 1px 6px #000' }}>
+                <div style={{ fontFamily: 'var(--font-lore)', fontSize: '15px', fontWeight: 500, color: '#ddd0ba', marginTop: '3px', textShadow: '0 1px 6px #000' }}>
                   {activeDrawer === 'vault'
                     ? 'Safe Vault Loadout — Stashed relics stay protected until you descend into the Catacombs'
                     : activeDrawer === 'merchant'
@@ -1257,14 +1277,15 @@ export function SanctuaryScreen({
                   setActiveDrawer(null);
                   setInspected(null);
                 }}
-                className="rpg-well"
+                className="rpg-btn-iron"
                 style={{
                   padding: '7px 13px',
-                  fontSize: '11px',
+                  fontFamily: 'var(--font-title)',
+                  fontSize: '10.5px',
                   fontWeight: 700,
-                  color: '#fef08a',
-                  borderColor: '#c89b3c',
-                  cursor: 'pointer',
+                  letterSpacing: '0.8px',
+                  color: '#f0d794',
+                  borderColor: '#9e7840',
                   flexShrink: 0,
                 }}
               >
@@ -1477,13 +1498,13 @@ export function SanctuaryScreen({
                     </div>
                   </div>
 
-                  <div style={{ fontSize: '9px', color: '#b5acc2' }}>RECENT EXPEDITIONS</div>
-                  <div className="rpg-well" style={{ padding: '6px 8px', height: '94px', overflowY: 'auto', fontFamily: 'var(--font-log)', fontSize: '14px' }}>
+                  <div style={{ fontSize: '9.5px', fontWeight: 700, letterSpacing: '0.8px', color: '#a89982' }}>RECENT EXPEDITIONS</div>
+                  <div className="rpg-well" style={{ padding: '8px 10px', height: '98px', overflowY: 'auto', fontFamily: 'var(--font-lore)', fontSize: '14.5px', lineHeight: 1.28 }}>
                     {depot.runHistory.length === 0 ? (
-                      <div style={{ color: '#8d859c' }}>No expeditions yet. Descend and survive!</div>
+                      <div style={{ color: '#857867' }}>No expeditions yet. Descend and survive!</div>
                     ) : (
                       depot.runHistory.slice(0, 6).map((r, idx) => (
-                        <div key={idx} style={{ color: r.killerName ? '#f87171' : '#4ade80', marginBottom: '2px' }}>
+                        <div key={idx} style={{ color: r.killerName ? '#d46b60' : '#72b586', marginBottom: '3px' }}>
                           {r.vocationId.toUpperCase()} Lv.{r.level} • {r.kills} kills —{' '}
                           {r.killerName ? `Slain by ${r.killerName}` : 'Extracted!'}
                         </div>
@@ -2053,14 +2074,13 @@ export function SanctuaryScreen({
                   <button
                     type="button"
                     onClick={() => handleLaunch(selectedFloor)}
-                    className="rpg-gold-frame rpg-cta"
+                    className="rpg-btn-crimson rpg-cta"
                     style={{
-                      padding: '12px',
-                      background: 'linear-gradient(180deg, #8b1e24 0%, #5a1015 100%)',
-                      color: '#fef08a',
-                      fontSize: '11.5px',
+                      padding: '13px',
+                      fontFamily: 'var(--font-title)',
+                      fontSize: '12px',
                       fontWeight: 700,
-                      cursor: 'pointer',
+                      letterSpacing: '1px',
                     }}
                   >
                     DESCEND INTO FLOOR -{selectedFloor}: {FLOORS[selectedFloor - 1]?.name.toUpperCase()}
@@ -2201,12 +2221,13 @@ export function SanctuaryScreen({
                   </div>
                 </>
               ) : (
-                <div style={{ fontFamily: 'var(--font-log)', fontSize: '15px', color: '#b5acc2' }}>
+                <div style={{ fontFamily: 'var(--font-lore)', fontSize: '15px', color: '#a89982' }}>
                   Hover over any relic, potion, rune, or starter spell icon to inspect its full stats and effects.
                 </div>
               )}
             </div>
             )}
+            </div>
           </div>
         </div>
       )}

@@ -20,18 +20,18 @@ interface BestiaryDrawerProps {
 }
 
 const RARITY_BORDER: Record<string, string> = {
-  common: '#5c5566',
-  uncommon: '#4ade80',
-  rare: '#60a5fa',
-  epic: '#c084fc',
-  legendary: '#f0c75e',
+  common: '#52473d',
+  uncommon: '#5b9a72',
+  rare: '#5885b3',
+  epic: '#8d63a8',
+  legendary: '#c89b3c',
 };
 
 const TIER_LABEL: Record<0 | 1 | 2 | 3, { text: string; color: string }> = {
-  0: { text: 'UNDISCOVERED', color: '#7c728d' },
-  1: { text: 'I • SCOUT', color: '#60a5fa' },
-  2: { text: 'II • HUNTER (+5% DMG)', color: '#c084fc' },
-  3: { text: 'III • MASTER (+10% DMG • +15% LOOT)', color: '#f0c75e' },
+  0: { text: 'UNDISCOVERED', color: '#857867' },
+  1: { text: 'I • SCOUT', color: '#7ba7cf' },
+  2: { text: 'II • HUNTER (+5% DMG)', color: '#ad84c7' },
+  3: { text: 'III • MASTER (+10% DMG • +15% LOOT)', color: '#d4a857' },
 };
 
 export function BestiaryDrawer({ depot, onUpdateProfile, onInspectItem, onTabChange }: BestiaryDrawerProps) {
@@ -67,12 +67,13 @@ export function BestiaryDrawer({ depot, onUpdateProfile, onInspectItem, onTabCha
           <button
             type="button"
             onClick={() => switchTab('monsters')}
-            className={tab === 'monsters' ? 'rpg-gold-frame' : 'rpg-well'}
+            className={tab === 'monsters' ? 'rpg-btn-brass' : 'rpg-btn-iron'}
             style={{
-              padding: '6px 14px',
-              fontSize: '9px',
-              color: tab === 'monsters' ? '#fef08a' : '#b5acc2',
-              cursor: 'pointer',
+              padding: '7px 14px',
+              fontFamily: 'var(--font-title)',
+              fontSize: '10px',
+              fontWeight: 700,
+              letterSpacing: '0.7px',
             }}
           >
             BESTIARY &amp; CHARMS ({totalDiscoveredMonsters}/{ALL_BESTIARY_IDS.length})
@@ -80,19 +81,20 @@ export function BestiaryDrawer({ depot, onUpdateProfile, onInspectItem, onTabCha
           <button
             type="button"
             onClick={() => switchTab('codex')}
-            className={tab === 'codex' ? 'rpg-gold-frame' : 'rpg-well'}
+            className={tab === 'codex' ? 'rpg-btn-brass' : 'rpg-btn-iron'}
             style={{
-              padding: '6px 14px',
-              fontSize: '9px',
-              color: tab === 'codex' ? '#fef08a' : '#b5acc2',
-              cursor: 'pointer',
+              padding: '7px 14px',
+              fontFamily: 'var(--font-title)',
+              fontSize: '10px',
+              fontWeight: 700,
+              letterSpacing: '0.7px',
             }}
           >
             RELIC CODEX &amp; TITLES ({depot.discoveredRelics.length}/{CODEX_RELIC_IDS.length})
           </button>
         </div>
 
-        <div style={{ fontSize: '9px', color: '#f0c75e' }}>
+        <div style={{ fontFamily: 'var(--font-title)', fontSize: '10px', fontWeight: 700, letterSpacing: '0.8px', color: '#d4a857' }}>
           MASTERED CHARMS: {totalMastered} / {ALL_BESTIARY_IDS.length}
         </div>
       </div>
@@ -126,11 +128,11 @@ export function BestiaryDrawer({ depot, onUpdateProfile, onInspectItem, onTabCha
                       key={mid}
                       className="rpg-well"
                       style={{
-                        padding: '8px',
+                        padding: '9px 10px',
                         display: 'flex',
                         gap: '10px',
                         alignItems: 'center',
-                        borderColor: tier >= 3 ? '#f0c75e' : tier >= 2 ? '#c084fc' : def.isBoss ? '#7f1d1d' : undefined,
+                        borderLeft: `3px solid ${tier >= 3 ? '#d4a857' : tier >= 2 ? '#8d63a8' : tier >= 1 ? '#5885b3' : def.isBoss ? '#9e2420' : '#4a3f34'}`,
                       }}
                     >
                       <div
@@ -141,7 +143,7 @@ export function BestiaryDrawer({ depot, onUpdateProfile, onInspectItem, onTabCha
                           display: 'grid',
                           placeItems: 'center',
                           flexShrink: 0,
-                          borderColor: def.isBoss ? '#ef4444' : undefined,
+                          borderColor: def.isBoss ? '#9e2420' : undefined,
                         }}
                       >
                         <img
@@ -151,23 +153,23 @@ export function BestiaryDrawer({ depot, onUpdateProfile, onInspectItem, onTabCha
                             width: '48px',
                             height: '48px',
                             objectFit: 'contain',
-                            filter: kills === 0 ? 'brightness(0.18) contrast(1.4)' : 'none',
+                            filter: kills === 0 ? 'brightness(0.28) contrast(1.25)' : 'none',
                           }}
                         />
                       </div>
 
                       <div style={{ flex: 1, minWidth: 0 }}>
-                        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '4px' }}>
-                          <span style={{ fontSize: '10px', color: def.isBoss ? '#f87171' : '#fef08a', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+                        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', gap: '6px' }}>
+                          <span style={{ fontFamily: 'var(--font-title)', fontSize: '13.5px', fontWeight: 700, color: def.isBoss ? '#de786d' : '#f2e5c6', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
                             {def.isBoss ? '♛ ' : ''}
                             {def.name}
                           </span>
-                          <span style={{ fontSize: '8px', color: '#d4cedb', flexShrink: 0 }}>
+                          <span style={{ fontSize: '9.5px', fontWeight: 700, color: '#c2b49a', flexShrink: 0 }}>
                             {kills} / {nextGoal}
                           </span>
                         </div>
 
-                        <div style={{ fontSize: '8px', color: tInfo.color, marginTop: '2px' }}>
+                        <div style={{ fontSize: '8.5px', fontWeight: 700, letterSpacing: '0.5px', color: tInfo.color, marginTop: '2px' }}>
                           {tInfo.text}
                         </div>
 
@@ -182,17 +184,17 @@ export function BestiaryDrawer({ depot, onUpdateProfile, onInspectItem, onTabCha
                         </div>
 
                         {tier >= 1 ? (
-                          <div style={{ fontFamily: 'var(--font-log)', fontSize: '13px', color: '#c4bcd0', marginTop: '4px', lineHeight: 1.12 }}>
+                          <div style={{ fontFamily: 'var(--font-lore)', fontSize: '14px', color: '#c2b49a', marginTop: '4px', lineHeight: 1.18 }}>
                             HP {def.maxHp} • XP {def.xp}
                             {weaknesses.length > 0 && (
-                              <span style={{ color: '#4ade80' }}> • Weak: {weaknesses.join(', ')}</span>
+                              <span style={{ color: '#72b586' }}> • Weak: {weaknesses.join(', ')}</span>
                             )}
                             {immunities.length > 0 && (
-                              <span style={{ color: '#f87171' }}> • Immune: {immunities.join(', ')}</span>
+                              <span style={{ color: '#d46b60' }}> • Immune: {immunities.join(', ')}</span>
                             )}
                           </div>
                         ) : (
-                          <div style={{ fontFamily: 'var(--font-log)', fontSize: '13px', color: '#7c728d', marginTop: '4px' }}>
+                          <div style={{ fontFamily: 'var(--font-lore)', fontSize: '13.5px', color: '#857867', marginTop: '4px' }}>
                             Slay {th.scout} to unlock elemental weaknesses &amp; drop intel.
                           </div>
                         )}
@@ -224,19 +226,19 @@ export function BestiaryDrawer({ depot, onUpdateProfile, onInspectItem, onTabCha
                   value={nameDraft}
                   onChange={(e) => setNameDraft(e.target.value)}
                   style={{
-                    background: '#0d0a12',
-                    border: '1px solid #c89b3c',
-                    color: '#fef08a',
-                    fontFamily: 'var(--font-pixel)',
-                    fontSize: '9px',
+                    background: '#0c0a09',
+                    border: '1px solid #9e7840',
+                    color: '#f0d794',
+                    fontFamily: 'var(--font-ui)',
+                    fontSize: '10.5px',
                     padding: '4px 8px',
                     width: '148px',
                   }}
                 />
                 <button
                   type="submit"
-                  className="rpg-well"
-                  style={{ padding: '4px 10px', fontSize: '8px', color: '#4ade80', borderColor: '#4ade80', cursor: 'pointer' }}
+                  className="rpg-btn-brass"
+                  style={{ padding: '4px 10px', fontFamily: 'var(--font-title)', fontSize: '9px', fontWeight: 700 }}
                 >
                   SAVE
                 </button>
@@ -314,10 +316,10 @@ export function BestiaryDrawer({ depot, onUpdateProfile, onInspectItem, onTabCha
                         width: '36px',
                         height: '36px',
                         objectFit: 'contain',
-                        filter: found ? 'none' : 'brightness(0.18)',
+                        filter: found ? 'none' : 'brightness(0.28) contrast(1.2)',
                       }}
                     />
-                    <span style={{ fontSize: '9px', color: found ? def.colorHex : '#7c728d', textAlign: 'center', lineHeight: 1.15 }}>
+                    <span style={{ fontSize: '9.5px', color: found ? def.colorHex : '#857867', textAlign: 'center', lineHeight: 1.15 }}>
                       {found ? def.name : '???'}
                     </span>
                   </div>

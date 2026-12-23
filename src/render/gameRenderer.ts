@@ -6,7 +6,6 @@ import {
   Text,
   TextStyle,
   Texture,
-  TilingSprite,
 } from 'pixi.js';
 import { getItemDef } from '../data/items';
 import { computeSealModifiers } from '../data/seals';
@@ -126,6 +125,9 @@ export class GameRenderer {
 
   private worldRoot = new Container();
   private floorLayer = new Container();
+  private torchGlowLayer = new Container();
+  private softGlowTex!: Texture;
+  private glowSpritePool: Sprite[] = [];
   private decalGraphics = new Graphics();
   private corpseLayer = new Container();
   private telegraphGraphics = new Graphics();
@@ -225,7 +227,9 @@ export class GameRenderer {
     this.lightSprite = new Sprite(Texture.from(this.lightCanvas));
     this.lightSprite.zIndex = 9999;
 
+    this.softGlowTex = GameRenderer.createSoftGlowTexture();
     this.worldRoot.addChild(this.floorLayer);
+    this.worldRoot.addChild(this.torchGlowLayer);
     this.worldRoot.addChild(this.decalGraphics);
     this.worldRoot.addChild(this.corpseLayer);
     this.worldRoot.addChild(this.telegraphGraphics);
@@ -243,11 +247,29 @@ export class GameRenderer {
     this.app.stage.addChild(this.lightSprite);
   }
 
+  private static createSoftGlowTexture(): Texture {
+    const size = 192;
+    const c = document.createElement('canvas');
+    c.width = size;
+    c.height = size;
+    const ctx = c.getContext('2d')!;
+    const r = size * 0.5;
+    const g = ctx.createRadialGradient(r, r, 0, r, r, r);
+    g.addColorStop(0.0, 'rgba(255, 255, 255, 1.0)');
+    g.addColorStop(0.24, 'rgba(255, 255, 255, 0.62)');
+    g.addColorStop(0.52, 'rgba(255, 255, 255, 0.22)');
+    g.addColorStop(0.78, 'rgba(255, 255, 255, 0.05)');
+    g.addColorStop(1.0, 'rgba(255, 255, 255, 0.0)');
+    ctx.fillStyle = g;
+    ctx.fillRect(0, 0, size, size);
+    return Texture.from(c);
+  }
+
   static async create(hostEl: HTMLElement): Promise<GameRenderer> {
     const app = new Application();
     await app.init({
       resizeTo: hostEl,
-      background: '#0c0a0e',
+      background: '#090807',
       antialias: true,
       roundPixels: false,
       resolution: Math.min(window.devicePixelRatio || 1, 2),
@@ -329,6 +351,14 @@ export class GameRenderer {
           : biome === 'sanctum'
             ? this.sprites.tileFloorSanctumHd
             : this.sprites.tileFloorHd;
+    const hdFloorVarBTex =
+      biome === 'necropolis'
+        ? this.sprites.tileFloorNecropolisVarBHd
+        : biome === 'caldera'
+          ? this.sprites.tileFloorCalderaVarBHd
+          : biome === 'sanctum'
+            ? this.sprites.tileFloorSanctumVarBHd
+            : this.sprites.tileFloorCatacombsVarBHd;
     const hdWallTex =
       biome === 'necropolis'
         ? this.sprites.tileWallNecropolisHd
@@ -337,6 +367,14 @@ export class GameRenderer {
           : biome === 'sanctum'
             ? this.sprites.tileWallSanctumHd
             : this.sprites.tileWallHd;
+    const hdWallCapTex =
+      biome === 'necropolis'
+        ? this.sprites.tileWallCapNecropolisHd
+        : biome === 'caldera'
+          ? this.sprites.tileWallCapCalderaHd
+          : biome === 'sanctum'
+            ? this.sprites.tileWallCapSanctumHd
+            : this.sprites.tileWallCapCatacombsHd;
 
     const biomeFloor =
       biome === 'necropolis'
@@ -357,25 +395,58 @@ export class GameRenderer {
             ? this.sprites.tileWallSanctum
             : this.sprites.tileWall;
 
-    // Seamless High-Res Hand-Painted HD-2D Stone Flagstone Floor (zero repetitive 32px grid seams!)
+    // Multi-Variant Non-Repeating Macro-Chunk Floor Builder (16+ rotated/flipped stone patches — zero wallpaper grid!)
     if (hdFloorTex) {
-      const floorTiling = new TilingSprite({
-        texture: hdFloorTex,
-        width: map.widthPx,
-        height: map.heightPx,
-      });
-      floorTiling.tileScale.set(0.68, 0.68);
-      this.floorLayer.addChild(floorTiling);
+      const chunkPx = 128;
+      const cols = Math.ceil(map.widthPx / chunkPx);
+      const rows = Math.ceil(map.heightPx / chunkPx);
+      const stoneTints = [0xffffff, 0xf2eee8, 0xeae6e0, 0xf5f1eb, 0xe5e0da];
+      for (let cy = 0; cy < rows; cy++) {
+        for (let cx = 0; cx < cols; cx++) {
+          const h = ((cx * 73856093) ^ (cy * 19349663) ^ (sim.floor.floorNumber * 83492791)) >>> 0;
+          const useVarB = Boolean(hdFloorVarBTex) && (h & 3) === 1;
+          const tex = useVarB ? hdFloorVarBTex! : hdFloorTex;
+          const sp = new Sprite(tex);
+          sp.anchor.set(0.5);
+          sp.x = cx * chunkPx + chunkPx * 0.5;
+          sp.y = cy * chunkPx + chunkPx * 0.5;
+          const scX = (chunkPx / Math.max(1, tex.width)) * ((h & 2) ? -1 : 1);
+          const scY = (chunkPx / Math.max(1, tex.height)) * ((h & 4) ? -1 : 1);
+          sp.scale.set(scX, scY);
+          sp.rotation = (((h >>> 3) & 3) * Math.PI) / 2;
+          sp.tint =
+            useVarB && biome === 'catacombs'
+              ? 0xcbd2db
+              : stoneTints[(h >>> 5) % stoneTints.length]!;
+          this.floorLayer.addChild(sp);
+        }
+      }
+
+      // Subtle low-alpha macro grime & damp shadow modulation blotches breaking up large open arenas
+      const grimeGfx = new Graphics();
+      for (let i = 0; i < 28; i++) {
+        const h = ((i * 2654435761) ^ (sim.floor.floorNumber * 1013904223)) >>> 0;
+        const gx = 96 + (h % Math.max(1, map.widthPx - 192));
+        const gy = 96 + ((h >>> 11) % Math.max(1, map.heightPx - 192));
+        const rx = 54 + (h % 68);
+        const ry = 40 + ((h >>> 7) % 52);
+        grimeGfx.ellipse(gx, gy, rx, ry);
+        grimeGfx.fill({ color: 0x090807, alpha: 0.08 + ((h >>> 4) % 7) * 0.01 });
+      }
+      this.floorLayer.addChild(grimeGfx);
     }
 
-    // High-res hand-painted 2.5D oblique gothic stone wall texture matching Ashgate Cathedral!
+    // High-res hand-painted 2.5D oblique gothic stone wall texture + connected top-caps!
     const activeWallTex = hdWallTex ?? biomeWall;
-
     const floorAccentGfx = new Graphics();
+    const wallEdgeGfx = new Graphics();
+    const isWallAt = (tx: number, ty: number) =>
+      tx >= 0 && ty >= 0 && tx < map.widthTiles && ty < map.heightTiles && map.tiles[ty * map.widthTiles + tx] === TILE_WALL;
 
     for (let ty = 0; ty < map.heightTiles; ty++) {
       for (let tx = 0; tx < map.widthTiles; tx++) {
         const tile = map.tiles[ty * map.widthTiles + tx]!;
+        const cellHash = ((tx * 374761393) ^ (ty * 668265263) ^ (sim.floor.floorNumber * 1442695041)) >>> 0;
 
         if (!hdFloorTex) {
           let tex = biomeFloor;
@@ -390,64 +461,148 @@ export class GameRenderer {
           floorSprite.height = ts;
           this.floorLayer.addChild(floorSprite);
         } else if (tile === TILE_GRATE) {
-          // Recessed forged-iron HD-2D floor drainage grate blended cleanly onto the flagstones
+          // Recessed forged-iron HD-2D floor drainage grate with dark grime rim
+          floorAccentGfx.rect(tx * ts, ty * ts, ts, ts);
+          floorAccentGfx.fill({ color: 0x090807, alpha: 0.48 });
           const grateSprite = new Sprite(this.sprites.tileGrateHd ?? biomeGrate);
-          grateSprite.x = tx * ts + 1;
-          grateSprite.y = ty * ts + 1;
-          grateSprite.width = ts - 2;
-          grateSprite.height = ts - 2;
+          grateSprite.x = tx * ts + 2;
+          grateSprite.y = ty * ts + 2;
+          grateSprite.width = ts - 4;
+          grateSprite.height = ts - 4;
           grateSprite.alpha = 0.88;
           this.floorLayer.addChild(grateSprite);
         } else if (tile === TILE_MOSS) {
           if (this.sprites.tileMossHd) {
             const mossSprite = new Sprite(this.sprites.tileMossHd);
             mossSprite.anchor.set(0.5);
-            mossSprite.x = tx * ts + 16;
-            mossSprite.y = ty * ts + 16;
-            const msc = 34 / Math.max(1, this.sprites.tileMossHd.width);
-            mossSprite.scale.set(((tx + ty) % 2 === 0 ? 1 : -1) * msc, msc);
-            mossSprite.alpha = 0.78;
-            if (biome === 'caldera') mossSprite.tint = 0xd97706;
-            else if (biome === 'sanctum') mossSprite.tint = 0x9333ea;
-            else if (biome === 'necropolis') mossSprite.tint = 0x5eead4;
+            mossSprite.x = tx * ts + 16 + ((cellHash % 9) - 4);
+            mossSprite.y = ty * ts + 16 + (((cellHash >>> 4) % 9) - 4);
+            const msc = (30 + (cellHash % 10)) / Math.max(1, this.sprites.tileMossHd.width);
+            mossSprite.scale.set(((cellHash & 1) ? 1 : -1) * msc, msc);
+            mossSprite.rotation = ((cellHash >>> 6) % 360) * (Math.PI / 180);
+            mossSprite.alpha = 0.56;
+            if (biome === 'caldera') mossSprite.tint = 0x7c3412;
+            else if (biome === 'sanctum') mossSprite.tint = 0x5c3c6e;
+            else if (biome === 'necropolis') mossSprite.tint = 0x4d6b5d;
+            else mossSprite.tint = 0x4e6b44;
             this.floorLayer.addChild(mossSprite);
           } else {
-            const mossCol = biome === 'caldera' ? 0x9a3412 : biome === 'sanctum' ? 0x4c1d95 : 0x264428;
+            const mossCol = biome === 'caldera' ? 0x7c2d12 : biome === 'sanctum' ? 0x4c1d95 : 0x264428;
             floorAccentGfx.ellipse(tx * ts + 16, ty * ts + 16, 13, 9);
             floorAccentGfx.fill({ color: mossCol, alpha: 0.22 });
           }
         } else if (tile === TILE_DIRT) {
-          floorAccentGfx.ellipse(tx * ts + 16, ty * ts + 16, 14, 10);
-          floorAccentGfx.fill({ color: 0x1c1410, alpha: 0.24 });
+          // Organic dark-medieval scatter decals (stone rubble, dried blood grime, ossuary bones, magma/ritual cracks!)
+          const pick = cellHash % 10;
+          const decTex =
+            (biome === 'caldera' || biome === 'sanctum') && pick === 0
+              ? this.sprites.decalBiomeAccentHd
+              : (biome === 'catacombs' || biome === 'necropolis') && pick <= 1
+                ? this.sprites.decalBonesOssuaryHd
+                : pick <= 4
+                  ? this.sprites.decalBloodGrimeHd
+                  : this.sprites.decalCracksRubbleHd;
+          if (decTex) {
+            const dec = new Sprite(decTex);
+            dec.anchor.set(0.5);
+            dec.x = tx * ts + 16 + ((cellHash % 11) - 5);
+            dec.y = ty * ts + 16 + (((cellHash >>> 4) % 11) - 5);
+            const targetSize = 36 + ((cellHash >>> 8) % 18);
+            const dsc = targetSize / Math.max(1, decTex.width);
+            dec.scale.set(((cellHash & 1) ? 1 : -1) * dsc, dsc);
+            dec.rotation = (((cellHash >>> 12) % 360) * Math.PI) / 180;
+            dec.alpha = pick <= 4 ? 0.68 : 0.78;
+            this.floorLayer.addChild(dec);
+          } else {
+            floorAccentGfx.ellipse(tx * ts + 16, ty * ts + 16, 14, 10);
+            floorAccentGfx.fill({ color: 0x1c1410, alpha: 0.24 });
+          }
         }
 
         if (tile === TILE_WALL) {
-          const wallSprite = new Sprite(activeWallTex);
-          // 2.5D Oblique wall extends 16px upward for rich vertical stone depth
-          wallSprite.x = tx * ts;
-          wallSprite.y = ty * ts - 16;
-          wallSprite.width = ts;
-          wallSprite.height = ts + 16;
-          wallSprite.zIndex = (ty + 1) * ts;
-          this.ySortedLayer.addChild(wallSprite);
-          this.wallSprites.push(wallSprite);
+          const wallSouth = isWallAt(tx, ty + 1);
+          const wallNorth = isWallAt(tx, ty - 1);
+          const wallWest = isWallAt(tx - 1, ty);
+          const wallEast = isWallAt(tx + 1, ty);
+
+          if (wallSouth && hdWallCapTex) {
+            // Connected solid top-cap for interior wall tiles (eliminates stacked Venetian-blind pillars!)
+            const capSprite = new Sprite(hdWallCapTex);
+            capSprite.x = tx * ts;
+            capSprite.y = ty * ts - 16;
+            capSprite.width = ts;
+            capSprite.height = ts;
+            capSprite.zIndex = (ty + 1) * ts - 1;
+            this.ySortedLayer.addChild(capSprite);
+            this.wallSprites.push(capSprite);
+          } else {
+            const wallSprite = new Sprite(activeWallTex);
+            wallSprite.x = tx * ts;
+            wallSprite.y = ty * ts - 16;
+            wallSprite.width = ts;
+            wallSprite.height = ts + 16;
+            wallSprite.zIndex = (ty + 1) * ts;
+            this.ySortedLayer.addChild(wallSprite);
+            this.wallSprites.push(wallSprite);
+          }
+
+          // Crisp architectural stone-block outer edge bevels on exposed N/E/W faces
+          const wx0 = tx * ts;
+          const wy0 = ty * ts - 16;
+          if (!wallNorth) {
+            wallEdgeGfx.moveTo(wx0, wy0 + 1);
+            wallEdgeGfx.lineTo(wx0 + ts, wy0 + 1);
+            wallEdgeGfx.stroke({ color: 0x6b6054, width: 1, alpha: 0.42 });
+          }
+          if (!wallWest) {
+            wallEdgeGfx.moveTo(wx0 + 0.5, wy0);
+            wallEdgeGfx.lineTo(wx0 + 0.5, wy0 + (wallSouth ? ts : ts + 16));
+            wallEdgeGfx.stroke({ color: 0x5c5247, width: 1, alpha: 0.34 });
+          }
+          if (!wallEast) {
+            wallEdgeGfx.moveTo(wx0 + ts - 0.5, wy0);
+            wallEdgeGfx.lineTo(wx0 + ts - 0.5, wy0 + (wallSouth ? ts : ts + 16));
+            wallEdgeGfx.stroke({ color: 0x090807, width: 1.5, alpha: 0.72 });
+          }
         }
       }
     }
     this.floorLayer.addChild(floorAccentGfx);
+    wallEdgeGfx.zIndex = map.heightPx + 20;
+    this.ySortedLayer.addChild(wallEdgeGfx);
+    this.wallSprites.push(wallEdgeGfx as unknown as Sprite);
 
-    // Soft 2.5D south-edge drop shadows cast by walls onto walkable flagstones
+    // Rich 3-step Diablo II / Grim Dawn Multi-Directional Wall Cast Shadows & AO Base Skirting
     const wallShadow = new Graphics();
-    for (let ty = 0; ty < map.heightTiles - 1; ty++) {
+    for (let ty = 0; ty < map.heightTiles; ty++) {
       for (let tx = 0; tx < map.widthTiles; tx++) {
-        if (
-          map.tiles[ty * map.widthTiles + tx] === TILE_WALL &&
-          map.tiles[(ty + 1) * map.widthTiles + tx] !== TILE_WALL
-        ) {
-          wallShadow.rect(tx * ts, (ty + 1) * ts, ts, 9);
-          wallShadow.fill({ color: 0x07050a, alpha: 0.42 });
-          wallShadow.rect(tx * ts, (ty + 1) * ts + 9, ts, 5);
-          wallShadow.fill({ color: 0x07050a, alpha: 0.18 });
+        if (!isWallAt(tx, ty)) continue;
+        const x0 = tx * ts;
+        const y0 = ty * ts;
+        // Deep 3-step south base AO + cast shadow
+        if (!isWallAt(tx, ty + 1)) {
+          wallShadow.rect(x0, y0 + ts, ts, 4);
+          wallShadow.fill({ color: 0x060505, alpha: 0.72 });
+          wallShadow.rect(x0, y0 + ts + 4, ts, 8);
+          wallShadow.fill({ color: 0x060505, alpha: 0.38 });
+          wallShadow.rect(x0, y0 + ts + 12, ts, 8);
+          wallShadow.fill({ color: 0x060505, alpha: 0.14 });
+        }
+        // Top-left key-light east cast shadow along pillar/wall flanks
+        if (!isWallAt(tx + 1, ty)) {
+          wallShadow.rect(x0 + ts, y0, 8, ts);
+          wallShadow.fill({ color: 0x060505, alpha: 0.36 });
+          wallShadow.rect(x0 + ts + 8, y0, 8, ts);
+          wallShadow.fill({ color: 0x060505, alpha: 0.14 });
+        }
+        // Subtle west & north contact AO crevice skirting
+        if (!isWallAt(tx - 1, ty)) {
+          wallShadow.rect(x0 - 4, y0, 4, ts);
+          wallShadow.fill({ color: 0x060505, alpha: 0.28 });
+        }
+        if (!isWallAt(tx, ty - 1)) {
+          wallShadow.rect(x0, y0 - 4, ts, 4);
+          wallShadow.fill({ color: 0x060505, alpha: 0.24 });
         }
       }
     }
@@ -490,15 +645,15 @@ export class GameRenderer {
     this.ySortedLayer.addChild(this.playerAuraGraphics);
     this.ySortedLayer.addChild(this.playerSprite);
 
-    // Seed atmospheric HD-2D drifting dust/ember motes across this dungeon floor
+    // Seed 75 camera-wrapped atmospheric dark-medieval motes (dust, tomb ash, rising caldera embers, ritual sparks!)
     this.ambientMotes = [];
-    for (let i = 0; i < 48; i++) {
+    for (let i = 0; i < 75; i++) {
       this.ambientMotes.push({
-        x: Math.random() * map.widthPx,
-        y: Math.random() * map.heightPx,
+        x: sim.player.x + (Math.random() - 0.5) * 960,
+        y: sim.player.y + (Math.random() - 0.5) * 640,
         vx: (Math.random() - 0.5) * 14,
-        vy: -8 - Math.random() * 14,
-        size: 1.2 + Math.random() * 1.8,
+        vy: -7 - Math.random() * 14,
+        size: 1.1 + Math.random() * 1.9,
         phase: Math.random() * Math.PI * 2,
       });
     }
@@ -652,7 +807,7 @@ export class GameRenderer {
     }
 
     const isBanner = msg.includes('LEVEL') || msg.includes('SHIELD') || msg.includes('★') || msg.includes('✦');
-    const targetFont = isBanner ? 'Almendra, Georgia, serif' : 'Plus Jakarta Sans, system-ui, sans-serif';
+    const targetFont = isBanner ? 'Cinzel, Georgia, serif' : 'Plus Jakarta Sans, system-ui, sans-serif';
     if (text.style.fontFamily !== targetFont) text.style.fontFamily = targetFont;
     if (text.style.fontSize !== fontSize + 1) text.style.fontSize = fontSize + 1;
     if (text.style.fill !== fillHex) text.style.fill = fillHex;
@@ -2110,16 +2265,24 @@ export class GameRenderer {
       if (!entry) {
         const container = new Container();
         const aura = new Graphics();
+        const destructibleTex =
+          prop.id % 3 === 1
+            ? (this.sprites.propCrateCluster ?? this.sprites.propBarrel)
+            : prop.id % 3 === 2
+              ? (this.sprites.propRubbleUrns ?? this.sprites.propBarrel)
+              : this.sprites.propBarrel;
         const propTex =
           prop.kind === 'barrel'
-            ? (this.sprites.propBarrel ?? this.sprites.lootBag ?? this.sprites.tileFloor)
+            ? (destructibleTex ?? this.sprites.lootBag ?? this.sprites.tileFloor)
             : prop.kind === 'cursed_chest'
               ? (this.sprites.propCursedChest ?? this.sprites.lootBag ?? this.sprites.tileFloor)
               : prop.kind === 'tombstone'
                 ? (this.sprites.propTombstone ?? this.sprites.tileBlessingShrine ?? this.sprites.tileFloor)
                 : prop.kind === 'shrine_fury'
                   ? (this.sprites.propShrineFury ?? this.sprites.tileBlessingShrine ?? this.sprites.tileFloor)
-                  : (this.sprites.propShrineHeal ?? this.sprites.tileBlessingShrine ?? this.sprites.tileFloor);
+                  : prop.kind === 'shrine_mana'
+                    ? (this.sprites.propShrineMana ?? this.sprites.propShrineHeal ?? this.sprites.tileFloor)
+                    : (this.sprites.propShrineHeal ?? this.sprites.tileBlessingShrine ?? this.sprites.tileFloor);
         const sprite = new Sprite(propTex);
         sprite.anchor.set(0.5, 0.78);
         container.addChild(aura);
@@ -2129,21 +2292,21 @@ export class GameRenderer {
           promptText = new Text({
             text:
               prop.kind === 'cursed_chest'
-                ? 'STAND OR [E] • UNSEAL'
+                ? 'STAND OR [T] • UNSEAL'
                 : prop.kind === 'tombstone'
-                  ? 'STAND OR [E] • HONOR GRAVE'
-                  : 'WALK ON OR [E]',
+                  ? 'STAND OR [T] • HONOR GRAVE'
+                  : 'WALK ON OR [T]',
             style: new TextStyle({
-              fontFamily: 'Almendra, Georgia, serif',
-              fontSize: 10,
+              fontFamily: 'Cinzel, Georgia, serif',
+              fontSize: 9.5,
               fontWeight: '700',
               fill:
                 prop.kind === 'cursed_chest'
-                  ? '#FCA5A5'
+                  ? '#E89B93'
                   : prop.kind === 'tombstone'
-                    ? '#93C5FD'
-                    : '#FEF08A',
-              stroke: { color: '#09070c', width: 3.2 },
+                    ? '#8DBAD0'
+                    : '#E4D5BC',
+              stroke: { color: '#090807', width: 3.2 },
             }),
           });
           promptText.anchor.set(0.5);
@@ -2172,15 +2335,16 @@ export class GameRenderer {
               ? 60
               : 56;
       const sc = targetH / Math.max(1, entry.sprite.texture.height);
-      entry.sprite.scale.set(sc);
+      const flipX = prop.kind === 'barrel' && prop.id % 2 === 1 ? -1 : 1;
+      entry.sprite.scale.set(sc * flipX, sc);
       entry.container.x = prop.x;
       entry.container.y = prop.y;
       entry.container.zIndex = prop.y;
       entry.sprite.alpha = prop.state === 'used' && !prop.consecrated ? 0.45 : 1;
       entry.sprite.tint =
         prop.state === 'used' && !prop.consecrated
-          ? 0x7c728d
-          : prop.kind === 'shrine_mana'
+          ? 0x6b635a
+          : prop.kind === 'shrine_mana' && !this.sprites.propShrineMana
             ? 0x93c5fd
             : 0xffffff;
 
@@ -2552,19 +2716,73 @@ export class GameRenderer {
       }
     }
 
-    // Update animated Y-sorted HD-2D wrought-iron braziers cleanly inside ySortedLayer
+    // Update animated Y-sorted HD-2D wrought-iron braziers + silky-smooth radial firelight pools!
+    let glowIdx = 0;
+    const drawSoftGlow = (x: number, y: number, radius: number, tint: number, alpha: number) => {
+      let sp = this.glowSpritePool[glowIdx];
+      if (!sp) {
+        sp = new Sprite(this.softGlowTex);
+        sp.anchor.set(0.5);
+        sp.blendMode = 'add';
+        this.torchGlowLayer.addChild(sp);
+        this.glowSpritePool.push(sp);
+      }
+      glowIdx++;
+      sp.visible = true;
+      sp.x = x;
+      sp.y = y;
+      sp.width = radius * 2;
+      sp.height = radius * 2;
+      sp.tint = tint;
+      sp.alpha = alpha;
+    };
+
+    const torchOuterCol =
+      sim.floor.biome === 'caldera'
+        ? 0xd94c1a
+        : sim.floor.biome === 'sanctum'
+          ? 0x8f56b3
+          : sim.floor.biome === 'necropolis'
+            ? 0xd48632
+            : 0xd96b27;
+    const torchCoreCol =
+      sim.floor.biome === 'sanctum' ? 0xe6c16c : 0xffcb78;
+
+    // Subtle warm lantern rim wash around hero on damp flagstones
+    const hasHeroLux = hasStatus(sim.player.statuses, 'light');
+    drawSoftGlow(p.x, p.y + 4, hasHeroLux ? 185 : 112, 0xe8b96e, hasHeroLux ? 0.22 : 0.12);
+
+    // Subtle colored ground wash beneath active shrines & cursed chests
+    for (const pr of sim.props) {
+      if (pr.kind === 'barrel' || pr.state !== 'intact') continue;
+      const pCol =
+        pr.kind === 'shrine_mana'
+          ? 0x6298b8
+          : pr.kind === 'shrine_heal'
+            ? 0x64ad7e
+            : pr.kind === 'cursed_chest'
+              ? 0xc4362c
+              : pr.kind === 'tombstone'
+                ? 0x7ba7cf
+                : 0xd96b27;
+      drawSoftGlow(pr.x, pr.y + 2, 74, pCol, 0.24);
+    }
+
     for (const br of this.brazierEntries) {
-      const flick = 1 + Math.sin(sim.elapsedTime * 9 + br.phase) * 0.08;
+      const flick = 1 + Math.sin(sim.elapsedTime * 8.5 + br.phase) * 0.07;
+      // Silky-smooth 2-layer warm radial Diablo II firelight pool across nearby damp flagstones
+      drawSoftGlow(br.x, br.y + 4, 152 * flick, torchOuterCol, 0.34 * flick);
+      drawSoftGlow(br.x, br.y - 4, 52 * flick, torchCoreCol, 0.32 * flick);
+
       const fg = br.gfx;
       fg.clear();
-      fg.ellipse(0, 4, 12, 5.5);
-      fg.fill({ color: 0x09070c, alpha: 0.56 });
+      fg.ellipse(0, 4, 13, 6);
+      fg.fill({ color: 0x070606, alpha: 0.62 });
       if (br.sprite) {
-        // Warm animated ember halo around the HD-2D brazier bowl
-        fg.circle(0, -25, 11 * flick);
-        fg.fill({ color: 0xf59e3d, alpha: 0.2 * flick });
-        fg.circle(Math.sin(sim.elapsedTime * 13 + br.phase) * 1.1, -27, 5.5 * flick);
-        fg.fill({ color: 0xfef08a, alpha: 0.28 * flick });
+        fg.circle(0, -25, 13 * flick);
+        fg.fill({ color: 0xc85319, alpha: 0.22 * flick });
+        fg.circle(Math.sin(sim.elapsedTime * 13 + br.phase) * 1.1, -27, 6.2 * flick);
+        fg.fill({ color: 0xf2a649, alpha: 0.32 * flick });
         const bsc = 40 / Math.max(1, br.sprite.texture.height);
         br.sprite.scale.set(bsc, bsc * (0.985 + Math.sin(sim.elapsedTime * 11 + br.phase) * 0.025));
       } else {
@@ -2581,6 +2799,9 @@ export class GameRenderer {
         fg.circle(Math.sin(sim.elapsedTime * 14 + br.phase) * 1.2, -11, 2.2 * flick);
         fg.fill({ color: 0xfef08a, alpha: 0.98 });
       }
+    }
+    for (let i = glowIdx; i < this.glowSpritePool.length; i++) {
+      this.glowSpritePool[i]!.visible = false;
     }
 
     // Reveal the HD-2D carved stone Descent Staircase once the floor Raid Boss is defeated!
@@ -2890,25 +3111,30 @@ export class GameRenderer {
     const g = this.vfxGraphics;
     g.clear();
 
-    // Subtle HD-2D atmospheric embers / floating dungeon motes
-    if (sim && this.ambientMotes.length > 0) {
+    // Camera-wrapped atmospheric biome motes (warm catacomb dust, cold tomb ash, rising caldera embers, ritual sparks!)
+    if (sim && this.ambientMotes.length > 0 && !this.reducedMotion) {
       const moteCol =
         sim.floor.biome === 'caldera'
-          ? 0xf97316
+          ? 0xde8747
           : sim.floor.biome === 'necropolis'
-            ? 0x4ade80
+            ? 0x8da6a0
             : sim.floor.biome === 'sanctum'
-              ? 0xc084fc
-              : 0xfef08a;
-      const wPx = sim.map.widthPx;
-      const hPx = sim.map.heightPx;
+              ? 0xb595c7
+              : 0xd8b25c;
+      const halfW = this.app.screen.width / (2 * this.zoom) + 90;
+      const halfH = this.app.screen.height / (2 * this.zoom) + 90;
+      const minX = this.cameraX - halfW;
+      const maxX = this.cameraX + halfW;
+      const minY = this.cameraY - halfH;
+      const maxY = this.cameraY + halfH;
       for (const m of this.ambientMotes) {
         m.x += (m.vx + Math.sin(sim.elapsedTime * 1.2 + m.phase) * 5) * dt;
         m.y += m.vy * dt;
-        if (m.y < 24) m.y = hPx - 24;
-        if (m.x < 24) m.x = wPx - 24;
-        if (m.x > wPx - 24) m.x = 24;
-        const alpha = 0.14 + Math.sin(sim.elapsedTime * 2.4 + m.phase) * 0.1;
+        if (m.y < minY) m.y = maxY - Math.random() * 18;
+        if (m.y > maxY) m.y = minY + Math.random() * 18;
+        if (m.x < minX) m.x = maxX - Math.random() * 18;
+        if (m.x > maxX) m.x = minX + Math.random() * 18;
+        const alpha = 0.16 + Math.sin(sim.elapsedTime * 2.4 + m.phase) * 0.11;
         if (alpha > 0.04) {
           g.circle(m.x, m.y, m.size);
           g.fill({ color: moteCol, alpha });
@@ -3153,8 +3379,8 @@ export class GameRenderer {
 
     // Base ambient dungeon darkness (+ Seal of Pitch Black deep cathedral darkness!)
     const sealMods = computeSealModifiers(sim.activeSeals);
-    const effectiveDarkness = Math.min(0.92, sim.floor.ambientDarkness + sealMods.darknessBonus);
-    ctx.fillStyle = `rgba(9, 7, 13, ${effectiveDarkness})`;
+    const effectiveDarkness = Math.min(0.92, sim.floor.ambientDarkness + 0.08 + sealMods.darknessBonus);
+    ctx.fillStyle = `rgba(9, 8, 7, ${effectiveDarkness})`;
     ctx.fillRect(0, 0, lw, lh);
 
     // Cut soft warm radial pools for player lantern (+ utevo lux!) and wall torches
@@ -3167,11 +3393,11 @@ export class GameRenderer {
     };
 
     const hasLux = hasStatus(sim.player.statuses, 'light');
-    const playerLightRad = (hasLux ? 340 : 195) * this.zoom * this.lightScale;
+    const playerLightRad = (hasLux ? 350 : 210) * this.zoom * this.lightScale;
     const pl = worldToLight(sim.player.x, sim.player.y);
     const pGrad = ctx.createRadialGradient(pl.x, pl.y, playerLightRad * 0.15, pl.x, pl.y, playerLightRad);
     pGrad.addColorStop(0, 'rgba(0,0,0,1)');
-    pGrad.addColorStop(0.65, 'rgba(0,0,0,0.65)');
+    pGrad.addColorStop(0.68, 'rgba(0,0,0,0.68)');
     pGrad.addColorStop(1, 'rgba(0,0,0,0)');
     ctx.fillStyle = pGrad;
     ctx.beginPath();
@@ -3182,17 +3408,25 @@ export class GameRenderer {
     for (const torch of sim.map.torches) {
       const tl = worldToLight(torch.x, torch.y);
       const flick = 1 + Math.sin(sim.elapsedTime * 9 + torch.flickerPhase) * 0.06;
-      const rad = torch.radius * flick * this.zoom * this.lightScale;
+      const rad = torch.radius * 1.12 * flick * this.zoom * this.lightScale;
       if (tl.x + rad < 0 || tl.x - rad > lw || tl.y + rad < 0 || tl.y - rad > lh) continue;
 
       const tGrad = ctx.createRadialGradient(tl.x, tl.y, rad * 0.1, tl.x, tl.y, rad);
-      tGrad.addColorStop(0, 'rgba(0,0,0,0.92)');
+      tGrad.addColorStop(0, 'rgba(0,0,0,0.95)');
       tGrad.addColorStop(1, 'rgba(0,0,0,0)');
       ctx.fillStyle = tGrad;
       ctx.beginPath();
       ctx.arc(tl.x, tl.y, rad, 0, Math.PI * 2);
       ctx.fill();
     }
+
+    // Subtle Diablo II radial edge vignette deepening screen corners while keeping combat center razor-clear
+    ctx.globalCompositeOperation = 'source-over';
+    const vig = ctx.createRadialGradient(lw * 0.5, lh * 0.5, Math.min(lw, lh) * 0.34, lw * 0.5, lh * 0.5, Math.max(lw, lh) * 0.72);
+    vig.addColorStop(0, 'rgba(9, 8, 7, 0)');
+    vig.addColorStop(1, 'rgba(9, 8, 7, 0.32)');
+    ctx.fillStyle = vig;
+    ctx.fillRect(0, 0, lw, lh);
 
     // Upload updated lightmap texture with slight overscan so zero edge seam ever appears
     this.lightSprite.texture.source.update();
@@ -3204,8 +3438,9 @@ export class GameRenderer {
 
   destroy(): void {
     this.destroyed = true;
-    // Destroy only our bespoke dynamic lightmap texture; preserve shared Assets-managed sprites cleanly!
+    // Destroy only our bespoke dynamic textures; preserve shared Assets-managed sprites cleanly!
     this.lightSprite.texture.destroy(true);
+    this.softGlowTex.destroy(true);
     this.app.destroy(true, { children: true, texture: false });
   }
 }

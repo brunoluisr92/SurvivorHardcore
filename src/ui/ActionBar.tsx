@@ -77,62 +77,63 @@ export function ActionBar({ hud, onTriggerAction }: ActionBarProps) {
         zIndex: 20,
       }}
     >
-      {/* Handcrafted Gold-Trimmed Medieval RPG Hover Tooltip */}
+      {/* Handcrafted Wrought-Iron & Weathered Parchment Hover Tooltip */}
       {tooltip && (
         <div
           className="rpg-gold-frame"
           style={{
             marginBottom: '10px',
-            padding: '8px 12px',
-            width: '320px',
-            backgroundColor: 'rgba(18, 15, 23, 0.97)',
+            padding: '9px 13px',
+            width: '324px',
+            backgroundColor: 'rgba(14, 11, 9, 0.98)',
             pointerEvents: 'none',
             position: 'relative',
           }}
         >
-          <BaroqueCorners size={9} />
+          <BaroqueCorners size={12} />
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '8px' }}>
-            <span style={{ fontFamily: 'var(--font-title)', fontSize: '14px', fontWeight: 700, color: '#fef08a' }}>
+            <span style={{ fontFamily: 'var(--font-title)', fontSize: '14px', fontWeight: 700, color: '#f0d794' }}>
               {tooltip.title}
             </span>
             <span
+              className="rpg-tag-iron"
               style={{
-                fontSize: '9px',
-                padding: '2px 5px',
-                border: `1px solid ${tooltip.tagColor}`,
+                fontSize: '8.5px',
+                padding: '1px 6px',
+                borderColor: tooltip.tagColor,
                 color: tooltip.tagColor,
               }}
             >
               {tooltip.tag}
             </span>
           </div>
-          <div style={{ display: 'flex', flexWrap: 'wrap', gap: '10px', fontSize: '9px', color: '#b5acc2', marginTop: '4px' }}>
+          <div style={{ display: 'flex', flexWrap: 'wrap', gap: '10px', fontSize: '9.5px', color: '#a89982', marginTop: '4px' }}>
             <span>KEY: {tooltip.hotkey}</span>
             {tooltip.manaCost !== undefined && tooltip.manaCost > 0 && (
-              <span style={{ color: '#60a5fa' }}>MANA: {tooltip.manaCost}</span>
+              <span style={{ color: '#7ba7cf' }}>MANA: {tooltip.manaCost}</span>
             )}
             {tooltip.cooldown !== undefined && tooltip.cooldown > 0 && (
-              <span style={{ color: '#d4cedb' }}>CD: {tooltip.cooldown.toFixed(1)}s</span>
+              <span style={{ color: '#c2b49a' }}>CD: {tooltip.cooldown.toFixed(1)}s</span>
             )}
             {tooltip.count !== undefined && (
-              <span style={{ color: '#f0c75e' }}>STOCK: x{tooltip.count}</span>
+              <span style={{ color: '#d4a857' }}>STOCK: x{tooltip.count}</span>
             )}
           </div>
           {tooltip.meta && (
-            <div style={{ fontSize: '9px', color: '#d8b4fe', marginTop: '4px', letterSpacing: '0.3px' }}>
+            <div style={{ fontSize: '9.5px', color: '#c4a1db', marginTop: '4px', letterSpacing: '0.3px' }}>
               {tooltip.meta}
             </div>
           )}
           {tooltip.lockedLevel !== undefined && (
-            <div style={{ fontSize: '9px', color: '#f87171', marginTop: '4px' }}>
+            <div style={{ fontSize: '9.5px', color: '#d46b60', marginTop: '4px' }}>
               LOCKED — Unlocks automatically at Level {tooltip.lockedLevel}
             </div>
           )}
           <div
             style={{
-              fontFamily: 'var(--font-log)',
-              fontSize: '13px',
-              color: '#e2dce9',
+              fontFamily: 'var(--font-lore)',
+              fontSize: '14.5px',
+              color: '#ddd0ba',
               marginTop: '5px',
               lineHeight: 1.3,
             }}
@@ -173,7 +174,7 @@ export function ActionBar({ hud, onTriggerAction }: ActionBarProps) {
             zIndex: 2,
           }}
         >
-          <BaroqueCorners size={10} />
+          <BaroqueCorners size={14} />
         {/* TOP ROW: 8 Vocation Combat Spells (50x50 showcase icons) */}
         <div style={{ display: 'flex', alignItems: 'center', gap: '5px' }}>
           {actionSlots.map((spellId, idx) => (
@@ -189,12 +190,12 @@ export function ActionBar({ hud, onTriggerAction }: ActionBarProps) {
           ))}
         </div>
 
-        {/* Decorative iron divider with central gold stud */}
+        {/* Decorative wrought-iron divider with central brass stud */}
         <div
           style={{
             width: '100%',
             height: '2px',
-            background: 'linear-gradient(90deg, transparent, #4d4559 15%, #c89b3c 50%, #4d4559 85%, transparent)',
+            background: 'linear-gradient(90deg, transparent, #4a3f34 15%, #b88b3d 50%, #4a3f34 85%, transparent)',
           }}
         />
 
@@ -404,7 +405,7 @@ function DockDivider() {
         width: '2px',
         height: '34px',
         margin: '0 3px',
-        background: 'linear-gradient(180deg, transparent, #655b75 30%, #655b75 70%, transparent)',
+        background: 'linear-gradient(180deg, transparent, #5c4e40 30%, #5c4e40 70%, transparent)',
       }}
     />
   );

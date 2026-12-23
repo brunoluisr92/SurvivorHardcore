@@ -61,32 +61,32 @@ function formatTime(sec: number): string {
 }
 
 const STATUS_LABELS: Record<string, { label: string; color: string }> = {
-  magic_shield: { label: 'SHIELD', color: '#3b82f6' },
-  haste: { label: 'HASTE', color: '#38bdf8' },
-  blood_rage: { label: 'RAGE', color: '#ef4444' },
-  iron_guard: { label: 'GUARD', color: '#cbd5e1' },
-  eagle_eye: { label: 'EAGLE EYE', color: '#f59e0b' },
-  radiant_ward: { label: 'WARD', color: '#fde047' },
-  regen: { label: 'REGEN', color: '#34d399' },
-  light: { label: 'LANTERN +8% CRIT', color: '#facc15' },
-  purify_ward: { label: 'PURIFIED', color: '#4ade80' },
-  shrine_fury: { label: 'FURY +20% CRIT', color: '#f97316' },
-  shrine_mana: { label: 'MANA WELL', color: '#38bdf8' },
-  paralyze: { label: 'PARALYZED', color: '#a855f7' },
-  poison: { label: 'POISONED', color: '#4ade80' },
-  burn: { label: 'BURNING', color: '#f97316' },
-  drunk: { label: 'DRUNK', color: '#d97706' },
+  magic_shield: { label: 'SHIELD', color: '#6ba0d4' },
+  haste: { label: 'HASTE', color: '#78b8cf' },
+  blood_rage: { label: 'RAGE', color: '#cf5348' },
+  iron_guard: { label: 'GUARD', color: '#c7bba6' },
+  eagle_eye: { label: 'EAGLE EYE', color: '#d4a857' },
+  radiant_ward: { label: 'WARD', color: '#e6c16c' },
+  regen: { label: 'REGEN', color: '#72b586' },
+  light: { label: 'LANTERN +8% CRIT', color: '#e6c16c' },
+  purify_ward: { label: 'PURIFIED', color: '#72b586' },
+  shrine_fury: { label: 'FURY +20% CRIT', color: '#de8747' },
+  shrine_mana: { label: 'MANA WELL', color: '#78b8cf' },
+  paralyze: { label: 'PARALYZED', color: '#ad84c7' },
+  poison: { label: 'POISONED', color: '#72b586' },
+  burn: { label: 'BURNING', color: '#de8747' },
+  drunk: { label: 'DRUNK', color: '#c98b3a' },
 };
 
 // Clean 6-slot Paper-Doll matching Ashgate Temple 1:1 (zero dead HELM/LEGS slots!)
 const PAPER_DOLL_SLOTS: EquipmentSlot[] = ['amulet', 'ring', 'boots', 'weapon', 'armor', 'shield'];
 
 const RARITY_BORDER: Record<string, string> = {
-  common: '#5c5566',
-  uncommon: '#4ade80',
-  rare: '#60a5fa',
-  epic: '#c084fc',
-  legendary: '#f0c75e',
+  common: '#52473d',
+  uncommon: '#5b9a72',
+  rare: '#5885b3',
+  epic: '#8d63a8',
+  legendary: '#c89b3c',
 };
 
 function computeStatDiffs(candidate: ItemDef, equipped: ItemDef | undefined): Array<{ label: string; delta: number }> {
@@ -208,10 +208,10 @@ export function HudOverlay({
     const scaleX = canvas.width / map.widthTiles;
     const scaleY = canvas.height / map.heightTiles;
 
-    ctx.fillStyle = '#120f17';
+    ctx.fillStyle = '#0c0a09';
     ctx.fillRect(0, 0, canvas.width, canvas.height);
 
-    ctx.fillStyle = '#4c4559';
+    ctx.fillStyle = '#453c33';
     for (let ty = 0; ty < map.heightTiles; ty++) {
       for (let tx = 0; tx < map.widthTiles; tx++) {
         if (map.tiles[ty * map.widthTiles + tx] === TILE_WALL) {
@@ -327,12 +327,13 @@ export function HudOverlay({
                     left: '50%',
                     transform: 'translateX(-50%)',
                     background: levelFlash
-                      ? 'linear-gradient(180deg, #fef08a 0%, #d97706 100%)'
-                      : 'linear-gradient(180deg, #3b3248 0%, #17131e 100%)',
-                    border: '1px solid #f0c75e',
+                      ? 'linear-gradient(180deg, #f0d794 0%, #9e7430 100%)'
+                      : 'linear-gradient(180deg, #2b231d 0%, #110e0c 100%)',
+                    border: '1px solid #b88b3d',
                     padding: isCompactViewport ? '0px 5px' : '1px 7px',
                     fontSize: isCompactViewport ? '8px' : '9px',
-                    color: levelFlash ? '#0c0a0e' : '#fef08a',
+                    fontWeight: 700,
+                    color: levelFlash ? '#0d0b0a' : '#f0d794',
                     whiteSpace: 'nowrap',
                     boxShadow: '0 2px 4px #000',
                   }}
@@ -543,16 +544,16 @@ export function HudOverlay({
             {/* Active Daily Sunken Gauntlet Live Score & Tier Banner */}
             {hud.gauntlet && (
               <div
+                className="rpg-tag-iron"
                 style={{
                   fontSize: '10px',
                   fontWeight: 700,
                   letterSpacing: '0.8px',
                   padding: '3px 12px',
-                  borderRadius: '99px',
-                  background: 'linear-gradient(90deg, rgba(120,53,15,0.92), rgba(180,83,9,0.92), rgba(120,53,15,0.92))',
-                  border: '1px solid #facc15',
-                  color: '#fef08a',
-                  boxShadow: '0 2px 10px rgba(0,0,0,0.75)',
+                  background: 'linear-gradient(90deg, rgba(66,42,16,0.94), rgba(118,74,22,0.94), rgba(66,42,16,0.94))',
+                  borderColor: '#d4a857',
+                  color: '#f0d794',
+                  boxShadow: '0 2px 10px rgba(0,0,0,0.82)',
                 }}
               >
                 ✦ {hud.gauntlet.isOfficial ? 'DAILY GAUNTLET' : 'GAUNTLET PRACTICE'} •{' '}
@@ -561,7 +562,7 @@ export function HudOverlay({
               </div>
             )}
 
-            {/* Active Abyssal Seal Crimson Wax-Seal Pills */}
+            {/* Active Abyssal Seal Crimson Wax-Seal Stamps */}
             {hud.activeSeals.length > 0 && (
               <div style={{ display: 'flex', flexWrap: 'wrap', justifyContent: 'center', gap: '5px' }}>
                 {hud.activeSeals.map((sid) => {
@@ -569,17 +570,16 @@ export function HudOverlay({
                   return (
                     <span
                       key={sid}
+                      className="rpg-tag-iron"
                       title={`${seal.name}: ${seal.penalty} | Twist: ${seal.twist} (+${Math.round(seal.goldBonus * 100)}% Gold, +${Math.round(seal.xpBonus * 100)}% XP, +${Math.round(seal.rareLootBonus * 100)}% Relics)`}
                       style={{
                         fontSize: '9px',
                         fontWeight: 700,
                         letterSpacing: '0.7px',
                         padding: '2px 8px',
-                        borderRadius: '99px',
-                        background: 'linear-gradient(180deg, rgba(127,29,29,0.92) 0%, rgba(55,12,18,0.96) 100%)',
-                        border: `1px solid ${seal.accentColor}`,
-                        color: '#fef08a',
-                        boxShadow: '0 2px 8px rgba(0,0,0,0.7)',
+                        background: 'linear-gradient(180deg, rgba(105,24,20,0.94) 0%, rgba(44,10,9,0.97) 100%)',
+                        borderColor: seal.accentColor,
+                        color: '#f0d794',
                         cursor: 'help',
                       }}
                     >
@@ -787,10 +787,10 @@ export function HudOverlay({
                         top: `${Math.max(40, Math.min(340, hoveredItem.topPx - 20))}px`,
                         width: '264px',
                         padding: '10px 12px',
-                        backgroundColor: 'rgba(15, 11, 21, 0.98)',
+                        backgroundColor: 'rgba(14, 11, 9, 0.98)',
                         pointerEvents: 'none',
                         zIndex: 35,
-                        boxShadow: '0 10px 28px rgba(0,0,0,0.85)',
+                        boxShadow: '0 10px 28px rgba(0,0,0,0.88)',
                       }}
                     >
                       <BaroqueCorners size={8} />
@@ -836,7 +836,7 @@ export function HudOverlay({
                         </div>
                       )}
 
-                      <div style={{ fontFamily: 'var(--font-log)', fontSize: '13px', color: '#e2dce9', marginTop: '6px', lineHeight: 1.3 }}>
+                      <div style={{ fontFamily: 'var(--font-lore)', fontSize: '14px', color: '#ddd0ba', marginTop: '6px', lineHeight: 1.3 }}>
                         {item.description}
                       </div>
 
@@ -904,11 +904,13 @@ export function HudOverlay({
                       top: '-1px',
                       left: '50%',
                       transform: 'translateX(-50%)',
+                      fontFamily: 'var(--font-title)',
                       fontSize: '9px',
-                      color: '#fef08a',
-                      background: '#16121d',
-                      padding: '0 4px',
-                      border: '1px solid #c89b3c',
+                      fontWeight: 700,
+                      color: '#f0d794',
+                      background: '#14110f',
+                      padding: '0 5px',
+                      border: '1px solid #9e7840',
                     }}
                   >
                     N
@@ -920,37 +922,39 @@ export function HudOverlay({
                   <button
                     type="button"
                     onClick={() => setSideTab('gear')}
-                    className={sideTab === 'gear' ? 'rpg-gold-frame' : 'rpg-well'}
+                    className={sideTab === 'gear' ? 'rpg-btn-brass' : 'rpg-btn-iron'}
                     style={{
                       padding: '5px 4px',
+                      fontFamily: 'var(--font-title)',
                       fontSize: '9px',
-                      color: sideTab === 'gear' ? '#fef08a' : '#b5acc2',
-                      cursor: 'pointer',
+                      fontWeight: 700,
+                      letterSpacing: '0.6px',
                       display: 'inline-flex',
                       alignItems: 'center',
                       justifyContent: 'center',
                       gap: '5px',
                     }}
                   >
-                    <SwordIcon size={11} color={sideTab === 'gear' ? '#fef08a' : '#b5acc2'} />
+                    <SwordIcon size={11} color={sideTab === 'gear' ? '#f0d794' : '#a89982'} />
                     GEAR
                   </button>
                   <button
                     type="button"
                     onClick={() => setSideTab('skills')}
-                    className={sideTab === 'skills' ? 'rpg-gold-frame' : 'rpg-well'}
+                    className={sideTab === 'skills' ? 'rpg-btn-brass' : 'rpg-btn-iron'}
                     style={{
                       padding: '5px 4px',
+                      fontFamily: 'var(--font-title)',
                       fontSize: '9px',
-                      color: sideTab === 'skills' ? '#60a5fa' : '#b5acc2',
-                      cursor: 'pointer',
+                      fontWeight: 700,
+                      letterSpacing: '0.6px',
                       display: 'inline-flex',
                       alignItems: 'center',
                       justifyContent: 'center',
                       gap: '5px',
                     }}
                   >
-                    <StarIcon size={11} color={sideTab === 'skills' ? '#60a5fa' : '#b5acc2'} />
+                    <StarIcon size={11} color={sideTab === 'skills' ? '#f0d794' : '#a89982'} />
                     SKILLS
                   </button>
                 </div>
@@ -995,7 +999,7 @@ export function HudOverlay({
                                   style={{ width: '34px', height: '34px', objectFit: 'contain' }}
                                 />
                               ) : (
-                                <span style={{ fontSize: '10px', color: '#8a809c' }}>
+                                <span style={{ fontSize: '9.5px', fontWeight: 700, letterSpacing: '0.5px', color: '#6b5e4f' }}>
                                   {slot.slice(0, 4).toUpperCase()}
                                 </span>
                               )}
@@ -1029,7 +1033,7 @@ export function HudOverlay({
                                       }
                                       onMouseLeave={() => setHoveredItem(null)}
                                       style={{
-                                        background: '#2f2838',
+                                        background: '#1c1713',
                                         border: `1px solid ${RARITY_BORDER[def.rarity]}`,
                                         padding: '4px 6px',
                                         display: 'flex',
@@ -1074,8 +1078,8 @@ export function HudOverlay({
                                   }
                                   onMouseLeave={() => setHoveredItem(null)}
                                   style={{
-                                    background: 'rgba(20,17,24,0.68)',
-                                    border: '1px solid #2b2633',
+                                    background: 'rgba(17, 14, 12, 0.78)',
+                                    border: '1px solid #302922',
                                     padding: '4px 6px',
                                     display: 'flex',
                                     justifyContent: 'space-between',
@@ -1239,9 +1243,9 @@ export function HudOverlay({
                 maxHeight: '116px',
                 overflowY: 'auto',
                 padding: '8px 10px',
-                fontFamily: 'var(--font-ui)',
-                fontSize: '12px',
-                lineHeight: 1.32,
+                fontFamily: 'var(--font-lore)',
+                fontSize: '13.5px',
+                lineHeight: 1.28,
                 pointerEvents: 'auto',
                 maskImage: serverLog.length > 5 ? undefined : 'none',
                 WebkitMaskImage: serverLog.length > 5 ? undefined : 'none',

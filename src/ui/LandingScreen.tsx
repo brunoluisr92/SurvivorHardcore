@@ -40,7 +40,7 @@ export function LandingScreen({
         height: '100dvh',
         overflowX: 'hidden',
         overflowY: 'auto',
-        backgroundColor: '#09070c',
+        backgroundColor: '#070606',
         display: 'flex',
         flexDirection: 'column',
         alignItems: 'center',
@@ -49,7 +49,7 @@ export function LandingScreen({
         gap: '14px',
       }}
     >
-      {/* Full-bleed AI Catacombs Key Art Backdrop */}
+      {/* Full-bleed Dark-Medieval Catacombs Gatehouse Key Art Backdrop */}
       <div
         style={{
           position: 'absolute',
@@ -57,17 +57,17 @@ export function LandingScreen({
           backgroundImage: 'url(/assets/landing_bg.jpg)',
           backgroundSize: 'cover',
           backgroundPosition: 'center',
-          filter: 'brightness(0.62) contrast(1.08)',
+          filter: 'brightness(0.66) contrast(1.06)',
           zIndex: 0,
         }}
       />
-      {/* Cinematic Dark Vignette so Title & Buttons pop cleanly */}
+      {/* Cinematic Soot-Iron Vignette so Title & Buttons pop cleanly */}
       <div
         style={{
           position: 'absolute',
           inset: 0,
           background:
-            'radial-gradient(ellipse at 50% 42%, rgba(12,9,16,0.18) 0%, rgba(10,7,14,0.72) 68%, rgba(7,5,10,0.96) 100%)',
+            'radial-gradient(ellipse at 50% 42%, rgba(12,9,7,0.18) 0%, rgba(9,7,6,0.74) 68%, rgba(6,5,5,0.96) 100%)',
           zIndex: 1,
         }}
       />
@@ -78,44 +78,45 @@ export function LandingScreen({
         style={{
           position: 'relative',
           zIndex: 2,
-          padding: '7px 14px',
+          padding: '7px 16px',
           display: 'flex',
           alignItems: 'center',
           justifyContent: 'center',
           flexWrap: 'wrap',
           gap: '6px 14px',
           maxWidth: 'calc(100vw - 24px)',
-          fontSize: '10px',
-          backgroundColor: 'rgba(18, 15, 23, 0.88)',
+          fontSize: '10.5px',
+          letterSpacing: '0.6px',
+          backgroundColor: 'rgba(13, 11, 9, 0.92)',
         }}
       >
-        <span style={{ color: '#c4bcd0' }}>
+        <span style={{ color: '#b8aa92' }}>
           HERO:{' '}
-          <strong style={{ color: '#86efac' }}>
+          <strong style={{ color: '#ebe1cd' }}>
             {activeChar
               ? `${activeChar.name} (Lv.${activeChar.level} ${activeChar.vocationId.toUpperCase()})`
               : 'NEW ADVENTURER'}
           </strong>
         </span>
-        <span style={{ color: '#5c5566' }}>|</span>
-        <span style={{ color: '#c4bcd0' }}>
-          DEPOT GOLD: <strong style={{ color: 'var(--ui-gold-bright)' }}>{depot.gold} gp</strong>
+        <span style={{ color: '#7a5d32', fontSize: '8px' }}>◆</span>
+        <span style={{ color: '#b8aa92' }}>
+          DEPOT GOLD: <strong style={{ color: 'var(--ui-gold-bright)' }}>{depot.gold.toLocaleString()} gp</strong>
         </span>
-        <span style={{ color: '#5c5566' }}>|</span>
-        <span style={{ color: '#c4bcd0' }}>
-          STASHED ITEMS: <strong style={{ color: '#f8fafc' }}>{depot.stash.reduce((a, s) => a + s.count, 0)}</strong>
+        <span style={{ color: '#7a5d32', fontSize: '8px' }}>◆</span>
+        <span style={{ color: '#b8aa92' }}>
+          STASHED ITEMS: <strong style={{ color: '#ebe1cd' }}>{depot.stash.reduce((a, s) => a + s.count, 0)}</strong>
         </span>
         {bestRun && (
           <>
-            <span style={{ color: '#5c5566' }}>|</span>
-            <span style={{ color: '#c4bcd0' }}>
-              BEST RUN: <strong style={{ color: '#4ade80' }}>LV.{bestRun.level} ({bestRun.kills} KILLS)</strong>
+            <span style={{ color: '#7a5d32', fontSize: '8px' }}>◆</span>
+            <span style={{ color: '#b8aa92' }}>
+              BEST RUN: <strong style={{ color: '#72b586' }}>LV.{bestRun.level} ({bestRun.kills} KILLS)</strong>
             </span>
           </>
         )}
       </div>
 
-      {/* CENTER: Iconic Gold-Crest Title + Hero Duo Preview + Primary CTAs */}
+      {/* CENTER: Iconic Burnished-Brass Crest Title + Primary CTAs */}
       <div
         style={{
           position: 'relative',
@@ -129,10 +130,12 @@ export function LandingScreen({
       >
         <div
           style={{
-            fontSize: '10px',
-            letterSpacing: '4px',
-            color: '#f59e3d',
-            textShadow: '2px 2px 0 #09070c',
+            fontFamily: 'var(--font-title)',
+            fontSize: '11px',
+            fontWeight: 700,
+            letterSpacing: '4.5px',
+            color: '#d4a857',
+            textShadow: '0 2px 6px #060505',
             marginBottom: '6px',
           }}
         >
@@ -143,15 +146,15 @@ export function LandingScreen({
           className="rpg-landing-title"
           style={{
             fontFamily: 'var(--font-title)',
-            fontSize: 'clamp(32px, 5.8vw, 68px)',
-            fontWeight: 900,
+            fontSize: 'clamp(32px, 5.8vw, 66px)',
+            fontWeight: 800,
             letterSpacing: '4px',
             margin: 0,
             lineHeight: 1.04,
-            background: 'linear-gradient(180deg, #fff3c4 0%, #f0c75e 48%, #a6731f 100%)',
+            background: 'linear-gradient(180deg, #f7ebd0 0%, #d4a857 52%, #875e25 100%)',
             WebkitBackgroundClip: 'text',
             WebkitTextFillColor: 'transparent',
-            filter: 'drop-shadow(0 5px 0 #09070c) drop-shadow(0 12px 24px rgba(0,0,0,0.9))',
+            filter: 'drop-shadow(0 4px 0 #070606) drop-shadow(0 12px 26px rgba(0,0,0,0.94))',
           }}
         >
           SURVIVOR HARDCORE
@@ -160,27 +163,29 @@ export function LandingScreen({
         <div
           className="rpg-landing-divider"
           style={{
-            width: '320px',
+            width: '340px',
             maxWidth: '75vw',
-            height: '3px',
+            height: '2px',
             margin: '12px 0 14px',
-            background: 'linear-gradient(90deg, transparent, #c89b3c 25%, #fef08a 50%, #c89b3c 75%, transparent)',
+            background: 'linear-gradient(90deg, transparent, #7d5b28 22%, #e6c16c 50%, #7d5b28 78%, transparent)',
           }}
         />
 
         <p
           className="rpg-landing-subtitle"
           style={{
-            fontFamily: 'var(--font-log)',
+            fontFamily: 'var(--font-lore)',
             fontSize: '20px',
-            color: '#f3eef9',
-            textShadow: '0 2px 6px #000, 1px 1px 0 #09070c',
+            fontWeight: 500,
+            color: '#e8dec9',
+            textShadow: '0 2px 6px #000',
             margin: '0 0 22px',
-            padding: '8px 18px',
+            padding: '9px 22px',
             maxWidth: '660px',
-            lineHeight: 1.24,
-            background: 'radial-gradient(ellipse at center, rgba(10, 7, 16, 0.78) 0%, rgba(10, 7, 16, 0.45) 75%, transparent 100%)',
-            borderRadius: '6px',
+            lineHeight: 1.28,
+            background: 'linear-gradient(90deg, transparent 0%, rgba(12, 10, 8, 0.82) 18%, rgba(12, 10, 8, 0.82) 82%, transparent 100%)',
+            borderTop: '1px solid rgba(158, 120, 64, 0.25)',
+            borderBottom: '1px solid rgba(158, 120, 64, 0.25)',
           }}
         >
           Body-blocking swarms, 2-target shield breaks, and Dragon fire waves. Manage your Mana,
@@ -192,23 +197,19 @@ export function LandingScreen({
           <button
             type="button"
             onClick={onEnterTemple}
-            className="rpg-gold-frame rpg-cta"
+            className="rpg-btn-crimson rpg-cta"
             style={{
-              padding: '15px 32px',
-              background: 'linear-gradient(180deg, #a82020 0%, #661010 100%)',
-              color: '#fef08a',
+              padding: '14px 32px',
               fontFamily: 'var(--font-title)',
               fontSize: '14px',
               fontWeight: 700,
-              letterSpacing: '1.6px',
-              cursor: 'pointer',
+              letterSpacing: '1.8px',
               display: 'inline-flex',
               alignItems: 'center',
               gap: '9px',
-              boxShadow: '0 0 28px rgba(201, 42, 42, 0.45), 0 8px 22px rgba(0,0,0,0.9)',
             }}
           >
-            <SwordIcon size={16} color="#fef08a" />
+            <SwordIcon size={16} color="#f0d794" />
             {activeChar ? 'ENTER ASHGATE TEMPLE' : 'CREATE CHARACTER'}
           </button>
 
@@ -216,16 +217,14 @@ export function LandingScreen({
           <button
             type="button"
             onClick={onOpenCharacters}
-            className="rpg-frame rpg-cta"
+            className="rpg-btn-iron rpg-cta"
             style={{
-              padding: '15px 22px',
-              background: 'linear-gradient(180deg, #2d253a 0%, #17121f 100%)',
-              color: '#f3d078',
+              padding: '14px 22px',
+              color: '#e6c16c',
               fontFamily: 'var(--font-title)',
               fontSize: '12px',
               fontWeight: 700,
-              letterSpacing: '1.2px',
-              cursor: 'pointer',
+              letterSpacing: '1.3px',
             }}
           >
             HEROES ({depot.characters.length})
@@ -235,16 +234,14 @@ export function LandingScreen({
           <button
             type="button"
             onClick={onQuickDescend}
-            className="rpg-frame rpg-cta"
+            className="rpg-btn-iron rpg-cta"
             style={{
-              padding: '15px 22px',
-              background: 'linear-gradient(180deg, #2c2636 0%, #17131e 100%)',
-              color: '#e2dce9',
+              padding: '14px 22px',
+              color: '#ebe1cd',
               fontFamily: 'var(--font-title)',
               fontSize: '12px',
               fontWeight: 700,
-              letterSpacing: '1px',
-              cursor: 'pointer',
+              letterSpacing: '1.1px',
             }}
           >
             {activeChar
@@ -259,34 +256,29 @@ export function LandingScreen({
           onClick={onOpenDailyGauntlet}
           className="rpg-gold-frame rpg-cta"
           style={{
-            marginTop: '12px',
+            marginTop: '14px',
             padding: '10px 20px',
-            background: 'linear-gradient(90deg, rgba(120,53,15,0.78) 0%, rgba(30,20,38,0.94) 50%, rgba(120,53,15,0.78) 100%)',
-            color: '#fef08a',
+            background: 'linear-gradient(90deg, rgba(66,42,16,0.88) 0%, rgba(19,15,12,0.96) 50%, rgba(66,42,16,0.88) 100%)',
+            color: '#f0d794',
             cursor: 'pointer',
             display: 'inline-flex',
             alignItems: 'center',
             gap: '10px',
             flexWrap: 'wrap',
             justifyContent: 'center',
-            boxShadow: '0 6px 20px rgba(0,0,0,0.78)',
           }}
         >
-          <span style={{ fontFamily: 'var(--font-title)', fontSize: '12.5px', fontWeight: 700, letterSpacing: '1.2px', color: '#facc15', display: 'inline-flex', alignItems: 'center', gap: '6px' }}>
-            {hasCrown ? <CrownIcon size={14} color="#facc15" /> : <StarIcon size={12} color="#facc15" />} DAILY SUNKEN GAUNTLET
+          <span style={{ fontFamily: 'var(--font-title)', fontSize: '12.5px', fontWeight: 700, letterSpacing: '1.3px', color: '#e6c16c', display: 'inline-flex', alignItems: 'center', gap: '6px' }}>
+            {hasCrown ? <CrownIcon size={14} color="#e6c16c" /> : <StarIcon size={12} color="#e6c16c" />} DAILY SUNKEN GAUNTLET
           </span>
-          <span style={{ fontSize: '11.5px', color: '#e2dce9' }}>
-            {dailySpec.title} • <strong style={{ color: dailyVoc.accentColor }}>Lv.{dailySpec.startingLevel} {dailyVoc.name}</strong>
+          <span style={{ fontSize: '12px', color: '#d4c6ae' }}>
+            {dailySpec.title} • <strong style={{ color: '#ebe1cd' }}>Lv.{dailySpec.startingLevel} {dailyVoc.name}</strong>
           </span>
           <span
+            className="rpg-tag-iron"
             style={{
-              fontSize: '9.5px',
-              fontWeight: 700,
-              padding: '2px 7px',
-              borderRadius: '99px',
-              background: officialAvailable ? 'rgba(74,222,128,0.2)' : 'rgba(96,165,250,0.2)',
-              border: `1px solid ${officialAvailable ? '#4ade80' : '#60a5fa'}`,
-              color: officialAvailable ? '#86efac' : '#93c5fd',
+              borderColor: officialAvailable ? '#5b9a72' : '#5885b3',
+              color: officialAvailable ? '#9ed4ae' : '#9cc2e3',
             }}
           >
             {officialAvailable ? 'OFFICIAL ATTEMPT READY' : `PRACTICE • ${depot.dailyGauntlet.officialScore.toLocaleString()} PTS`}
@@ -311,20 +303,23 @@ export function LandingScreen({
           {
             title: '2-TARGET SHIELD BREAK',
             body: 'Get boxed in by 3+ monsters and your shield shatters. Carve escape lanes with Arcane Walls.',
-            accent: '#ef4444',
-            icon: <ShieldIcon size={12} color="#ef4444" />,
+            accent: '#c84b3e',
+            variant: 'blood' as const,
+            icon: <ShieldIcon size={12} color="#c84b3e" />,
           },
           {
             title: 'FOUR DISTINCT VOCATIONS',
             body: 'Master Knight cleaves, Paladin spears, Sorcerer storms, or Druid Frost & Briar Walls.',
-            accent: '#60a5fa',
-            icon: <SwordIcon size={12} color="#60a5fa" />,
+            accent: '#7ba7cf',
+            variant: 'iron' as const,
+            icon: <SwordIcon size={12} color="#7ba7cf" />,
           },
           {
             title: 'HARDCORE EXTRACTION STAKES',
             body: 'Slay Raid Bosses across 4 Floors and extract relics to your Depot—or die without an Amulet of Loss.',
-            accent: '#f0c75e',
-            icon: <StarIcon size={12} color="#f0c75e" />,
+            accent: '#d4a857',
+            variant: 'brass' as const,
+            icon: <StarIcon size={12} color="#d4a857" />,
           },
         ].map((card) => (
           <div
@@ -332,16 +327,16 @@ export function LandingScreen({
             className="rpg-iron-panel"
             style={{
               position: 'relative',
-              padding: '10px 14px',
-              backgroundColor: 'rgba(16, 13, 22, 0.9)',
+              padding: '12px 15px',
+              backgroundColor: 'rgba(13, 11, 9, 0.94)',
             }}
           >
-            <BaroqueCorners size={7} color={card.accent} />
-            <div style={{ fontSize: '10px', color: card.accent, marginBottom: '4px', display: 'flex', alignItems: 'center', gap: '6px' }}>
+            <BaroqueCorners size={12} variant={card.variant} color={card.accent} />
+            <div style={{ fontFamily: 'var(--font-title)', fontSize: '11.5px', fontWeight: 700, letterSpacing: '0.9px', color: card.accent, marginBottom: '5px', display: 'flex', alignItems: 'center', gap: '6px' }}>
               {card.icon}
               <span>{card.title}</span>
             </div>
-            <div style={{ fontFamily: 'var(--font-log)', fontSize: '15px', color: '#c4bcd0', lineHeight: 1.15 }}>
+            <div style={{ fontFamily: 'var(--font-lore)', fontSize: '15.5px', color: '#c2b49a', lineHeight: 1.24 }}>
               {card.body}
             </div>
           </div>

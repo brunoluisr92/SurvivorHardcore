@@ -57,12 +57,12 @@ export const SANCTUARY_STATIONS: SanctuaryStationZone[] = [
     id: 'forge',
     label: 'TEMPLE FORGE',
     sublabel: '[E] Vorak • Salvage & Imbue',
-    x: 266,
-    y: 214,
-    labelX: 258,
-    labelY: 146,
-    radius: 66,
-    accent: 0xfb923c,
+    x: 268,
+    y: 224,
+    labelX: 256,
+    labelY: 112,
+    radius: 68,
+    accent: 0xde8747,
   },
   {
     id: 'blessings',
@@ -73,18 +73,18 @@ export const SANCTUARY_STATIONS: SanctuaryStationZone[] = [
     labelX: 814,
     labelY: 96,
     radius: 76,
-    accent: 0xf59e0b,
+    accent: 0xd4a857,
   },
   {
     id: 'gauntlet',
     label: 'GAUNTLET OBELISK',
     sublabel: '[E] Daily Seed & Haunted Ghosts',
-    x: 734,
-    y: 446,
-    labelX: 766,
-    labelY: 492,
-    radius: 68,
-    accent: 0xfacc15,
+    x: 738,
+    y: 452,
+    labelX: 748,
+    labelY: 500,
+    radius: 70,
+    accent: 0xd4a857,
   },
   {
     id: 'stairs',
@@ -361,13 +361,13 @@ export class SanctuaryRenderer {
       const lbl = new Text({
         text: st.label,
         style: new TextStyle({
-          fontFamily: 'Almendra, Georgia, serif',
-          fontSize: 12,
+          fontFamily: 'Cinzel, Georgia, serif',
+          fontSize: 11.5,
           fontWeight: '700',
-          fill: '#fef08a',
-          stroke: { color: '#09070c', width: 3 },
+          fill: '#ebe1cd',
+          stroke: { color: '#090807', width: 3.2 },
           align: 'center',
-          letterSpacing: 0.7,
+          letterSpacing: 1.0,
         }),
       });
       lbl.anchor.set(0.5);
@@ -376,6 +376,39 @@ export class SanctuaryRenderer {
       this.labelLayer.addChild(bg);
       this.labelLayer.addChild(lbl);
       this.stationPrompts.set(st.id, { bg, text: lbl });
+    }
+
+    // Physical Y-Sorted Cathedral Station Landmarks: Molten Temple Forge & Sunken Gauntlet Obelisk!
+    if (this.sprites.templeForgeAnvil) {
+      const forgeWrap = new Container();
+      const shadow = new Graphics();
+      shadow.ellipse(0, 6, 46, 15);
+      shadow.fill({ color: 0x070606, alpha: 0.62 });
+      const sp = new Sprite(this.sprites.templeForgeAnvil);
+      sp.anchor.set(0.5, 0.84);
+      const sc = 98 / Math.max(1, sp.texture.height);
+      sp.scale.set(sc);
+      forgeWrap.addChild(shadow, sp);
+      forgeWrap.x = 228;
+      forgeWrap.y = 212;
+      forgeWrap.zIndex = 212;
+      this.ySortedLayer.addChild(forgeWrap);
+    }
+
+    if (this.sprites.gauntletObelisk) {
+      const obWrap = new Container();
+      const shadow = new Graphics();
+      shadow.ellipse(0, 4, 30, 11);
+      shadow.fill({ color: 0x070606, alpha: 0.64 });
+      const sp = new Sprite(this.sprites.gauntletObelisk);
+      sp.anchor.set(0.5, 0.88);
+      const sc = 112 / Math.max(1, sp.texture.height);
+      sp.scale.set(sc);
+      obWrap.addChild(shadow, sp);
+      obWrap.x = 744;
+      obWrap.y = 450;
+      obWrap.zIndex = 450;
+      this.ySortedLayer.addChild(obWrap);
     }
 
     // Player Hero Container + Contact Shadow + Cloak/Promotion Aura + Crisp Inter Nameplate
@@ -548,17 +581,19 @@ export class SanctuaryRenderer {
             ? this.sprites.priestess_lyssa
             : peer.id === 'npc_aldric'
               ? this.sprites.merchant_aldric
-              : this.getVocTex(peer.vocationId);
+              : peer.id === 'npc_vorak'
+                ? this.sprites.blacksmith_vorak
+                : this.getVocTex(peer.vocationId);
         const sprite = new Sprite(peerTex);
         sprite.anchor.set(0.5, 0.86);
         const nameTag = new Text({
           text: peer.title ? `${peer.name}\n<${peer.title}>` : peer.name,
           style: new TextStyle({
-            fontFamily: peer.isNpc ? 'Almendra, Georgia, serif' : 'Plus Jakarta Sans, system-ui, sans-serif',
-            fontSize: peer.isNpc ? 12 : 10,
+            fontFamily: peer.isNpc ? 'Cinzel, Georgia, serif' : 'Plus Jakarta Sans, system-ui, sans-serif',
+            fontSize: peer.isNpc ? 11 : 10,
             fontWeight: '700',
-            fill: peer.isNpc ? '#f3d078' : peer.isRemotePlayer ? '#86efac' : '#93c5fd',
-            stroke: { color: '#09070c', width: 3.5 },
+            fill: peer.isNpc ? '#e4d5bc' : peer.isRemotePlayer ? '#72b586' : '#7ba7cf',
+            stroke: { color: '#090807', width: 3.5 },
             align: 'center',
           }),
         });
@@ -610,22 +645,22 @@ export class SanctuaryRenderer {
 
       vis.halo.clear();
       if (peer.isNpc) {
-        const np = 0.32 + Math.sin(this.elapsed * 3.2) * 0.14;
-        vis.halo.ellipse(0, 2, 26, 10);
+        const np = 0.28 + Math.sin(this.elapsed * 3.2) * 0.12;
+        vis.halo.ellipse(0, 2, 24, 9);
         vis.halo.stroke({
-          color: peer.id === 'npc_lyssa' ? 0xf59e0b : 0x4ade80,
-          width: 1.5,
+          color: peer.id === 'npc_lyssa' ? 0xd4a857 : peer.id === 'npc_vorak' ? 0xc85319 : 0x5b9a72,
+          width: 1.4,
           alpha: np,
         });
       } else if (peer.isPromoted) {
         const gp2 = 0.55 + Math.sin(this.elapsed * 4.5) * 0.2;
         vis.halo.ellipse(0, 2, 23, 9.5);
-        vis.halo.stroke({ color: 0xf0c75e, width: 1.8, alpha: gp2 });
+        vis.halo.stroke({ color: 0xd4a857, width: 1.8, alpha: gp2 });
       }
 
       if (peer.speechText && peer.speechRemaining > 0) {
-        // Keep Merchant Aldric's bark cleanly below his counter so it NEVER overlaps Priestess Lyssa!
-        const flipBelow = peer.y < 215 || peer.id === 'npc_aldric';
+        // Keep Merchant Aldric & Blacksmith Vorak barks cleanly below their stations so they never clip plaques!
+        const flipBelow = peer.y < 230 || peer.id === 'npc_aldric' || peer.id === 'npc_vorak';
         const hasTitle = Boolean(peer.title);
         const bubbleY = flipBelow ? 18 : peer.isNpc ? -94 : hasTitle ? -92 : -82;
         vis.speechText.anchor.set(0.5, flipBelow ? 0 : 1);
@@ -664,9 +699,9 @@ export class SanctuaryRenderer {
     for (const st of SANCTUARY_STATIONS) {
       const active = nearest?.id === st.id;
       const pulse = 0.65 + Math.sin(this.elapsed * 4.2) * 0.25;
-      rg.ellipse(st.x, st.y + 4, active ? 42 : 30, active ? 16 : 11);
-      rg.fill({ color: st.accent, alpha: active ? 0.18 : 0.06 * pulse });
-      rg.stroke({ color: st.accent, width: active ? 2.4 : 1.3, alpha: active ? 0.95 : 0.42 * pulse });
+      rg.ellipse(st.x, st.y + 4, active ? 42 : 28, active ? 16 : 10);
+      rg.fill({ color: st.accent, alpha: active ? 0.16 : 0.03 * pulse });
+      rg.stroke({ color: st.accent, width: active ? 2.2 : 1.1, alpha: active ? 0.92 : 0.22 * pulse });
 
       const entry = this.stationPrompts.get(st.id);
       if (entry) {
@@ -675,12 +710,12 @@ export class SanctuaryRenderer {
         entry.bg.clear();
         const pw = b.width + 18;
         const ph = b.height + 8;
-        entry.bg.roundRect(st.labelX - pw / 2, st.labelY - ph / 2, pw, ph, 4);
-        entry.bg.fill({ color: 0x0b0811, alpha: active ? 0.9 : 0.72 });
+        entry.bg.roundRect(st.labelX - pw / 2, st.labelY - ph / 2, pw, ph, 2);
+        entry.bg.fill({ color: 0x0d0b0a, alpha: active ? 0.94 : 0.78 });
         entry.bg.stroke({
-          color: active ? st.accent : 0xc89b3c,
+          color: active ? st.accent : 0x7c5e32,
           width: active ? 1.6 : 1,
-          alpha: active ? 0.95 : 0.65,
+          alpha: active ? 0.95 : 0.72,
         });
       }
     }
@@ -704,17 +739,17 @@ export class SanctuaryRenderer {
       }
     }
 
-    // Subtle warm shimmer halos on twin Catacombs burning braziers + NW Forge hearth + SE Gauntlet obelisk
+    // Warm shimmer halos on twin Catacombs braziers + NW Forge hearth coals + SE Gauntlet obelisk runes
     for (const [bx, by, outerCol, innerCol] of [
-      [396, 496, 0xf97316, 0xfef08a],
-      [628, 496, 0xf97316, 0xfef08a],
-      [266, 210, 0xfb923c, 0xfef08a],
-      [734, 444, 0xfacc15, 0xfef9c3],
+      [396, 496, 0xc85319, 0xf2a649],
+      [628, 496, 0xc85319, 0xf2a649],
+      [220, 178, 0xc85319, 0xf2a649],
+      [744, 412, 0xd4a857, 0xfef08a],
     ] as Array<[number, number, number, number]>) {
       const f = 1 + Math.sin(this.elapsed * 9 + bx) * 0.12;
-      ag.circle(bx, by, 20 * f);
-      ag.fill({ color: outerCol, alpha: 0.14 });
-      ag.circle(bx, by, 9 * f);
+      ag.circle(bx, by, 18 * f);
+      ag.fill({ color: outerCol, alpha: 0.15 });
+      ag.circle(bx, by, 8 * f);
       ag.fill({ color: innerCol, alpha: 0.22 });
     }
 
@@ -747,7 +782,7 @@ export class SanctuaryRenderer {
     const ctx = this.lightCtx;
     ctx.globalCompositeOperation = 'source-over';
     ctx.clearRect(0, 0, lw, lh);
-    ctx.fillStyle = 'rgba(10, 7, 16, 0.26)';
+    ctx.fillStyle = 'rgba(9, 8, 7, 0.36)';
     ctx.fillRect(0, 0, lw, lh);
     ctx.globalCompositeOperation = 'destination-out';
 

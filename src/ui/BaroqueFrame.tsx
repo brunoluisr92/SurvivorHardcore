@@ -1,17 +1,33 @@
 import { useEffect, useState } from 'react';
 
 /**
- * Sculpted Baroque medieval RPG decorative overlays:
- * 1) Forged-gold corner filigree clasps (`BaroqueCorners`)
- * 2) Liquid Crimson HP & Sapphire Mana Orbs (`VitalOrb`) inspired by Diablo II x Tibia
+ * Sculpted Dark-Medieval RPG decorative overlays:
+ * 1) Forged wrought-iron & riveted oxidized-brass corner clasps (`BaroqueCorners`)
+ * 2) Cast-iron clawed Liquid Crimson HP & Sapphire Mana Orbs (`VitalOrb`)
  */
-export function BaroqueCorners({ color = '#f0c75e', size = 10 }: { color?: string; size?: number }) {
+export function BaroqueCorners({
+  color,
+  size = 16,
+  variant = 'brass',
+}: {
+  color?: string;
+  size?: number;
+  variant?: 'brass' | 'iron' | 'blood';
+}) {
+  const palette =
+    variant === 'blood'
+      ? { primary: color ?? '#b84237', hi: '#e8a28e', dark: '#3d1210', rivet: '#d4a857' }
+      : variant === 'iron'
+        ? { primary: color ?? '#7d6e5f', hi: '#b8a895', dark: '#211c18', rivet: '#9e7840' }
+        : { primary: color ?? '#b88b3d', hi: '#f0d794', dark: '#453116', rivet: '#f0d794' };
+
+  const renderSize = Math.max(12, size);
   const cornerStyle = (pos: 'tl' | 'tr' | 'bl' | 'br'): React.CSSProperties => ({
     position: 'absolute',
-    width: `${size}px`,
-    height: `${size}px`,
+    width: `${renderSize}px`,
+    height: `${renderSize}px`,
     pointerEvents: 'none',
-    zIndex: 5,
+    zIndex: 6,
     top: pos.startsWith('t') ? '-2px' : undefined,
     bottom: pos.startsWith('b') ? '-2px' : undefined,
     left: pos.endsWith('l') ? '-2px' : undefined,
@@ -29,16 +45,19 @@ export function BaroqueCorners({ color = '#f0c75e', size = 10 }: { color?: strin
   return (
     <>
       {(['tl', 'tr', 'bl', 'br'] as const).map((pos) => (
-        <svg
-          key={pos}
-          viewBox="0 0 12 12"
-          shapeRendering="crispEdges"
-          style={cornerStyle(pos)}
-        >
-          <rect x="0" y="0" width="10" height="2" fill={color} />
-          <rect x="0" y="0" width="2" height="10" fill={color} />
-          <rect x="2" y="2" width="3" height="3" fill="#fef08a" />
-          <rect x="3" y="3" width="1" height="1" fill="#7c5215" />
+        <svg key={pos} viewBox="0 0 22 22" style={cornerStyle(pos)}>
+          {/* Outer dark iron silhouette */}
+          <path d="M0 0 H18 L15 3 H5 L3 5 V15 L0 18 Z" fill="#090706" />
+          {/* Forged metal L-bracket */}
+          <path d="M1 1 H16 L13.5 3.5 H4.5 L3.5 4.5 V13.5 L1 16 Z" fill={palette.primary} />
+          {/* Top-left burnished specular ridge */}
+          <path d="M1.5 1.5 H14.5 L13.5 2.5 H3.5 L2.5 3.5 V13.5 L1.5 14.5 Z" fill={palette.hi} opacity="0.65" />
+          {/* Riveted diamond clasp stud */}
+          <polygon points="5.5,2.5 8.5,5.5 5.5,8.5 2.5,5.5" fill={palette.dark} />
+          <polygon points="5.5,3.4 7.6,5.5 5.5,7.6 3.4,5.5" fill={palette.rivet} />
+          <circle cx="5.5" cy="5.5" r="0.9" fill={palette.dark} />
+          {/* Inner spear filigree prong */}
+          <path d="M9 9 L12.5 9 L9 12.5 Z" fill={palette.primary} opacity="0.78" />
         </svg>
       ))}
     </>
@@ -150,33 +169,71 @@ export function VitalOrb({
               justifyContent: 'center',
               pointerEvents: 'none',
               zIndex: 2,
-              textShadow: '1px 1px 0 #000, -1px -1px 0 #000, 0 2px 4px #000',
+              textShadow: '0 1px 0 #000, 0 2px 5px #000, 1px 0 2px #000, -1px 0 2px #000',
             }}
           >
-            <span style={{ fontSize: '11px', color: '#ffffff', lineHeight: 1.05 }}>
+            <span
+              style={{
+                fontSize: size >= 80 ? '15px' : '12px',
+                fontWeight: 800,
+                color: '#f5ebd6',
+                lineHeight: 1.0,
+              }}
+            >
               {current}
             </span>
-            <span style={{ fontSize: '8px', color: isHp ? '#fecaca' : '#bfdbfe', opacity: 0.92 }}>
+            <span
+              style={{
+                fontSize: size >= 80 ? '10px' : '8.5px',
+                fontWeight: 600,
+                color: isHp ? '#f2bdb8' : '#b7d4f2',
+                opacity: 0.92,
+                marginTop: '1px',
+              }}
+            >
               / {max}
             </span>
           </div>
         </div>
+
+        {/* Cast-Iron & Brass Cardinal Claw Studs */}
+        <svg
+          viewBox="0 0 100 100"
+          style={{
+            position: 'absolute',
+            inset: '-2px',
+            width: 'calc(100% + 4px)',
+            height: 'calc(100% + 4px)',
+            pointerEvents: 'none',
+            zIndex: 3,
+          }}
+        >
+          {[0, 90, 180, 270].map((deg) => (
+            <g key={deg} transform={`rotate(${deg} 50 50)`}>
+              <polygon points="46,1 54,1 52,7 48,7" fill="#171310" stroke="#9e7840" strokeWidth="0.9" />
+              <circle cx="50" cy="4" r="1.3" fill="#e6c16c" />
+            </g>
+          ))}
+        </svg>
       </div>
 
-      {/* Forged Bottom Brass Nameplate */}
+      {/* Forged Soot-Iron Bottom Nameplate */}
       <div
         style={{
           position: 'absolute',
-          bottom: '-5px',
+          bottom: '-6px',
           left: '50%',
           transform: 'translateX(-50%)',
-          background: 'linear-gradient(180deg, #3b3248 0%, #14101a 100%)',
-          border: `1px solid ${isHp ? '#ef4444' : arcaneShieldActive ? '#60a5fa' : '#c89b3c'}`,
-          padding: '1px 7px',
-          fontSize: '8px',
-          color: isHp ? '#fca5a5' : arcaneShieldActive ? '#bae6fd' : '#93c5fd',
-          letterSpacing: '1px',
-          boxShadow: '0 2px 5px #000',
+          background: 'linear-gradient(180deg, #2b241e 0%, #110e0c 100%)',
+          border: `1px solid ${isHp ? '#9e322a' : arcaneShieldActive ? '#5a94c9' : '#9e7840'}`,
+          borderRadius: '2px',
+          padding: '1px 8px',
+          fontFamily: 'var(--font-title)',
+          fontSize: '8.5px',
+          fontWeight: 700,
+          color: isHp ? '#e8b3ab' : arcaneShieldActive ? '#cfe5f7' : '#d9c6a0',
+          letterSpacing: '1.1px',
+          boxShadow: 'inset 0 1px 0 rgba(240,215,148,0.18), 0 2px 6px #000',
           zIndex: 4,
           whiteSpace: 'nowrap',
         }}

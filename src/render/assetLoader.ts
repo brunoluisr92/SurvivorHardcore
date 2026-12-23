@@ -43,13 +43,19 @@ export interface SpriteBundle {
   abyssal_overlord: Texture;
   abyssal_overlord_attack: Texture;
   propBarrel: Texture | null;
+  propCrateCluster: Texture | null;
+  propRubbleUrns: Texture | null;
   propCursedChest: Texture | null;
   propTombstone: Texture | null;
   propTombstoneConsecrated: Texture | null;
   propShrineHeal: Texture | null;
+  propShrineMana: Texture | null;
   propShrineFury: Texture | null;
   priestess_lyssa: Texture;
   merchant_aldric: Texture;
+  blacksmith_vorak: Texture;
+  templeForgeAnvil: Texture | null;
+  gauntletObelisk: Texture | null;
   cathedralBg: Texture | null;
   tileFloor: Texture;
   tileMoss: Texture;
@@ -65,17 +71,29 @@ export interface SpriteBundle {
   tileGrateSanctum: Texture;
   tileWallSanctum: Texture;
   tileFloorHd: Texture | null;
+  tileFloorCatacombsVarBHd: Texture | null;
   tileWallHd: Texture | null;
+  tileWallCapCatacombsHd: Texture | null;
   tileFloorNecropolisHd: Texture | null;
+  tileFloorNecropolisVarBHd: Texture | null;
   tileWallNecropolisHd: Texture | null;
+  tileWallCapNecropolisHd: Texture | null;
   tileFloorCalderaHd: Texture | null;
+  tileFloorCalderaVarBHd: Texture | null;
   tileWallCalderaHd: Texture | null;
+  tileWallCapCalderaHd: Texture | null;
   tileFloorSanctumHd: Texture | null;
+  tileFloorSanctumVarBHd: Texture | null;
   tileWallSanctumHd: Texture | null;
+  tileWallCapSanctumHd: Texture | null;
   tileBrazierHd: Texture | null;
   tileStairsDownHd: Texture | null;
   tileGrateHd: Texture | null;
   tileMossHd: Texture | null;
+  decalCracksRubbleHd: Texture | null;
+  decalBloodGrimeHd: Texture | null;
+  decalBonesOssuaryHd: Texture | null;
+  decalBiomeAccentHd: Texture | null;
   tileBlessingShrine: Texture | null;
   vfxFirePlume: Texture | null;
   vfxLightningBolt: Texture | null;
@@ -575,13 +593,19 @@ async function loadSpriteBundleInternal(): Promise<SpriteBundle> {
     abyssalOverlordRaw,
     abyssalOverlordAtkRaw,
     propBarrel,
+    propCrateCluster,
+    propRubbleUrns,
     propCursedChest,
     propTombstone,
     propTombstoneConsecrated,
     propShrineHeal,
+    propShrineMana,
     propShrineFury,
     priestessLyssaRaw,
     merchantAldricRaw,
+    blacksmithVorakRaw,
+    templeForgeAnvil,
+    gauntletObelisk,
     cathedralBg,
     tileFloorRaw,
     tileMossRaw,
@@ -597,17 +621,29 @@ async function loadSpriteBundleInternal(): Promise<SpriteBundle> {
     tileGrateSanctumRaw,
     tileWallSanctumRaw,
     tileFloorHd,
+    tileFloorCatacombsVarBHd,
     tileWallHd,
+    tileWallCapCatacombsHd,
     tileFloorNecropolisHd,
+    tileFloorNecropolisVarBHd,
     tileWallNecropolisHd,
+    tileWallCapNecropolisHd,
     tileFloorCalderaHd,
+    tileFloorCalderaVarBHd,
     tileWallCalderaHd,
+    tileWallCapCalderaHd,
     tileFloorSanctumHd,
+    tileFloorSanctumVarBHd,
     tileWallSanctumHd,
+    tileWallCapSanctumHd,
     tileBrazierHd,
     tileStairsDownHd,
     tileGrateHd,
     tileMossHd,
+    decalCracksRubbleHd,
+    decalBloodGrimeHd,
+    decalBonesOssuaryHd,
+    decalBiomeAccentHd,
     tileBlessingShrine,
     vfxFirePlume,
     vfxLightningBolt,
@@ -659,13 +695,19 @@ async function loadSpriteBundleInternal(): Promise<SpriteBundle> {
     L(manifest.sprites['abyssal_overlord']),
     L('/assets/sprites/abyssal_overlord_attack.png'),
     L('/assets/sprites/prop_barrel.png'),
+    L('/assets/sprites/prop_crate_cluster.png'),
+    L('/assets/sprites/prop_rubble_urns.png'),
     L('/assets/sprites/prop_cursed_chest.png'),
     L('/assets/props/prop_tombstone.png'),
     L('/assets/props/prop_tombstone_consecrated.png'),
     L('/assets/sprites/prop_shrine_heal.png'),
+    L('/assets/sprites/prop_shrine_mana.png'),
     L('/assets/sprites/prop_shrine_fury.png'),
     L(manifest.sprites['priestess_lyssa']),
     L(manifest.sprites['merchant_aldric'] ?? '/assets/sprites/merchant_aldric.png'),
+    L('/assets/sprites/blacksmith_vorak.png'),
+    L('/assets/sprites/temple_forge_anvil.png'),
+    L('/assets/sprites/gauntlet_obelisk.png'),
     L('/assets/sanctuary/ashgate_cathedral_bg.jpg'),
     N(manifest.tiles['floor']),
     N(manifest.tiles['moss']),
@@ -681,17 +723,29 @@ async function loadSpriteBundleInternal(): Promise<SpriteBundle> {
     N(manifest.tiles['grate_sanctum']),
     N(manifest.tiles['wall_sanctum']),
     L('/assets/tiles/floor_hd.png'),
+    L('/assets/tiles/floor_catacombs_var_b_hd.png'),
     L('/assets/tiles/wall_hd.png'),
+    L('/assets/tiles/wall_cap_catacombs_hd.png'),
     L('/assets/tiles/floor_necropolis_hd.png'),
+    L('/assets/tiles/floor_necropolis_var_b_hd.png'),
     L('/assets/tiles/wall_necropolis_hd.png'),
+    L('/assets/tiles/wall_cap_necropolis_hd.png'),
     L('/assets/tiles/floor_caldera_hd.png'),
+    L('/assets/tiles/floor_caldera_var_b_hd.png'),
     L('/assets/tiles/wall_caldera_hd.png'),
+    L('/assets/tiles/wall_cap_caldera_hd.png'),
     L('/assets/tiles/floor_sanctum_hd.png'),
+    L('/assets/tiles/floor_sanctum_var_b_hd.png'),
     L('/assets/tiles/wall_sanctum_hd.png'),
+    L('/assets/tiles/wall_cap_sanctum_hd.png'),
     L('/assets/tiles/brazier_hd.png'),
     L('/assets/tiles/stairs_down_hd.png'),
     L('/assets/tiles/grate_hd.png'),
     L('/assets/tiles/moss_hd.png'),
+    L('/assets/tiles/decal_cracks_rubble_hd.png'),
+    L('/assets/tiles/decal_blood_grime_hd.png'),
+    L('/assets/tiles/decal_bones_ossuary_hd.png'),
+    L('/assets/tiles/decal_biome_accent_hd.png'),
     N(manifest.tiles['blessing_shrine']),
     N('/assets/vfx/fire_plume.png'),
     N('/assets/vfx/lightning_bolt.png'),
@@ -755,13 +809,19 @@ async function loadSpriteBundleInternal(): Promise<SpriteBundle> {
     abyssal_overlord: abyssalOverlord,
     abyssal_overlord_attack: abyssalOverlordAtkRaw ?? abyssalOverlord,
     propBarrel,
+    propCrateCluster,
+    propRubbleUrns,
     propCursedChest,
     propTombstone,
     propTombstoneConsecrated,
     propShrineHeal,
+    propShrineMana,
     propShrineFury,
     priestess_lyssa: priestessLyssaRaw ?? createSorcererSprite(),
     merchant_aldric: merchantAldricRaw ?? sorcerer,
+    blacksmith_vorak: blacksmithVorakRaw ?? knight,
+    templeForgeAnvil,
+    gauntletObelisk,
     cathedralBg,
     tileFloor: tileFloorRaw ?? createFloorTile('stone'),
     tileMoss: tileMossRaw ?? createFloorTile('moss'),
@@ -777,17 +837,29 @@ async function loadSpriteBundleInternal(): Promise<SpriteBundle> {
     tileGrateSanctum: tileGrateSanctumRaw ?? createFloorTile('grate'),
     tileWallSanctum: tileWallSanctumRaw ?? createObliqueWallTile(),
     tileFloorHd,
+    tileFloorCatacombsVarBHd,
     tileWallHd,
+    tileWallCapCatacombsHd,
     tileFloorNecropolisHd,
+    tileFloorNecropolisVarBHd,
     tileWallNecropolisHd,
+    tileWallCapNecropolisHd,
     tileFloorCalderaHd,
+    tileFloorCalderaVarBHd,
     tileWallCalderaHd,
+    tileWallCapCalderaHd,
     tileFloorSanctumHd,
+    tileFloorSanctumVarBHd,
     tileWallSanctumHd,
+    tileWallCapSanctumHd,
     tileBrazierHd,
     tileStairsDownHd,
     tileGrateHd,
     tileMossHd,
+    decalCracksRubbleHd,
+    decalBloodGrimeHd,
+    decalBonesOssuaryHd,
+    decalBiomeAccentHd,
     tileBlessingShrine,
     vfxFirePlume,
     vfxLightningBolt,
