@@ -178,9 +178,13 @@ describe('GameSimulation Hardcore Loop', () => {
     const f2Dragon = sim.spawnMonster('dragon', sim.player.x + 120, sim.player.y);
     expect(f2Dragon.maxHp).toBe(f1Hp);
 
-    // Waypoint Floor -4 starts with 7 baseline upgrade stacks instead of 0!
+    // Waypoint Floor -4 grants modest catch-up stacks (2) when entering below par level, and 0 for over-leveled heroes!
     const wp4 = new GameSimulation({ vocationId: 'sorcerer', floorNumber: 4, isPromoted: true, seed: 306 });
     const totalStacks = Object.values(wp4.player.upgradeStacks).reduce((a, b) => a + b, 0);
-    expect(totalStacks).toBe(7);
+    expect(totalStacks).toBe(2);
+
+    const vet4 = new GameSimulation({ vocationId: 'sorcerer', floorNumber: 4, startingLevel: 16, seed: 307 });
+    const vetStacks = Object.values(vet4.player.upgradeStacks).reduce((a, b) => a + b, 0);
+    expect(vetStacks).toBe(0);
   });
 });

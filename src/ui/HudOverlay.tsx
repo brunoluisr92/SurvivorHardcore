@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { BLESSINGS } from '../data/blessings';
-import { getItemDef } from '../data/items';
+import { canVocationEquip, formatVocationReqLabel, getItemDef } from '../data/items';
 import { ABYSSAL_SEALS } from '../data/seals';
 import { countEquippedSetPieces, getItemRelicSet, RELIC_SET_LIST, RELIC_SETS } from '../data/sets';
 import type { EquipmentSlot, ItemDef } from '../data/types';
@@ -1020,10 +1020,25 @@ export function HudOverlay({
                           {item.rarity}
                         </span>
                       </div>
-                      <div style={{ fontSize: '9px', color: '#9c92aa', marginTop: '2px', textTransform: 'uppercase' }}>
-                        {item.slot ? `${item.slot} • ` : ''}
-                        {item.category}
-                        {item.shopPrice > 0 ? ` • ${item.shopPrice} gp` : ''}
+                      <div style={{ fontSize: '9px', color: '#9c92aa', marginTop: '2px', textTransform: 'uppercase', display: 'flex', alignItems: 'center', gap: '5px', flexWrap: 'wrap' }}>
+                        <span>
+                          {item.slot ? `${item.slot} • ` : ''}
+                          {item.category}
+                          {item.shopPrice > 0 ? ` • ${item.shopPrice} gp` : ''}
+                        </span>
+                        {item.category === 'equipment' && (
+                          <span
+                            style={{
+                              fontSize: '8px',
+                              fontWeight: 700,
+                              padding: '0 4px',
+                              border: `1px solid ${canVocationEquip(hud.vocationId, item.id, hud.equipment).ok ? '#c89b3c' : '#ef4444'}`,
+                              color: canVocationEquip(hud.vocationId, item.id, hud.equipment).ok ? '#f3d078' : '#fca5a5',
+                            }}
+                          >
+                            {formatVocationReqLabel(item)}
+                          </span>
+                        )}
                       </div>
 
                       {statBadges.length > 0 && (
@@ -1046,9 +1061,45 @@ export function HudOverlay({
                         </div>
                       )}
 
+                      {item.uniqueSummary && (
+                        <div
+                          style={{
+                            marginTop: '6px',
+                            padding: '5px 7px',
+                            background: 'rgba(120, 53, 15, 0.25)',
+                            border: '1px solid rgba(251, 191, 36, 0.5)',
+                            fontSize: '11px',
+                            lineHeight: 1.35,
+                          }}
+                        >
+                          <div style={{ color: '#fde68a', fontWeight: 600 }}>{item.uniqueSummary}</div>
+                          {item.uniqueTradeoff && (
+                            <div style={{ color: '#fca5a5', fontSize: '10px', marginTop: '2px' }}>{item.uniqueTradeoff}</div>
+                          )}
+                        </div>
+                      )}
+
                       <div style={{ fontFamily: 'var(--font-lore)', fontSize: '14px', color: '#ddd0ba', marginTop: '6px', lineHeight: 1.3 }}>
                         {item.description}
                       </div>
+
+                      {hoveredItem.isFromBag &&
+                        item.category === 'equipment' &&
+                        !canVocationEquip(hud.vocationId, item.id, hud.equipment).ok && (
+                          <div
+                            style={{
+                              marginTop: '6px',
+                              padding: '4px 6px',
+                              background: 'rgba(127, 29, 29, 0.45)',
+                              border: '1px solid rgba(239, 68, 68, 0.6)',
+                              color: '#fecaca',
+                              fontSize: '10px',
+                              lineHeight: 1.3,
+                            }}
+                          >
+                            {canVocationEquip(hud.vocationId, item.id, hud.equipment).reason}
+                          </div>
+                        )}
 
                       {(() => {
                         const rset = getItemRelicSet(item.id);
@@ -1233,6 +1284,7 @@ export function HudOverlay({
                                 {gearStacks.map((stack) => {
                                   const def = getItemDef(stack.itemId);
                                   if (!def) return null;
+                                  const canEq = canVocationEquip(hud.vocationId, stack.itemId, hud.equipment).ok;
                                   return (
                                     <button
                                       key={stack.itemId}
@@ -1244,14 +1296,15 @@ export function HudOverlay({
                                       onMouseLeave={() => setHoveredItem(null)}
                                       style={{
                                         background: '#1c1713',
-                                        border: `1px solid ${RARITY_BORDER[def.rarity]}`,
+                                        border: `1px solid ${canEq ? RARITY_BORDER[def.rarity] : 'rgba(239, 68, 68, 0.45)'}`,
                                         padding: '4px 6px',
                                         display: 'flex',
                                         justifyContent: 'space-between',
                                         alignItems: 'center',
                                         fontSize: '11px',
-                                        color: def.colorHex,
-                                        cursor: 'pointer',
+                                        color: canEq ? def.colorHex : '#fca5a5',
+                                        opacity: canEq ? 1 : 0.62,
+                                        cursor: canEq ? 'pointer' : 'not-allowed',
                                         textAlign: 'left',
                                       }}
                                     >
@@ -1265,7 +1318,9 @@ export function HudOverlay({
                                           {def.name}
                                         </span>
                                       </span>
-                                      <span style={{ color: '#e2dce9', marginLeft: '4px' }}>x{stack.count}</span>
+                                      <span style={{ color: canEq ? '#e2dce9' : '#fca5a5', marginLeft: '4px', fontSize: canEq ? '11px' : '9px' }}>
+                                        {canEq ? `x${stack.count}` : 'ALT'}
+                                      </span>
                                     </button>
                                   );
                                 })}

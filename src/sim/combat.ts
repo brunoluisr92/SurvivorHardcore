@@ -5,7 +5,7 @@ import { computeMasteryBonuses } from '../data/masteries';
 import { getMonsterDef } from '../data/monsters';
 import { computeSealModifiers } from '../data/seals';
 import { getActiveRelicSets } from '../data/sets';
-import type { ElementType, RelicSetId, StatusEffectType } from '../data/types';
+import type { ElementType, RelicSetId, StatusEffectType, UniqueEffectId } from '../data/types';
 import { getVocationDef } from '../data/vocations';
 import type { GameSimulation } from './engine';
 import type { MonsterEntity, PlayerState } from './types';
@@ -55,6 +55,23 @@ export interface DerivedPlayerStats {
   grantsStealth: boolean;
   protectsLootOnDeath: boolean;
   hasEquipmentMagicShield: boolean;
+  /** Finite HP cap for Arcane Shield barrier (Milestone 6.0A) */
+  arcaneBarrierCap: number;
+  /** Spell range multiplier (e.g., 0.45 for Inferno Spellblade melee battle-mage) */
+  spellRangeMult: number;
+  /** Energy-specific resistance shred (e.g., Mantle of Chain Conduit) */
+  energyResistShred: number;
+  /** Active build-defining class uniques currently equipped */
+  activeUniques: UniqueEffectId[];
+}
+
+export function hasUnique(player: PlayerState, effectId: UniqueEffectId): boolean {
+  for (const itemId of Object.values(player.equipment)) {
+    if (!itemId) continue;
+    const def = getItemDef(itemId);
+    if (def?.uniqueEffectId === effectId) return true;
+  }
+  return false;
 }
 
 export function computePlayerStats(player: PlayerState): DerivedPlayerStats {
@@ -84,9 +101,11 @@ export function computePlayerStats(player: PlayerState): DerivedPlayerStats {
   let protectsLootOnDeath = false;
   let hasEquipmentMagicShield = false;
 
+  const activeUniques: UniqueEffectId[] = [];
   for (const itemId of Object.values(player.equipment)) {
     if (!itemId) continue;
     const def = getItemDef(itemId);
+    if (def?.uniqueEffectId) activeUniques.push(def.uniqueEffectId);
     if (!def?.stats) continue;
     const s = def.stats;
     if (s.armor) armor += s.armor;
@@ -219,9 +238,35 @@ export function computePlayerStats(player: PlayerState): DerivedPlayerStats {
     player.equipment.weapon === 'abyssal_blade' ||
     hybridElement === 'fire';
 
+  // Milestone 6.0A: 12 Build-Defining Class Unique stat modifiers & tradeoffs
+  const uThornbound = activeUniques.includes('thornbound_demonplate');
+  const uCleaver = activeUniques.includes('executioners_cleaver');
+  const uMartyr = activeUniques.includes('bastion_of_the_martyr');
+  const uSpellblade = activeUniques.includes('inferno_spellblade');
+  const uBloodOaths = activeUniques.includes('grimoire_of_blood_oaths');
+  const uChainConduit = activeUniques.includes('mantle_of_chain_conduit');
+  const uDawnbreaker = activeUniques.includes('dawnbreaker_spear');
+  const uInquisitor = activeUniques.includes('inquisitors_aegis_buckler');
+  const uBlightedGrove = activeUniques.includes('rod_of_the_blighted_grove');
+  const uPlaguewalker = activeUniques.includes('shroud_of_the_plaguewalker');
+
+  const ironWrath = uMartyr ? Math.min(10, Math.max(0, player.ironWrathStacks ?? 0)) : 0;
+  const computedMaxHp = Math.round((voc.baseHp + lvlBonus * voc.hpPerLevel + maxHpBonus) * phoenixMult);
+  const rawMaxMana = voc.baseMana + lvlBonus * voc.manaPerLevel + maxManaBonus;
+  const computedMaxMana = uMartyr ? Math.max(20, Math.round(rawMaxMana * 0.7)) : rawMaxMana;
+  const isBloodOathLowLife = uBloodOaths && player.hp > 0 && player.hp < computedMaxHp * 0.5;
+  const inquisitorCrit = uInquisitor ? Math.min(0.3, (armor * 0.5) / 100) : 0;
+
+  if (uThornbound) speedMult *= 0.88;
+  const finalSpeed = (voc.baseSpeed + speedBonus) * speedMult;
+  const arcaneBarrierCap = Math.max(
+    40,
+    Math.round(computedMaxMana * 0.45 * (uBloodOaths ? 0.65 : 1.0)),
+  );
+
   return {
-    maxHp: Math.round((voc.baseHp + lvlBonus * voc.hpPerLevel + maxHpBonus) * phoenixMult),
-    maxMana: voc.baseMana + lvlBonus * voc.manaPerLevel + maxManaBonus,
+    maxHp: computedMaxHp,
+    maxMana: computedMaxMana,
     armor,
     shieldDef,
     attackBonus,
@@ -229,7 +274,7 @@ export function computePlayerStats(player: PlayerState): DerivedPlayerStats {
     meleeSkill: Math.floor(player.meleeSkill) + meleeUp * 3,
     distanceSkill: Math.floor(player.distanceSkill) + distUp * 4,
     shieldingSkill: Math.floor(player.shieldingSkill) + shieldUp * 4,
-    speed: (voc.baseSpeed + speedBonus) * speedMult,
+    speed: finalSpeed,
     fireResist: Math.min(0.85, fireResist),
     earthResist: Math.min(0.85, earthResist),
     deathResist: Math.min(0.85, deathResist),
@@ -238,19 +283,22 @@ export function computePlayerStats(player: PlayerState): DerivedPlayerStats {
     manaRegenBonus: manaRegenBonus + (hasShrineMana ? 18 : 0),
     hpRegenBonus,
     attackSpeedMult:
-      1 + meleeUp * 0.08 + distUp * 0.09 + (player.bloodPactActive ? 0.35 : 0) + imb.attackSpeedBonus,
-    cooldownMult: Math.max(0.45, cooldownMult * imb.cooldownMult * (1 - mast.cooldownReduction)),
-    manaCostMult: Math.max(0.45, baseManaCostMult),
-    potionMult: 1 + discUp * 0.15 + mast.healMult * 0.5,
+      (1 + meleeUp * 0.08 + distUp * 0.09 + (player.bloodPactActive ? 0.35 : 0) + imb.attackSpeedBonus) *
+      (uCleaver ? 0.8 : 1.0),
+    cooldownMult: Math.max(0.5, cooldownMult * imb.cooldownMult * (1 - mast.cooldownReduction)),
+    manaCostMult: Math.max(0.45, baseManaCostMult * (uChainConduit ? 1.2 : 1.0)),
+    potionMult: (1 + discUp * 0.15 + mast.healMult * 0.5) * (uPlaguewalker ? 0.8 : 1.0),
     maxShieldTargets,
-    critChance: Math.min(0.95, baseCrit),
-    critDamageBonus: imb.critDamageBonus,
+    critChance: Math.min(0.95, baseCrit + inquisitorCrit + (isBloodOathLowLife ? 0.45 : 0)),
+    critDamageBonus: imb.critDamageBonus + (isBloodOathLowLife ? 0.35 : 0),
     manaOnKill: imb.manaOnKill,
-    weaponRangeMult: (isRoyalPaladin ? 1.2 : 1.0) * (hasWindwalkerSet ? 1.2 : 1.0),
+    weaponRangeMult:
+      (isRoyalPaladin ? 1.2 : 1.0) * (hasWindwalkerSet ? 1.2 : 1.0) * (uDawnbreaker ? 0.75 : 1.0),
     energyIceDamageMult: hasTempestSet ? 1.14 : 1.0,
-    meleeDamageMult: (hasDragonscaleSet ? 1.14 : 1.0) * (1 + mast.attackDamageMult),
-    spellDamageMult: 1 + mast.spellDamageMult,
-    healMult: 1 + mast.healMult,
+    meleeDamageMult:
+      (hasDragonscaleSet ? 1.14 : 1.0) * (1 + mast.attackDamageMult) * (1 + ironWrath * 0.04),
+    spellDamageMult: (1 + mast.spellDamageMult) * (uBlightedGrove ? 0.7 : 1.0),
+    healMult: (1 + mast.healMult) * (uPlaguewalker ? 0.8 : 1.0),
     runePowerMult: mast.runePowerMult,
     resistanceShred: mast.resistanceShred,
     bossDamageMult: 1 + mast.bossDamageMult,
@@ -269,6 +317,10 @@ export function computePlayerStats(player: PlayerState): DerivedPlayerStats {
     grantsStealth,
     protectsLootOnDeath,
     hasEquipmentMagicShield,
+    arcaneBarrierCap,
+    spellRangeMult: uSpellblade ? 0.45 : 1.0,
+    energyResistShred: uChainConduit ? 0.15 : 0,
+    activeUniques,
   };
 }
 
@@ -373,6 +425,79 @@ export function applyDamageToPlayer(
   const stats = computePlayerStats(player);
   let remaining = rawDamage;
 
+  // Bastion of the Martyr (Knight Shield Unique): gain Iron Wrath stack on any direct hit/block!
+  if (!isDoT && stats.activeUniques.includes('bastion_of_the_martyr')) {
+    player.ironWrathStacks = Math.min(10, (player.ironWrathStacks ?? 0) + 1);
+    player.ironWrathTimer = 6.5;
+  }
+
+  // Thornbound Demonplate (Knight Armor Unique): reflect 220% ARM AoE Bleed pulse & shave 0.4s off Whirlwind Cleave CD!
+  if (isMelee && !isDoT && stats.activeUniques.includes('thornbound_demonplate') && (player.thornsIcd ?? 0) <= 0) {
+    player.thornsIcd = 0.75;
+    const thornsDmg = Math.max(18, Math.round(stats.armor * 2.2));
+    const nearby: MonsterEntity[] = [];
+    sim.spatialHash.queryRadius(player.x, player.y, 110, nearby);
+    for (const m of nearby) {
+      if (m.hp <= 0) continue;
+      const ang = Math.atan2(m.y - player.y, m.x - player.x);
+      applyDamageToMonster(sim, m, thornsDmg, 'physical', ang, 55, false, true);
+      applyStatus(m.statuses, 'burn', 3.0, Math.max(6, Math.round(thornsDmg * 0.25)));
+    }
+    if ((player.spellCooldowns['whirlwind_cleave'] ?? 0) > 0) {
+      player.spellCooldowns['whirlwind_cleave'] = Math.max(0, player.spellCooldowns['whirlwind_cleave']! - 0.4);
+    }
+    sim.emit({
+      type: 'keystone_proc',
+      keystoneId: 'unique_thornbound',
+      name: 'THORNBOUND PULSE!',
+      x: player.x,
+      y: player.y,
+      colorHex: '#f43f5e',
+      range: 110,
+    });
+  }
+
+  // Inquisitor's Aegis-Buckler (Paladin Shield Unique): ranged hit fires homing Divine Retribution Bolt (+60% vs Bosses)!
+  if (
+    !isMelee &&
+    !isDoT &&
+    stats.activeUniques.includes('inquisitors_aegis_buckler') &&
+    (player.retributionIcd ?? 0) <= 0
+  ) {
+    player.retributionIcd = 0.9;
+    const target = sim.getLockedTarget() ?? sim.findNearestVisibleMonster(340);
+    if (target) {
+      const ang = Math.atan2(target.y - player.y, target.x - player.x);
+      const boltDmg = Math.round(
+        (55 + stats.distanceSkill * 1.4 + stats.armor * 1.6) * (target.isBoss ? 1.6 : 1.0),
+      );
+      sim.spawnProjectile({
+        owner: 'player',
+        x: player.x,
+        y: player.y,
+        vx: Math.cos(ang) * 460,
+        vy: Math.sin(ang) * 460,
+        radius: 9,
+        damage: boltDmg,
+        element: 'holy',
+        remainingDist: 360,
+        colorHex: '#fde047',
+        glowHex: '#fef9c3',
+        kind: 'bolt',
+        crit: sim.rng.chance(stats.critChance),
+      });
+      sim.emit({
+        type: 'keystone_proc',
+        keystoneId: 'unique_inquisitor',
+        name: 'DIVINE RETRIBUTION!',
+        x: player.x,
+        y: player.y,
+        colorHex: '#fbbf24',
+        range: 64,
+      });
+    }
+  }
+
   // 1. Shielding check (tracks DISTINCT attackers per 1.0s cycle so 1v1 fast bosses never false-break shield!)
   if (isMelee) {
     // Reworked Blood Rage: halves shield defense (50%) instead of 100% lockout; Eagle Eye still drops shield while sniping
@@ -467,18 +592,27 @@ export function applyDamageToPlayer(
   } else if (hasStatus(player.statuses, 'radiant_ward')) {
     reduced *= 0.65;
   }
+  if (stats.activeUniques.includes('bastion_of_the_martyr') && (player.ironWrathStacks ?? 0) > 0) {
+    reduced *= Math.max(0.7, 1 - Math.min(10, player.ironWrathStacks!) * 0.03);
+  }
 
   const finalDamage = Math.max(1, Math.round(reduced));
 
-  // 4. Magic Shield (utamo vita or Energy Ring) — aligned 1:1 with 1.15x tooltip!
-  const magicShieldActive =
-    hasStatus(player.statuses, 'magic_shield') || stats.hasEquipmentMagicShield;
+  // 4. Finite Capped Arcane Shield Barrier (Milestone 6.0A — 45% Max MP cap, no permanent invulnerability!)
+  const hasShieldStatus = hasStatus(player.statuses, 'magic_shield');
+  const magicShieldActive = hasShieldStatus || stats.hasEquipmentMagicShield;
+  if (hasShieldStatus && player.arcaneBarrier <= 0 && !player.arcaneBarrierDepleted) {
+    player.arcaneBarrierMax = stats.arcaneBarrierCap;
+    player.arcaneBarrier = stats.arcaneBarrierCap;
+  }
 
-  if (magicShieldActive && player.mana > 0) {
-    const manaNeeded = Math.ceil(finalDamage * 1.15);
+  if (magicShieldActive && player.mana > 0 && player.arcaneBarrier > 0) {
+    const maxAbsorbByBarrier = Math.min(finalDamage, Math.ceil(player.arcaneBarrier));
+    const manaNeeded = Math.ceil(maxAbsorbByBarrier * 1.15);
     const manaDrained = Math.min(player.mana, manaNeeded);
-    const damageBlocked = Math.min(finalDamage, Math.floor(manaDrained / 1.15));
+    const damageBlocked = Math.min(maxAbsorbByBarrier, Math.floor(manaDrained / 1.15));
     player.mana -= manaDrained;
+    player.arcaneBarrier = Math.max(0, player.arcaneBarrier - damageBlocked);
     player.hitFlashTimer = 0.14;
     player.hitFlashMana = true;
     sim.emit({
@@ -528,14 +662,19 @@ export function applyDamageToPlayer(
     }
 
     const overflow = Math.max(0, finalDamage - damageBlocked);
-    if (player.mana <= 0) {
-      player.mana = 0;
+    if (player.mana <= 0 || player.arcaneBarrier <= 0) {
+      if (player.mana <= 0) player.mana = 0;
+      player.arcaneBarrier = 0;
+      player.arcaneBarrierDepleted = true;
       removeStatus(player.statuses, 'magic_shield');
       sim.emit({ type: 'magic_shield_shattered', x: player.x, y: player.y });
       sim.emit({
         type: 'server_log',
         tone: 'danger',
-        text: 'Your Arcane Shield shattered! Mana depleted!',
+        text:
+          player.mana <= 0
+            ? 'Your Arcane Shield shattered! Mana depleted!'
+            : 'Your Arcane Barrier shattered under the assault!',
       });
     }
 
@@ -571,14 +710,19 @@ export function applyDamageToPlayer(
   if (player.hp <= 0) {
     if (player.phoenixSparkAvailable) {
       player.phoenixSparkAvailable = false;
-      const reviveHp = Math.max(1, Math.round(stats.maxHp * 0.15));
+      const reviveHp = Math.max(1, Math.round(stats.maxHp * 0.25));
+      const goldLost = Math.floor(player.gold * 0.5);
+      player.gold = Math.max(0, player.gold - goldLost);
       player.hp = reviveHp;
-      player.invulnTimer = 1.5;
+      player.invulnTimer = 1.0;
       sim.emit({ type: 'heal', target: 'player', x: player.x, y: player.y, amount: reviveHp });
       sim.emit({
         type: 'server_log',
         tone: 'loot',
-        text: 'BLESSING OF THE PHOENIX ignited! You cheat death with 15% HP!',
+        text:
+          goldLost > 0
+            ? `BLESSING OF THE PHOENIX ignited! Revived at 25% HP (-${goldLost} unbanked gp lost)!`
+            : 'BLESSING OF THE PHOENIX ignited! You cheat death with 25% HP!',
       });
       return finalDamage;
     }
@@ -656,7 +800,8 @@ export function applyDamageToMonster(
   // Crackable resistances: Druid Earth resist_shred (-20%), Mastery penetration, & Floor -2 Sanctified Crypt Brazier aura!
   const shredStatus = monster.statuses.find((s) => s.type === 'resist_shred');
   const brazierStrip = sim.isMonsterNearLitBrazier(monster.x, monster.y) ? 0.2 : 0;
-  const totalShred = (shredStatus?.magnitude ?? 0) + pStatsForDmg.resistanceShred + brazierStrip;
+  const elemShred = element === 'energy' ? pStatsForDmg.energyResistShred : 0;
+  const totalShred = (shredStatus?.magnitude ?? 0) + pStatsForDmg.resistanceShred + elemShred + brazierStrip;
   const resist = baseResist >= 1.0 ? 1.0 : Math.max(-0.5, baseResist - (baseResist > 0 ? totalShred : 0));
 
   if (resist >= 1.0) {
@@ -748,6 +893,37 @@ export function applyDamageToMonster(
     if (leechTotal > 0 && sim.player.hp > 0 && sim.player.hp < sim.player.maxHp) {
       sim.player.hp = Math.min(sim.player.maxHp, sim.player.hp + leechTotal);
       sim.emit({ type: 'heal', target: 'player', x: sim.player.x, y: sim.player.y, amount: leechTotal });
+    }
+  }
+
+  // Chalice of Eternal Winter (Druid Offhand Unique): Chilled foes below 25% HP (12% Boss) Shatter in an Ice AoE!
+  if (
+    monster.hp > 0 &&
+    pStatsForDmg.activeUniques.includes('chalice_of_eternal_winter') &&
+    hasStatus(monster.statuses, 'chill')
+  ) {
+    const shatterThreshold = monster.isBoss ? 0.12 : 0.25;
+    if (monster.hp <= monster.maxHp * shatterThreshold) {
+      const shatterAoEDmg = Math.max(25, Math.round(monster.maxHp * 0.18));
+      const sx = monster.x;
+      const sy = monster.y;
+      monster.hp = 0;
+      sim.emit({
+        type: 'keystone_proc',
+        keystoneId: 'unique_chalice_shatter',
+        name: 'GLACIAL SHATTER!',
+        x: sx,
+        y: sy,
+        colorHex: '#38bdf8',
+        range: 125,
+      });
+      const nearby: MonsterEntity[] = [];
+      sim.spatialHash.queryRadius(sx, sy, 125, nearby);
+      for (const other of nearby) {
+        if (other.id === monster.id || other.hp <= 0) continue;
+        const ang = Math.atan2(other.y - sy, other.x - sx);
+        applyDamageToMonster(sim, other, shatterAoEDmg, 'ice', ang, 75, false, true);
+      }
     }
   }
 

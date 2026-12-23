@@ -38,29 +38,29 @@ export const BLESSINGS: Record<BlessingId, BlessingDef> = {
   preservation: {
     id: 'preservation',
     name: 'Blessing of Preservation',
-    cost: 180,
+    cost: 240,
     accentColor: '#f0c75e',
     shortLabel: 'PRESERVE',
     description:
-      'On Hardcore death, rescues 50% of your unbanked Gold AND your equipped Weapon back into your Iron Vault (consumed on death).',
+      'Prevents the 10% XP setback on Hardcore death AND rescues 50% of unbanked Gold + equipped Weapon into your Iron Vault (consumed on death).',
   },
   phoenix: {
     id: 'phoenix',
     name: 'Blessing of the Phoenix',
-    cost: 150,
+    cost: 900,
     accentColor: '#f97316',
     shortLabel: 'PHOENIX',
     description:
-      '+15% Max HP plus a 1-time Cheat-Death Spark: survive a lethal hit at 15% HP with 1.5s invulnerability (consumed on death).',
+      '+15% Max HP, prevents 10% XP loss on death, plus a 1-time Cheat-Death Spark: survive a lethal hit at 25% HP (1.0s invuln), dropping 50% of unbanked Gold.',
   },
   wisdom: {
     id: 'wisdom',
     name: 'Blessing of Wisdom',
-    cost: 120,
+    cost: 180,
     accentColor: '#38bdf8',
     shortLabel: 'WISDOM',
     description:
-      '+25% XP earned and +25% faster Melee, Distance, Shielding & Magic Level training for the entire expedition (consumed on death).',
+      '+25% XP earned, +25% faster skill training, and prevents the 10% XP setback on Hardcore death (consumed on death).',
   },
 };
 

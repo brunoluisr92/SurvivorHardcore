@@ -119,7 +119,7 @@ describe('Milestone 2.2 — 4-Floor Biomes, Promotions, Runes & Sanctuary Blessi
     expect(sim.phase).toBe('playing');
     expect(sim.player.phoenixSparkAvailable).toBe(false);
     expect(sim.player.hp).toBeGreaterThan(0);
-    expect(sim.player.invulnTimer).toBeGreaterThan(1.0);
+    expect(sim.player.invulnTimer).toBeGreaterThanOrEqual(1.0);
 
     // Invulnerability blocks follow-up hit during grace window
     const hpAfterRevive = sim.player.hp;

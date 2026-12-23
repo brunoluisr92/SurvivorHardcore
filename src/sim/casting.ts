@@ -1,4 +1,4 @@
-import { getItemDef } from '../data/items';
+import { canVocationEquip, getItemDef } from '../data/items';
 import { getSpellDef } from '../data/spells';
 import type { SpellDef } from '../data/types';
 import {
@@ -95,9 +95,9 @@ export function tryUsePotion(sim: GameSimulation, kind: 'hp' | 'mp'): ActionResu
     if (kind === 'mp' && player.mana >= stats.maxMana) return 'unavailable';
 
     consumeBackpackItem(sim, id, 1);
-    // Potion exhaustion scales only with Battle Discipline (not Master Sorcerer's -15% spell CD!)
+    // Hardcore Sustain Economy (M6.0A): 2.2s potion cooldown so potions are tactical, not spam-infinite!
     const discUp = player.upgradeStacks['exhaust_discipline'] ?? 0;
-    player.groupCooldowns.potion = 1.0 * Math.max(0.7, 1 - discUp * 0.1);
+    player.groupCooldowns.potion = 2.2 * Math.max(0.7, 1 - discUp * 0.1);
 
     if (kind === 'hp' && def.consumable.hpRestore) {
       const amount = Math.round(def.consumable.hpRestore * stats.potionMult);
@@ -119,7 +119,11 @@ export function tryQuickSwapRing(sim: GameSimulation): ActionResult {
   const player = sim.player;
   const ringInBagIdx = player.backpack.findIndex((stack) => {
     const def = getItemDef(stack.itemId);
-    return def?.category === 'equipment' && def.slot === 'ring';
+    return (
+      def?.category === 'equipment' &&
+      def.slot === 'ring' &&
+      canVocationEquip(player.vocationId, stack.itemId, player.equipment).ok
+    );
   });
 
   if (ringInBagIdx === -1) return 'unavailable';
@@ -386,8 +390,14 @@ export function tryCastSpell(
   }
 
   const manaCost = Math.round(spell.manaCost * stats.manaCostMult);
+  // Grimoire of Blood Oaths (Sorcerer Unique): below 50% HP, spells can spend HP when Mana runs dry!
+  const canBloodCast =
+    stats.activeUniques.includes('grimoire_of_blood_oaths') &&
+    player.hp < stats.maxHp * 0.5 &&
+    player.mana < manaCost &&
+    player.hp > manaCost - player.mana + 12;
 
-  if (player.mana < manaCost) {
+  if (player.mana < manaCost && !canBloodCast) {
     sim.emitCastFailed('no_mana', 'NO MANA!');
     return 'unavailable';
   }
@@ -457,8 +467,14 @@ export function tryCastSpell(
     targetY = wall.y;
   }
 
-  // Spend mana & rune charges, train Magic Level (+25% with Blessing of Wisdom)
-  player.mana -= manaCost;
+  // Spend mana (or HP deficit via Grimoire of Blood Oaths) & rune charges, train Magic Level (+25% with Blessing of Wisdom)
+  if (player.mana >= manaCost) {
+    player.mana -= manaCost;
+  } else {
+    const hpDeficit = manaCost - Math.floor(player.mana);
+    player.mana = 0;
+    player.hp = Math.max(1, player.hp - hpDeficit);
+  }
   if (manaCost > 0) {
     const trainMult = player.activeBlessings.includes('wisdom') ? 1.25 : 1.0;
     player.magicLevel += manaCost * 0.0045 * trainMult;
@@ -467,11 +483,15 @@ export function tryCastSpell(
     consumeBackpackItem(sim, spell.runeItemId, 1);
   }
 
-  // Apply cooldown group + per-spell cooldown
+  // Apply cooldown group + per-spell cooldown (Chalice of Eternal Winter: +25% Earth spell CD; Arcane Shield min 10s CD!)
+  const earthCdPenalty =
+    stats.activeUniques.includes('chalice_of_eternal_winter') && spell.element === 'earth' ? 1.25 : 1.0;
   player.groupCooldowns[spell.group] = spell.groupCooldown * stats.cooldownMult;
-  player.spellCooldowns[effectiveSpellId] = spell.cooldown * stats.cooldownMult;
+  const rawSpellCd = spell.cooldown * stats.cooldownMult * earthCdPenalty;
+  player.spellCooldowns[effectiveSpellId] =
+    effectiveSpellId === 'arcane_shield' ? Math.max(10.0, rawSpellCd) : rawSpellCd;
   if (effectiveSpellId === 'rune_vitality') {
-    player.groupCooldowns.potion = Math.max(player.groupCooldowns.potion, 0.6);
+    player.groupCooldowns.potion = Math.max(player.groupCooldowns.potion, 0.85);
   }
 
   executeSpellEffect(sim, spell, aimAngle, targetX, targetY);
@@ -692,13 +712,22 @@ function executeSpellEffect(
   const player = sim.player;
   const stats = computePlayerStats(player);
 
-  // Compute effective range / spread with upgrades
+  // Compute effective range / spread with upgrades & Inferno Spellblade Battle-Mage conversion
   const cleaveUp = player.upgradeStacks['cleave_reach'] ?? 0;
   const waveUp = player.upgradeStacks['wave_mastery'] ?? 0;
-  const effRange =
+  const isSpellbladeNova =
+    stats.activeUniques.includes('inferno_spellblade') &&
+    (spell.id === 'fire_wave' || spell.id === 'storm_wave');
+  const effShape = isSpellbladeNova ? 'radial' : spell.shape;
+  const baseRange =
     spell.id === 'whirlwind_cleave' || spell.id === 'fierce_cleave' || spell.id === 'front_sweep'
       ? spell.range * (1 + cleaveUp * 0.18)
       : spell.range;
+  const effRange = isSpellbladeNova
+    ? Math.max(96, Math.round(baseRange * 0.58))
+    : spell.group === 'attack' && !spell.runeItemId && stats.spellRangeMult < 1
+      ? Math.max(76, Math.round(baseRange * stats.spellRangeMult))
+      : baseRange;
   const effSpread =
     spell.id === 'fire_wave' || spell.id === 'storm_wave'
       ? spell.spread * (1 + waveUp * 0.18)
@@ -742,7 +771,7 @@ function executeSpellEffect(
     aimAngle,
     targetX,
     targetY,
-    shape: spell.shape,
+    shape: effShape,
     range: effRange,
     spread: effSpread,
     colorHex: spell.colorHex,
@@ -787,6 +816,11 @@ function executeSpellEffect(
           ? Math.round(spell.appliesStatus.magnitude * (1 + wildUp * 0.25))
           : spell.appliesStatus.magnitude;
       applyStatus(player.statuses, spell.appliesStatus.type, spell.appliesStatus.duration, mag);
+      if (spell.appliesStatus.type === 'magic_shield') {
+        player.arcaneBarrierMax = stats.arcaneBarrierCap;
+        player.arcaneBarrier = stats.arcaneBarrierCap;
+        player.arcaneBarrierDepleted = false;
+      }
     }
     return;
   }
@@ -803,14 +837,17 @@ function executeSpellEffect(
   const nearby: MonsterEntity[] = [];
   const frostUp = player.upgradeStacks['frost_mastery'] ?? 0;
 
-  if (spell.shape === 'radial') {
+  if (effShape === 'radial') {
     tryBreakBarrelsInArea(sim, player.x, player.y, effRange);
     tryDetonateWallbreaker(sim, spell, (wx, wy) => Math.hypot(wx - player.x, wy - player.y) <= effRange + 20);
     sim.spatialHash.queryRadius(player.x, player.y, effRange, nearby);
+    let spellbladeSiphonDmg = 0;
     for (const m of nearby) {
       const angle = Math.atan2(m.y - player.y, m.x - player.x);
       const diagBonus = evaluateDiagonalDuelist(sim, m);
-      const { amount: dmg, crit } = rollSpellPower(sim, spell, diagBonus);
+      const rolled = rollSpellPower(sim, spell, diagBonus);
+      const dmg = isSpellbladeNova ? Math.round(rolled.amount * 1.7) : rolled.amount;
+      const crit = rolled.crit;
       const kb =
         spell.knockback ??
         (spell.id === 'fierce_cleave'
@@ -823,6 +860,7 @@ function executeSpellEffect(
             : 120);
       const dealt = applyDamageToMonster(sim, m, dmg, spell.element, angle, kb, crit, true);
       if (dealt > 0) {
+        if (isSpellbladeNova) spellbladeSiphonDmg += dealt;
         if (spell.element === 'earth') {
           applyStatus(m.statuses, 'resist_shred', 5.0, 0.2);
         }
@@ -838,10 +876,16 @@ function executeSpellEffect(
         }
       }
     }
+    if (isSpellbladeNova && spellbladeSiphonDmg > 0) {
+      const gained = Math.max(10, Math.round(spellbladeSiphonDmg * 0.12));
+      player.arcaneBarrierMax = stats.arcaneBarrierCap;
+      player.arcaneBarrier = Math.min(stats.arcaneBarrierCap, (player.arcaneBarrier ?? 0) + gained);
+      applyStatus(player.statuses, 'magic_shield', 6.0, 1);
+    }
     return;
   }
 
-  if (spell.shape === 'cone') {
+  if (effShape === 'cone') {
     tryBreakBarrelsInArea(
       sim,
       player.x + Math.cos(aimAngle) * (effRange * 0.55),
@@ -962,6 +1006,8 @@ function executeSpellEffect(
 
     const volleyCastId = count > 1 ? sim.allocateVolleyCastId() : undefined;
 
+    const blockPierce = stats.activeUniques.includes('whispering_caltrop_quiver');
+    const canPierce = Boolean(spell.piercing) && !blockPierce;
     for (let i = 0; i < count; i++) {
       const frac = count > 1 ? i / (count - 1) - 0.5 : 0;
       const shotAngle = aimAngle + frac * fanHalf * 2;
@@ -979,8 +1025,8 @@ function executeSpellEffect(
         colorHex: spell.colorHex,
         glowHex: spell.glowHex,
         kind,
-        piercing: spell.piercing,
-        hitIds: spell.piercing ? [] : undefined,
+        piercing: canPierce,
+        hitIds: canPierce ? [] : undefined,
         volleyCastId,
         crit,
         appliesStatus: projStatus,

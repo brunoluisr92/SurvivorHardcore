@@ -889,7 +889,8 @@ export function bankRunLootToDepot(
   }
 
   const safeGoldEarned = clampFiniteInt(goldEarned, 0, 9_999_999, 0);
-  if (saveItems) {
+  if (!died) {
+    // Extracted alive: bank all unbanked gold, equipped relics, and backpack items!
     gold = Math.min(9_999_999, gold + safeGoldEarned);
     for (const itemId of Object.values(equipment)) {
       if (!itemId) continue;
@@ -901,6 +902,17 @@ export function bankRunLootToDepot(
       if (stack.count > 0) {
         stash = addItemToStash(stash, stack.itemId, stack.count);
       }
+    }
+  } else if (saveItems) {
+    // Amulet of Loss (Milestone 6.0A Hardcore Stakes): rescues EQUIPPED gear ONLY — never backpack loot or unbanked gold!
+    for (const itemId of Object.values(equipment)) {
+      if (!itemId) continue;
+      if (!STARTER_ITEM_IDS.has(itemId)) {
+        stash = addItemToStash(stash, itemId, 1);
+      }
+    }
+    if (preservation) {
+      gold = Math.min(9_999_999, gold + Math.floor(safeGoldEarned * 0.5));
     }
   } else if (preservation) {
     gold = Math.min(9_999_999, gold + Math.floor(safeGoldEarned * 0.5));
@@ -943,7 +955,9 @@ export function bankRunLootToDepot(
   let characters = depot.characters;
   if (depot.activeCharacterId) {
     const cp = options?.characterProgress;
-    const xpPenalty = cp && died ? Math.round(cp.xpToNext * 0.1) : 0;
+    // Classic Tibia Hardcore Stakes (M6.0A): 10% XP setback on death — fully prevented by holding any Priestess Lyssa Blessing!
+    const hasBlessingProtection = currentActiveBlessings.length > 0;
+    const xpPenalty = cp && died && !hasBlessingProtection ? Math.round(cp.xpToNext * 0.1) : 0;
     const savedXp = cp ? Math.max(0, Math.floor(cp.xp - xpPenalty)) : 0;
     characters = depot.characters.map((c) =>
       c.id === depot.activeCharacterId

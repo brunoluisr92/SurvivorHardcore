@@ -64,6 +64,38 @@ const ITEM_ICON_MAP: Record<string, string> = {
   stealth_ring: '/assets/items/stealth_ring.png',
   amulet_of_loss: '/assets/items/amulet_of_loss.png',
 
+  // Milestone 6.0A — Class Armor & Offhand Ladders
+  cinderweave_mantle: '/assets/items/cinderweave_mantle.png',
+  stormcaller_vestments: '/assets/items/stormcaller_vestments.png',
+  voidsilk_archrobe: '/assets/items/voidsilk_archrobe.png',
+  tome_of_embers: '/assets/items/tome_of_embers.png',
+  codex_of_the_tempest: '/assets/items/codex_of_the_tempest.png',
+  hawkeye_brigandine: '/assets/items/hawkeye_brigandine.png',
+  seraphim_scale_mail: '/assets/items/seraphim_scale_mail.png',
+  valkyrie_cuirass: '/assets/items/valkyrie_cuirass.png',
+  barbed_quiver: '/assets/items/barbed_quiver.png',
+  sanctified_bolt_case: '/assets/items/sanctified_bolt_case.png',
+  starfall_quiver: '/assets/items/starfall_quiver.png',
+  thornbark_mantle: '/assets/items/thornbark_mantle.png',
+  glacierhide_coat: '/assets/items/glacierhide_coat.png',
+  elderwood_shroud: '/assets/items/elderwood_shroud.png',
+  blight_bone_totem: '/assets/items/blight_bone_totem.png',
+  heartwood_chalice: '/assets/items/heartwood_chalice.png',
+
+  // Milestone 6.0A — 12 Build-Defining Class Uniques
+  thornbound_demonplate: '/assets/items/thornbound_demonplate.png',
+  executioners_cleaver: '/assets/items/executioners_cleaver.png',
+  bastion_of_the_martyr: '/assets/items/bastion_of_the_martyr.png',
+  inferno_spellblade: '/assets/items/inferno_spellblade.png',
+  grimoire_of_blood_oaths: '/assets/items/grimoire_of_blood_oaths.png',
+  mantle_of_chain_conduit: '/assets/items/mantle_of_chain_conduit.png',
+  whispering_caltrop_quiver: '/assets/items/whispering_caltrop_quiver.png',
+  dawnbreaker_spear: '/assets/items/dawnbreaker_spear.png',
+  inquisitors_aegis_buckler: '/assets/items/inquisitors_aegis_buckler.png',
+  rod_of_the_blighted_grove: '/assets/items/rod_of_the_blighted_grove.png',
+  shroud_of_the_plaguewalker: '/assets/items/shroud_of_the_plaguewalker.png',
+  chalice_of_eternal_winter: '/assets/items/chalice_of_eternal_winter.png',
+
   // Potions & Food
   health_potion: '/assets/loot/drop_hp_potion.png',
   strong_health_potion: '/assets/items/strong_hp_potion.png',

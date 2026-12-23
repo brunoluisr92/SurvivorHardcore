@@ -100,6 +100,23 @@ export interface PlayerState {
   phoenixSparkAvailable: boolean;
   /** Brief post-Phoenix invulnerability timer */
   invulnTimer: number;
+  /** Capped Arcane Shield barrier HP pool (Milestone 6.0A — finite barrier, no infinite mana-tank!) */
+  arcaneBarrier: number;
+  arcaneBarrierMax: number;
+  arcaneBarrierDepleted?: boolean;
+  /** Executioner's Cleaver 3-hit swing counter */
+  cleaverHitCount?: number;
+  /** Bastion of the Martyr Iron Wrath stacks (0..10) + decay timer */
+  ironWrathStacks?: number;
+  ironWrathTimer?: number;
+  /** Shroud of the Plaguewalker step trail timer */
+  plagueTrailTimer?: number;
+  /** Inquisitor's Aegis-Buckler retribution ICD */
+  retributionIcd?: number;
+  /** Thornbound Demonplate bleed-nova ICD */
+  thornsIcd?: number;
+  /** Total monsters slain (used for Blood Bell kill gate & run summary) */
+  killsThisFloor?: number;
 }
 
 export interface TelegraphState {
@@ -185,9 +202,29 @@ export interface MonsterEntity {
   phasePatternCooldown?: number;
   /** Alternates Cross-Beam rotations & pattern variants */
   phasePatternStep?: number;
+  /** True when spawned as a flanking Punisher pack member (curved pincer steering!) */
+  flankAngleOffset?: number;
+  /** Optional pack role tag for coordinated synergy AI */
+  packRole?: 'anchor' | 'support' | 'punisher';
+  /** Cooldown for Support ally-mend/haste cast */
+  supportCastTimer?: number;
   attackCooldowns: Record<string, number>;
   telegraph: TelegraphState | null;
   statuses: ActiveStatusEffect[];
+}
+
+export interface MinionEntity {
+  id: number;
+  kind: 'blighted_treant';
+  x: number;
+  y: number;
+  radius: number;
+  hp: number;
+  maxHp: number;
+  remaining: number;
+  attackTimer: number;
+  damage: number;
+  facing: Direction4;
 }
 
 export type DungeonPropKind =
@@ -262,6 +299,8 @@ export interface GroundFieldEntity {
   tickInterval: number;
   tickTimer: number;
   remaining: number;
+  /** Special player-created unique ground effects */
+  kind?: 'hazard' | 'caltrop_mine' | 'holy_ground' | 'plague_trail';
   appliesStatus?: { type: StatusEffectType; duration: number; magnitude: number };
 }
 

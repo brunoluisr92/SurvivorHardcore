@@ -94,8 +94,8 @@ describe('Milestone 5.0B — Combat Feel, Hybrid Progression, Economy & Biome Ha
     expect(stats.meleeDamageMult).toBeGreaterThan(1);
   });
 
-  it('enforces tiered AoL (850 gp, Tier I only) vs Vorak Soul-Anchor (protects Tier II-III imbuements)', () => {
-    expect(getItemDef('amulet_of_loss')?.shopPrice).toBe(850);
+  it('enforces tiered AoL (1600 gp, equipped gear & Tier I only) vs Vorak Soul-Anchor (protects Tier II-III imbuements)', () => {
+    expect(getItemDef('amulet_of_loss')?.shopPrice).toBe(1600);
 
     const depot = createDepotWithHero();
     depot.forge.bossEmbers = 2;
@@ -187,8 +187,8 @@ describe('Milestone 5.0B — Combat Feel, Hybrid Progression, Economy & Biome Ha
   });
 
   it('aligns Tier 0 math: Arcane Shield 1.15x burn, Frost Shatter 55% nova, Wallbreaker 2.2x, and crackable Holy/Fire resists', () => {
-    // 1. Arcane Shield 1.15x mana burn (unarmored 100 dmg -> exact 115 MP burned!)
-    const sorc = new GameSimulation({ vocationId: 'sorcerer', seed: 5010 });
+    // 1. Arcane Shield 1.15x mana burn (unarmored 100 dmg within Lv.5 finite barrier cap -> exact 115 MP burned!)
+    const sorc = new GameSimulation({ vocationId: 'sorcerer', startingLevel: 5, seed: 5010 });
     delete sorc.player.equipment.armor;
     applyStatus(sorc.player.statuses, 'magic_shield', 12, 1);
     sorc.player.mana = 200;

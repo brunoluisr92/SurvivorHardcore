@@ -14,7 +14,7 @@ import {
   type HauntedGhostTrail,
 } from '../data/gauntlet';
 import type { FallenHeroGrave } from '../data/graves';
-import { getItemDef } from '../data/items';
+import { canVocationEquip, getItemDef, pickSmartBiasedRelic } from '../data/items';
 import type { MasteryTierLevel } from '../data/masteries';
 import { getMonsterDef } from '../data/monsters';
 import { computeSealModifiers, sanitizeSeals } from '../data/seals';
@@ -73,6 +73,7 @@ import type {
   InputFrame,
   InventoryStack,
   LootDropEntity,
+  MinionEntity,
   MonsterEntity,
   PlayerState,
   ProjectileEntity,
@@ -172,6 +173,7 @@ export class GameSimulation {
 
   player: PlayerState;
   monsters: MonsterEntity[] = [];
+  minions: MinionEntity[] = [];
   projectiles: ProjectileEntity[] = [];
   groundFields: GroundFieldEntity[] = [];
   delayedHazards: DelayedHazardEntity[] = [];
@@ -269,8 +271,25 @@ export class GameSimulation {
       weapon: voc.startingWeaponId,
       armor: voc.startingArmorId,
       ...(voc.startingShieldId ? { shield: voc.startingShieldId } : {}),
-      ...(options.carriedEquipment ?? {}),
     };
+    const rejectedCarriedGear: string[] = [];
+    if (options.carriedEquipment) {
+      // Apply weapon first so 2H bow/crossbow vs shield validation works deterministically
+      const slotOrder: EquipmentSlot[] = ['weapon', 'armor', 'shield', 'boots', 'ring', 'amulet'];
+      for (const slot of slotOrder) {
+        const itemId = options.carriedEquipment[slot];
+        if (!itemId) continue;
+        if (canVocationEquip(options.vocationId, itemId, defaultEquip).ok) {
+          defaultEquip[slot] = itemId;
+          if (slot === 'weapon' && getItemDef(itemId)?.isTwoHanded && defaultEquip.shield) {
+            const shDef = getItemDef(defaultEquip.shield);
+            if (shDef?.offhandKind === 'shield') delete defaultEquip.shield;
+          }
+        } else {
+          rejectedCarriedGear.push(itemId);
+        }
+      }
+    }
 
     const starterBackpack: InventoryStack[] = [
       { itemId: 'health_potion', count: 4 },
@@ -294,10 +313,17 @@ export class GameSimulation {
         else starterBackpack.push({ ...stack });
       }
     }
+    for (const rejId of rejectedCarriedGear) {
+      const existing = starterBackpack.find((s) => s.itemId === rejId);
+      if (existing) existing.count += 1;
+      else starterBackpack.push({ itemId: rejId, count: 1 });
+    }
 
     const startFloor = Math.max(1, options.floorNumber ?? 1);
     const startLevel = Math.max(getWaypointStartLevel(startFloor), options.startingLevel ?? 1);
     const activeBlessings: BlessingId[] = [...(options.activeBlessings ?? [])];
+    // Scale Expedition Rank XP threshold to floor tier so Floor -4 doesn't dump 12 Arcana in 25 seconds!
+    this.expeditionXpToNext = Math.round(95 * (1 + (startFloor - 1) * 0.95));
 
     // Unlock baseline spells for Waypoint or Persistent Character starts
     const initialUnlocked = [...voc.startingSpells];
@@ -318,16 +344,18 @@ export class GameSimulation {
       }
     }
 
-    // Seed fair baseline upgrade stacks for deep Waypoint starts (Floors -2..-4) so they match Continuous Descent!
+    // Milestone 6.0A: Removed unconditional 3/5/7 free Arcana handout for over-leveled heroes!
+    // Only grant modest catch-up stacks (1-2) if entering below floor par level (e.g. fresh Daily Gauntlet).
     const waypointUpgrades: Record<string, number> = {};
-    if (startFloor >= 2) {
-      const stacks = startFloor >= 4 ? 7 : startFloor === 3 ? 5 : 3;
+    const heroPassedLevel = options.startingLevel ?? 1;
+    if (startFloor >= 2 && heroPassedLevel < getWaypointStartLevel(startFloor)) {
+      const stacks = startFloor >= 3 ? 2 : 1;
       const classOrder: Record<VocationId, string[]> = {
-        adventurer: ['vitality_boost', 'exhaust_discipline', 'mana_conservation', 'vitality_boost'],
-        knight: ['cleave_reach', 'skill_melee', 'skill_shielding', 'vitality_boost', 'cleave_reach', 'skill_melee', 'exhaust_discipline'],
-        sorcerer: ['wave_mastery', 'magic_level_up', 'mana_conservation', 'vitality_boost', 'wave_mastery', 'magic_level_up', 'exhaust_discipline'],
-        paladin: ['skill_distance', 'holy_fervor', 'volley_mastery', 'vitality_boost', 'skill_distance', 'holy_fervor', 'exhaust_discipline'],
-        druid: ['frost_mastery', 'druid_ml', 'mana_conservation', 'vitality_boost', 'frost_mastery', 'druid_ml', 'exhaust_discipline'],
+        adventurer: ['vitality_boost', 'exhaust_discipline'],
+        knight: ['cleave_reach', 'skill_melee'],
+        sorcerer: ['wave_mastery', 'magic_level_up'],
+        paladin: ['skill_distance', 'holy_fervor'],
+        druid: ['frost_mastery', 'druid_ml'],
       };
       const picks = classOrder[options.vocationId];
       for (let i = 0; i < stacks; i++) {
@@ -389,6 +417,15 @@ export class GameSimulation {
       bloodPactActive: false,
       phoenixSparkAvailable: activeBlessings.includes('phoenix'),
       invulnTimer: 0,
+      arcaneBarrier: 0,
+      arcaneBarrierMax: 0,
+      cleaverHitCount: 0,
+      ironWrathStacks: 0,
+      ironWrathTimer: 0,
+      plagueTrailTimer: 0,
+      retributionIcd: 0,
+      thornsIcd: 0,
+      killsThisFloor: 0,
     };
 
     // Sync initial derived max HP/Mana (in case Depot gear was brought in!)
@@ -397,6 +434,8 @@ export class GameSimulation {
     this.player.hp = initialStats.maxHp;
     this.player.maxMana = initialStats.maxMana;
     this.player.mana = initialStats.maxMana;
+    this.player.arcaneBarrierMax = initialStats.arcaneBarrierCap;
+    this.player.arcaneBarrier = initialStats.hasEquipmentMagicShield ? initialStats.arcaneBarrierCap : 0;
 
     spawnFloorProps(this);
 
@@ -683,8 +722,9 @@ export class GameSimulation {
     // 6. Primary auto-attack
     this.updateAutoAttack(dt);
 
-    // 7. Update monsters (AI, telegraphs, status DoTs) & hard body-blocking
+    // 7. Update monsters (AI, telegraphs, status DoTs), player minions & hard body-blocking
     this.updateMonsters(dt);
+    this.updateMinions(dt);
     this.resolveHardBodyBlocking();
 
     // 8. Projectiles, Ground Fields & Delayed Molten Hazards
@@ -730,6 +770,47 @@ export class GameSimulation {
     if (p.hitFlashTimer > 0) p.hitFlashTimer = Math.max(0, p.hitFlashTimer - dt);
     if (p.attackRecoilTimer > 0) p.attackRecoilTimer = Math.max(0, p.attackRecoilTimer - dt);
     if (p.invulnTimer > 0) p.invulnTimer = Math.max(0, p.invulnTimer - dt);
+    if ((p.thornsIcd ?? 0) > 0) p.thornsIcd = Math.max(0, p.thornsIcd! - dt);
+    if ((p.retributionIcd ?? 0) > 0) p.retributionIcd = Math.max(0, p.retributionIcd! - dt);
+    if ((p.ironWrathTimer ?? 0) > 0) {
+      p.ironWrathTimer = Math.max(0, p.ironWrathTimer! - dt);
+      if (p.ironWrathTimer <= 0) p.ironWrathStacks = 0;
+    }
+    p.arcaneBarrierMax = stats.arcaneBarrierCap;
+    if (p.arcaneBarrier > stats.arcaneBarrierCap) p.arcaneBarrier = stats.arcaneBarrierCap;
+    if (stats.hasEquipmentMagicShield && p.hitFlashTimer <= 0 && p.arcaneBarrier < stats.arcaneBarrierCap) {
+      p.arcaneBarrier = Math.min(stats.arcaneBarrierCap, p.arcaneBarrier + stats.arcaneBarrierCap * 0.14 * dt);
+    }
+    if (!hasStatus(p.statuses, 'magic_shield') && !stats.hasEquipmentMagicShield && p.arcaneBarrier > 0) {
+      p.arcaneBarrier = 0;
+    }
+    // Shroud of the Plaguewalker (Druid Unique): drop persistent Venom-Frost fields while moving!
+    if (stats.activeUniques.includes('shroud_of_the_plaguewalker') && p.isMoving) {
+      p.plagueTrailTimer = (p.plagueTrailTimer ?? 0) - dt;
+      if (p.plagueTrailTimer <= 0) {
+        p.plagueTrailTimer = 0.65;
+        const existingTrails = this.groundFields.filter((f) => f.owner === 'player' && f.kind === 'plague_trail');
+        if (existingTrails.length >= 8) {
+          const oldest = existingTrails[0]!;
+          const idx = this.groundFields.indexOf(oldest);
+          if (idx >= 0) this.groundFields.splice(idx, 1);
+        }
+        this.groundFields.push({
+          id: this.nextEntityId++,
+          owner: 'player',
+          kind: 'plague_trail',
+          x: p.x,
+          y: p.y,
+          radius: 44,
+          element: 'earth',
+          damagePerTick: Math.max(10, Math.round(12 + stats.magicLevel * 0.75)),
+          tickInterval: 0.65,
+          tickTimer: 0.15,
+          remaining: 5.0,
+          appliesStatus: { type: 'chill', duration: 2.0, magnitude: 0.35 },
+        });
+      }
+    }
     if (this.briarHealCooldown > 0) this.briarHealCooldown = Math.max(0, this.briarHealCooldown - dt);
     if (this.stormConduitCooldown > 0) this.stormConduitCooldown = Math.max(0, this.stormConduitCooldown - dt);
     if (this.bastionRiposteCooldown > 0) this.bastionRiposteCooldown = Math.max(0, this.bastionRiposteCooldown - dt);
@@ -789,13 +870,13 @@ export class GameSimulation {
         (p.vocationId === 'knight' ? 2.4 : p.vocationId === 'paladin' ? 1.7 : 1.1) * promoMult;
       const mpPerSec =
         ((p.vocationId === 'sorcerer'
-          ? 6.4
+          ? 4.0
           : p.vocationId === 'druid'
-            ? 5.2
+            ? 3.4
             : p.vocationId === 'paladin'
-              ? 3.4
-              : 2.2) +
-          manaConsUp * 2.5) *
+              ? 2.3
+              : 1.6) +
+          manaConsUp * 1.5) *
         promoMult;
       p.hp = Math.min(p.maxHp, p.hp + hpPerSec * dt);
       p.mana = Math.min(p.maxMana, p.mana + mpPerSec * dt);
@@ -1123,6 +1204,9 @@ export class GameSimulation {
       const isIce = element === 'ice';
       const isFire = element === 'fire';
       const isHoly = element === 'holy';
+      const isDawnbreaker = stats.activeUniques.includes('dawnbreaker_spear');
+      const blockPierce = stats.activeUniques.includes('whispering_caltrop_quiver');
+      const canPierceAuto = isDawnbreaker && !blockPierce;
       this.spawnProjectile({
         owner: 'player',
         x: p.x,
@@ -1133,15 +1217,17 @@ export class GameSimulation {
         damage: Math.round(dmg),
         element,
         remainingDist: effAttackRange + 60,
-        colorHex: isPaladin
-          ? '#FACC15'
-          : isIce
-            ? '#38BDF8'
-            : isFire
-              ? '#F26419'
-              : isHoly
-                ? '#FEF08A'
-                : '#9B5DE5',
+        colorHex: isDawnbreaker
+          ? '#FEF08A'
+          : isPaladin
+            ? '#FACC15'
+            : isIce
+              ? '#38BDF8'
+              : isFire
+                ? '#F26419'
+                : isHoly
+                  ? '#FEF08A'
+                  : '#9B5DE5',
         glowHex: isPaladin
           ? '#FEF9C3'
           : isIce
@@ -1150,6 +1236,8 @@ export class GameSimulation {
               ? '#FFE066'
               : '#E9D5FF',
         kind: isPaladin ? 'arrow' : 'bolt',
+        piercing: canPierceAuto,
+        hitIds: canPierceAuto ? [] : undefined,
         hybridElement: stats.hybridElement,
         crit: isCrit,
         appliesStatus:
@@ -1193,6 +1281,32 @@ export class GameSimulation {
 
       dealMelee(target, Math.round(dmg), angle, 60);
       tryBreakBarrelsInArea(this, p.x + Math.cos(angle) * 28, p.y + Math.sin(angle) * 28, effAttackRange * 0.75);
+
+      // Executioner's Cleaver (Knight Weapon Unique): every 3rd swing unleashes a 110px Stagger Shockwave!
+      if (stats.activeUniques.includes('executioners_cleaver')) {
+        p.cleaverHitCount = (p.cleaverHitCount ?? 0) + 1;
+        if (p.cleaverHitCount % 3 === 0) {
+          const slamDmg = Math.round(dmg * 1.2);
+          const slamTargets = this.spatialHash.queryRadius(target.x, target.y, 110, this.queryScratch);
+          for (const st of slamTargets) {
+            if (st.hp <= 0) continue;
+            const sAng = Math.atan2(st.y - p.y, st.x - p.x);
+            const dealt = applyDamageToMonster(this, st, slamDmg, 'physical', sAng, 130, isCrit, true);
+            if (dealt > 0 && st.hp > 0 && !st.isBoss) {
+              applyStatus(st.statuses, 'paralyze', 1.1, 0.95);
+            }
+          }
+          this.emit({
+            type: 'keystone_proc',
+            keystoneId: 'unique_executioner_slam',
+            name: 'EXECUTIONER SLAM!',
+            x: target.x,
+            y: target.y,
+            colorHex: '#ef4444',
+            range: 110,
+          });
+        }
+      }
 
       // Knight 2-target frontal sword cleave!
       if (extraTargets > 0) {
@@ -1283,16 +1397,32 @@ export class GameSimulation {
         }
       }
 
-      // Tick monster statuses (Burn, Poison, Haste, Chill, etc.)
+      // Shroud of the Plaguewalker (Druid Unique): standing inside own Venom-Frost trail doubles DoT tick rate!
+      const plagueDoTBoost =
+        this.groundFields.some(
+          (gf) =>
+            gf.owner === 'player' &&
+            gf.kind === 'plague_trail' &&
+            Math.hypot(p.x - gf.x, p.y - gf.y) <= gf.radius + p.radius,
+        )
+          ? 2.0
+          : 1.0;
+
+      // Tick monster statuses (Burn, Poison, Haste, Chill, Paralyze/Stun, etc.)
       const sealMods = computeSealModifiers(this.activeSeals);
       let speedMult = 1;
       if (m.eliteAffix === 'hasted') speedMult += 0.3;
       if (m.eliteAffix && sealMods.eliteSpeedBonus > 0) speedMult += sealMods.eliteSpeedBonus;
       if (m.isBoss && m.bossPhase === 2) speedMult += 0.18;
+      let isStunned = false;
       for (let s = m.statuses.length - 1; s >= 0; s--) {
         const st = m.statuses[s]!;
         st.remaining -= dt;
         if (st.type === 'haste') speedMult += st.magnitude;
+        if (st.type === 'paralyze') {
+          speedMult -= st.magnitude;
+          if (st.magnitude >= 0.85) isStunned = true;
+        }
         if (st.type === 'chill') {
           // Cap Chill slow on Raid Bosses (20%) & Elites (30%) so bosses remain genuinely threatening!
           const effChill = m.isBoss
@@ -1303,7 +1433,7 @@ export class GameSimulation {
           speedMult -= effChill;
         }
         if (st.type === 'burn' || st.type === 'poison') {
-          st.tickTimer -= dt;
+          st.tickTimer -= dt * plagueDoTBoost;
           if (st.tickTimer <= 0) {
             st.tickTimer = 1.0;
             applyDamageToMonster(this, m, st.magnitude, st.type === 'burn' ? 'fire' : 'earth', 0, 0);
@@ -1311,9 +1441,29 @@ export class GameSimulation {
         }
         if (st.remaining <= 0) m.statuses.splice(s, 1);
       }
-      speedMult = Math.max(0.35, speedMult);
+      speedMult = isStunned ? 0.04 : Math.max(0.35, speedMult);
 
       if (m.hp <= 0) continue;
+
+      // Support Synergy Pack AI (Necromancer / Dread Eye / Banshee): periodically Haste or Mend a nearby ally!
+      if (m.packRole === 'support' && !isStunned) {
+        m.supportCastTimer = (m.supportCastTimer ?? 5.5) - dt;
+        if (m.supportCastTimer <= 0) {
+          m.supportCastTimer = 7.5;
+          const ally = this.monsters.find(
+            (other) => other.id !== m.id && other.hp > 0 && Math.hypot(other.x - m.x, other.y - m.y) <= 210,
+          );
+          if (ally) {
+            if (ally.hp < ally.maxHp * 0.78) {
+              const mend = Math.round(ally.maxHp * 0.14);
+              ally.hp = Math.min(ally.maxHp, ally.hp + mend);
+              this.emit({ type: 'heal', target: 'monster', x: ally.x, y: ally.y, amount: mend });
+            } else {
+              applyStatus(ally.statuses, 'haste', 3.2, 0.35);
+            }
+          }
+        }
+      }
 
       // Stealth Ring hides player from Tier 1-2 monsters (Tier 3-4 elites & bosses still see through it!)
       const pStats = computePlayerStats(p);
@@ -1352,8 +1502,16 @@ export class GameSimulation {
         continue;
       }
 
-      // Movement toward player (ranged monsters keep standoff distance!)
-      const pref = def.preferredRange;
+      // Movement toward player (or taunting Blighted Treant / flanking pincer steering!)
+      const tauntingTreant =
+        !m.isBoss && this.minions.length > 0
+          ? this.minions.find((tr) => tr.hp > 0 && Math.hypot(tr.x - m.x, tr.y - m.y) <= 135)
+          : undefined;
+      const steerDx = tauntingTreant ? tauntingTreant.x - m.x : dx;
+      const steerDy = tauntingTreant ? tauntingTreant.y - m.y : dy;
+      const steerDist = Math.hypot(steerDx, steerDy);
+
+      const pref = tauntingTreant ? undefined : def.preferredRange;
       if (pref && dist < pref - 28) {
         // Kite backward carefully to stay at shooting range
         const dirX = -dx / (dist || 1);
@@ -1363,9 +1521,13 @@ export class GameSimulation {
         m.vy = m.vy * 0.82 + dirY * moveSpeed * 0.18;
         m.facing = vectorToDirection4(dx, dy, m.facing);
         m.animTimer += dt * (moveSpeed / 85);
-      } else if (dist > (pref ? pref + 16 : m.radius + p.radius - 2)) {
-        const dirX = dx / (dist || 1);
-        const dirY = dy / (dist || 1);
+      } else if (steerDist > (pref ? pref + 16 : m.radius + (tauntingTreant ? tauntingTreant.radius : p.radius) - 2)) {
+        // Flanking Punishers curve off-axis (±32°) while approaching so swarms pincer instead of clumping straight-line!
+        const baseAng = Math.atan2(steerDy, steerDx);
+        const flankAng =
+          !tauntingTreant && m.flankAngleOffset && steerDist > 92 ? baseAng + m.flankAngleOffset : baseAng;
+        const dirX = Math.cos(flankAng);
+        const dirY = Math.sin(flankAng);
         const moveSpeed = def.speed * speedMult;
         m.vx = m.vx * 0.82 + dirX * moveSpeed * 0.18;
         m.vy = m.vy * 0.82 + dirY * moveSpeed * 0.18;
@@ -1374,12 +1536,17 @@ export class GameSimulation {
       } else {
         m.vx *= 0.72;
         m.vy *= 0.72;
-        m.facing = vectorToDirection4(dx, dy, m.facing);
+        m.facing = vectorToDirection4(steerDx, steerDy, m.facing);
       }
 
       m.x += m.vx * dt;
       m.y += m.vy * dt;
       this.map.resolveCircleCollision(m, m.radius);
+
+      // Taunted monster bites the Blighted Treant if adjacent
+      if (tauntingTreant && steerDist <= m.radius + tauntingTreant.radius + 14 && !isStunned) {
+        tauntingTreant.hp -= 24 * dt;
+      }
 
       // Elder Druid Promotion passive: enemies colliding with Briar Walls mend player HP!
       if (
@@ -1397,8 +1564,73 @@ export class GameSimulation {
         }
       }
 
-      // Evaluate monster attacks
-      this.tryMonsterAttacks(m, dist, Math.atan2(dy, dx));
+      // Evaluate monster attacks (blocked while stunned by Executioner's Cleaver!)
+      if (!isStunned) {
+        this.tryMonsterAttacks(m, dist, Math.atan2(dy, dx));
+      }
+    }
+  }
+
+  /** Rod of the Blighted Grove (Druid Unique): ticks summoned Blighted Treant minions! */
+  private updateMinions(dt: number): void {
+    for (let i = this.minions.length - 1; i >= 0; i--) {
+      const tr = this.minions[i]!;
+      tr.remaining -= dt;
+      tr.attackTimer = Math.max(0, tr.attackTimer - dt);
+
+      // Explode in a 95px Venom burst on death or expiration!
+      if (tr.hp <= 0 || tr.remaining <= 0) {
+        const nearby = this.spatialHash.queryRadius(tr.x, tr.y, 95, this.queryScratch);
+        for (const m of nearby) {
+          if (m.hp <= 0) continue;
+          const ang = Math.atan2(m.y - tr.y, m.x - tr.x);
+          const dealt = applyDamageToMonster(this, m, Math.round(tr.damage * 1.8), 'earth', ang, 85, false, true);
+          if (dealt > 0 && m.hp > 0) {
+            applyStatus(m.statuses, 'poison', 4.0, Math.max(8, Math.round(tr.damage * 0.4)));
+          }
+        }
+        this.emit({
+          type: 'keystone_proc',
+          keystoneId: 'unique_treant_burst',
+          name: 'BLIGHT BURST!',
+          x: tr.x,
+          y: tr.y,
+          colorHex: '#84cc16',
+          range: 95,
+        });
+        this.minions.splice(i, 1);
+        continue;
+      }
+
+      // March toward nearest visible monster & slam it
+      let target: MonsterEntity | null = null;
+      let bestDist = 360;
+      for (const m of this.monsters) {
+        if (m.hp <= 0 || hasStatus(m.statuses, 'invisible')) continue;
+        const d = Math.hypot(m.x - tr.x, m.y - tr.y);
+        if (d < bestDist) {
+          bestDist = d;
+          target = m;
+        }
+      }
+      if (target) {
+        const dx = target.x - tr.x;
+        const dy = target.y - tr.y;
+        const dist = Math.hypot(dx, dy) || 1;
+        tr.facing = vectorToDirection4(dx, dy, tr.facing);
+        if (dist > tr.radius + target.radius + 8) {
+          tr.x += (dx / dist) * 112 * dt;
+          tr.y += (dy / dist) * 112 * dt;
+          this.map.resolveCircleCollision(tr, tr.radius);
+        } else if (tr.attackTimer <= 0) {
+          tr.attackTimer = 0.9;
+          const ang = Math.atan2(dy, dx);
+          const dealt = applyDamageToMonster(this, target, tr.damage, 'earth', ang, 45, false, false);
+          if (dealt > 0 && target.hp > 0) {
+            applyStatus(target.statuses, 'poison', 3.5, Math.max(6, Math.round(tr.damage * 0.3)));
+          }
+        }
+      }
     }
   }
 
@@ -1455,9 +1687,9 @@ export class GameSimulation {
         m.attackAnimTimer = m.isBoss ? 0.42 : 0.24;
         m.attackAngle = angleToPlayer;
         const dmgScale =
-          (this.floor.floorNumber <= 4 ? 1.0 : 1 + (this.floor.floorNumber - 4) * 0.15) *
+          this.getVeteranDamageScale() *
           (m.eliteAffix ? 1.18 : 1.0) *
-          (m.isBoss && m.bossPhase === 2 ? 1.16 : 1.0);
+          (m.isBoss && m.bossPhase === 2 ? 1.18 : 1.0);
         const raw = Math.round(this.rng.range(atk.minDamage, atk.maxDamage) * dmgScale);
         const dealt = applyDamageToPlayer(this, raw, atk.element, true, def.name, m.id);
         if (dealt > 0 && m.eliteAffix === 'vampiric') {
@@ -1524,9 +1756,9 @@ export class GameSimulation {
       // Generous dodgeable reach: stepping out of atk.range + p.radius + 14 avoids the telegraphed heavy strike!
       if (dist <= atk.range + p.radius + 14) {
         const dmgScale =
-          (this.floor.floorNumber <= 4 ? 1.0 : 1 + (this.floor.floorNumber - 4) * 0.15) *
+          this.getVeteranDamageScale() *
           (m.eliteAffix ? 1.18 : 1.0) *
-          (m.isBoss && m.bossPhase === 2 ? 1.16 : 1.0);
+          (m.isBoss && m.bossPhase === 2 ? 1.18 : 1.0);
         const raw = Math.round(this.rng.range(atk.minDamage, atk.maxDamage) * dmgScale);
         const dealt = applyDamageToPlayer(this, raw, atk.element, true, def.name, m.id);
         if (dealt > 0 && m.eliteAffix === 'vampiric') {
@@ -1570,9 +1802,9 @@ export class GameSimulation {
         const delta = Math.abs(normalizeAngle(angleToP - telegraph.angle));
         if (delta <= atk.spread && this.map.hasLineOfSight(m.x, m.y, p.x, p.y)) {
           const dmgScale =
-            (this.floor.floorNumber <= 4 ? 1.0 : 1 + (this.floor.floorNumber - 4) * 0.15) *
+            this.getVeteranDamageScale() *
             (m.eliteAffix ? 1.15 : 1.0) *
-            (m.isBoss && m.bossPhase === 2 ? 1.12 : 1.0);
+            (m.isBoss && m.bossPhase === 2 ? 1.15 : 1.0);
           const raw = Math.round(this.rng.range(atk.minDamage, atk.maxDamage) * dmgScale);
           const waveNoun =
             atk.element === 'death'
@@ -1600,23 +1832,30 @@ export class GameSimulation {
       const isArrow = atk.element === 'physical';
       const isEnergy = atk.element === 'energy';
       const sealProjMult = computeSealModifiers(this.activeSeals).monsterProjSpeedMult;
-      const speed = (isArrow ? 360 : 290) * sealProjMult;
+      const speed = (isArrow ? 385 : 325) * sealProjMult;
       const dmgScale =
-        (this.floor.floorNumber <= 4 ? 1.0 : 1 + (this.floor.floorNumber - 4) * 0.15) *
+        this.getVeteranDamageScale() *
         (m.eliteAffix ? 1.15 : 1.0) *
-        (m.isBoss && m.bossPhase === 2 ? 1.12 : 1.0);
+        (m.isBoss && m.bossPhase === 2 ? 1.15 : 1.0);
       const raw = Math.round(this.rng.range(atk.minDamage, atk.maxDamage) * dmgScale);
       const attackNoun = isArrow ? 'Bolt' : isEnergy ? 'Arcane Orb' : 'Fireball';
+      // Predictive Lead-Aim (Milestone 6.0A): punishes lazy circular kiting by leading player velocity (45%–72%)!
+      const curDist = Math.hypot(p.x - m.x, p.y - m.y);
+      const travelTime = Math.min(0.85, curDist / Math.max(1, speed));
+      const leadFactor = Math.min(0.72, 0.45 + (this.floor.floorNumber - 1) * 0.08);
+      const leadX = p.x + p.vx * travelTime * leadFactor;
+      const leadY = p.y + p.vy * travelTime * leadFactor;
+      const fireAngle = Math.atan2(leadY - m.y, leadX - m.x);
       this.spawnProjectile({
         owner: 'monster',
         x: m.x,
         y: m.y,
-        vx: Math.cos(telegraph.angle) * speed,
-        vy: Math.sin(telegraph.angle) * speed,
+        vx: Math.cos(fireAngle) * speed,
+        vy: Math.sin(fireAngle) * speed,
         radius: isArrow ? 7 : 10,
         damage: raw,
         element: atk.element,
-        remainingDist: atk.range + 60,
+        remainingDist: atk.range + 75,
         colorHex: isArrow ? '#D97706' : isEnergy ? '#9B5DE5' : '#F26419',
         glowHex: isArrow ? '#FEF08A' : isEnergy ? '#E9D5FF' : '#FFE066',
         kind: isArrow ? 'arrow' : 'fireball',
@@ -1830,6 +2069,7 @@ export class GameSimulation {
               }
               if (dealt > 0) {
                 this.trySanctifiedRicochet(proj, target);
+                this.handleUniqueProjectileHit(proj, target, Boolean(proj.crit));
               }
             }
           } else {
@@ -1894,6 +2134,7 @@ export class GameSimulation {
             }
             if (dealt > 0) {
               this.trySanctifiedRicochet(proj, target);
+              this.handleUniqueProjectileHit(proj, target, projIsCrit);
             }
             this.projectiles.splice(i, 1);
           }
@@ -1966,6 +2207,135 @@ export class GameSimulation {
     });
   }
 
+  /**
+   * Resolves projectile-triggered Build-Defining Class Uniques:
+   * - Mantle of Chain Conduit: Energy bolts chain to 2 extra targets at 65% DMG
+   * - Whispering Caltrop Quiver: plants Holy Caltrop Mines on hit; critting chilled/snared foes detonates all nearby mines!
+   * - Dawnbreaker Spear: spawns a 3s Holy Ground trail burning foes & granting Paladin +20% speed!
+   */
+  private handleUniqueProjectileHit(
+    proj: ProjectileEntity,
+    hitTarget: MonsterEntity,
+    wasCrit: boolean,
+  ): void {
+    const p = this.player;
+    const stats = computePlayerStats(p);
+
+    // 1. Mantle of Chain Conduit (Sorcerer Armor Unique)
+    if (
+      stats.activeUniques.includes('mantle_of_chain_conduit') &&
+      proj.kind === 'bolt' &&
+      proj.element === 'energy' &&
+      !proj.ricochetDone
+    ) {
+      const chainPool = this.monsters
+        .filter(
+          (m) =>
+            m.id !== hitTarget.id &&
+            m.hp > 0 &&
+            !hasStatus(m.statuses, 'invisible') &&
+            Math.hypot(m.x - hitTarget.x, m.y - hitTarget.y) <= 175,
+        )
+        .sort(
+          (a, b) =>
+            Math.hypot(a.x - hitTarget.x, a.y - hitTarget.y) -
+            Math.hypot(b.x - hitTarget.x, b.y - hitTarget.y),
+        )
+        .slice(0, 2);
+      const chainDmg = Math.max(8, Math.round(proj.damage * 0.65));
+      for (const next of chainPool) {
+        const ang = Math.atan2(next.y - hitTarget.y, next.x - hitTarget.x);
+        applyDamageToMonster(this, next, chainDmg, 'energy', ang, 35, false, true);
+      }
+      if (chainPool.length > 0) {
+        this.emit({
+          type: 'keystone_proc',
+          keystoneId: 'unique_chain_conduit',
+          name: 'CHAIN CONDUIT!',
+          x: hitTarget.x,
+          y: hitTarget.y,
+          colorHex: '#38bdf8',
+          range: 140,
+        });
+      }
+    }
+
+    // 2. Whispering Caltrop Quiver (Paladin Offhand Unique)
+    if (stats.activeUniques.includes('whispering_caltrop_quiver') && proj.kind === 'arrow') {
+      const mines = this.groundFields.filter((f) => f.owner === 'player' && f.kind === 'caltrop_mine');
+      const isSnared = hasStatus(hitTarget.statuses, 'chill') || hasStatus(hitTarget.statuses, 'paralyze');
+      if (wasCrit && isSnared && mines.length > 0) {
+        let detonated = 0;
+        for (let k = this.groundFields.length - 1; k >= 0; k--) {
+          const mf = this.groundFields[k]!;
+          if (mf.owner !== 'player' || mf.kind !== 'caltrop_mine') continue;
+          if (Math.hypot(mf.x - hitTarget.x, mf.y - hitTarget.y) > 195) continue;
+          detonated += 1;
+          const blast = this.spatialHash.queryRadius(mf.x, mf.y, 105, this.queryScratch);
+          const blastDmg = Math.max(45, Math.round(proj.damage * 1.45));
+          for (const bm of blast) {
+            if (bm.hp <= 0) continue;
+            const bAng = Math.atan2(bm.y - mf.y, bm.x - mf.x);
+            applyDamageToMonster(this, bm, blastDmg, 'holy', bAng, 95, true, true);
+          }
+          this.groundFields.splice(k, 1);
+        }
+        if (detonated > 0) {
+          this.emit({
+            type: 'keystone_proc',
+            keystoneId: 'unique_caltrop_blast',
+            name: `CALTROP BLAST ×${detonated}!`,
+            x: hitTarget.x,
+            y: hitTarget.y,
+            colorHex: '#f59e0b',
+            range: 120,
+          });
+        }
+      } else {
+        if (mines.length >= 8) {
+          const oldestIdx = this.groundFields.indexOf(mines[0]!);
+          if (oldestIdx >= 0) this.groundFields.splice(oldestIdx, 1);
+        }
+        this.groundFields.push({
+          id: this.nextEntityId++,
+          owner: 'player',
+          kind: 'caltrop_mine',
+          x: hitTarget.x,
+          y: hitTarget.y,
+          radius: 36,
+          element: 'holy',
+          damagePerTick: Math.max(24, Math.round(proj.damage * 0.85)),
+          tickInterval: 0.4,
+          tickTimer: 0.55,
+          remaining: 7.0,
+          appliesStatus: { type: 'chill', duration: 2.2, magnitude: 0.3 },
+        });
+      }
+    }
+
+    // 3. Dawnbreaker Spear (Paladin 1H Weapon Unique): leaves 3s Holy Ground trail!
+    if (stats.activeUniques.includes('dawnbreaker_spear') && proj.kind === 'arrow') {
+      const trails = this.groundFields.filter((f) => f.owner === 'player' && f.kind === 'holy_ground');
+      if (trails.length >= 5) {
+        const oldestIdx = this.groundFields.indexOf(trails[0]!);
+        if (oldestIdx >= 0) this.groundFields.splice(oldestIdx, 1);
+      }
+      this.groundFields.push({
+        id: this.nextEntityId++,
+        owner: 'player',
+        kind: 'holy_ground',
+        x: hitTarget.x,
+        y: hitTarget.y,
+        radius: 44,
+        element: 'holy',
+        damagePerTick: Math.max(14, Math.round(proj.damage * 0.32)),
+        tickInterval: 0.6,
+        tickTimer: 0.15,
+        remaining: 3.0,
+      });
+    }
+  }
+
   private updateGroundFields(dt: number): void {
     const p = this.player;
     for (let i = this.groundFields.length - 1; i >= 0; i--) {
@@ -1988,6 +2358,48 @@ export class GameSimulation {
                 f.appliesStatus.duration,
                 f.appliesStatus.magnitude,
               );
+            }
+          }
+        } else {
+          // Player-owned Unique ground fields (Holy Ground, Plaguewalker Venom-Frost Trail, Caltrop Mines)
+          if (f.kind === 'holy_ground') {
+            if (Math.hypot(p.x - f.x, p.y - f.y) <= f.radius + p.radius) {
+              applyStatus(p.statuses, 'haste', 0.85, 0.2);
+            }
+            const targets = this.spatialHash.queryRadius(f.x, f.y, f.radius, this.queryScratch);
+            for (const m of targets) {
+              if (m.hp <= 0) continue;
+              applyDamageToMonster(this, m, f.damagePerTick, 'holy', 0, 0, false, true);
+            }
+          } else if (f.kind === 'plague_trail') {
+            const targets = this.spatialHash.queryRadius(f.x, f.y, f.radius, this.queryScratch);
+            for (const m of targets) {
+              if (m.hp <= 0) continue;
+              const dealt = applyDamageToMonster(this, m, f.damagePerTick, 'earth', 0, 0, false, true);
+              if (dealt > 0 && m.hp > 0) {
+                applyStatus(m.statuses, 'poison', 3.5, Math.max(8, Math.round(f.damagePerTick * 0.7)));
+                applyStatus(m.statuses, 'chill', 2.0, 0.35);
+              }
+            }
+          } else if (f.kind === 'caltrop_mine' && f.remaining < 6.45) {
+            const stepped = this.spatialHash.queryRadius(f.x, f.y, f.radius, this.queryScratch);
+            if (stepped.some((m) => m.hp > 0)) {
+              const blast = this.spatialHash.queryRadius(f.x, f.y, 76, this.queryScratch);
+              for (const m of blast) {
+                if (m.hp <= 0) continue;
+                const ang = Math.atan2(m.y - f.y, m.x - f.x);
+                const dealt = applyDamageToMonster(this, m, f.damagePerTick, 'holy', ang, 60, false, true);
+                if (dealt > 0 && m.hp > 0 && f.appliesStatus) {
+                  applyStatus(
+                    m.statuses,
+                    f.appliesStatus.type,
+                    f.appliesStatus.duration,
+                    f.appliesStatus.magnitude,
+                  );
+                }
+              }
+              this.groundFields.splice(i, 1);
+              continue;
             }
           }
         }
@@ -2166,6 +2578,8 @@ export class GameSimulation {
     const step = boss.phasePatternStep ?? 0;
     boss.phasePatternStep = step + 1;
     boss.attackAnimTimer = 0.6;
+    // Milestone 6.0A: Scale Boss Phase II arena hazards (1.65x * veteran floor scale) so telegraphs are truly lethal!
+    const hazScale = 1.65 * this.getVeteranDamageScale();
 
     if (boss.defId === 'cinderlord') {
       const baseAngle = (step % 2) * (Math.PI / 4);
@@ -2181,9 +2595,9 @@ export class GameSimulation {
           length: 330,
           halfWidth: 18,
           startOffset: Math.max(24, boss.radius - 4),
-          remaining: 1.25,
-          duration: 1.25,
-          damage: 62,
+          remaining: 1.12,
+          duration: 1.12,
+          damage: Math.round(62 * hazScale),
           element: 'fire',
           label: `${def.name}'s Cross-Inferno Beam`,
         });
@@ -2200,9 +2614,9 @@ export class GameSimulation {
         radius: 196,
         innerRadius: 72,
         shape: 'donut',
-        remaining: 1.3,
-        duration: 1.3,
-        damage: 82,
+        remaining: 1.18,
+        duration: 1.18,
+        damage: Math.round(82 * hazScale),
         element: 'death',
         label: `${def.name}'s Ring of Death`,
       });
@@ -2232,7 +2646,7 @@ export class GameSimulation {
         });
       }
       targets.forEach((pt, idx) => {
-        const dur = 0.95 + idx * 0.14;
+        const dur = 0.88 + idx * 0.13;
         this.delayedHazards.push({
           id: this.nextEntityId++,
           x: pt.x,
@@ -2241,7 +2655,7 @@ export class GameSimulation {
           shape: 'circle',
           remaining: dur,
           duration: dur,
-          damage: 92,
+          damage: Math.round(92 * hazScale),
           element: 'fire',
           label: `${def.name}'s Magma Meteor`,
           spawnMagmaPool: true,
@@ -2251,7 +2665,7 @@ export class GameSimulation {
       return;
     }
 
-    // Floor -4 Abyssal Overlord: Wide 124px Safe-Zone Sanctuary Nova + Staggered Twin Hell-Cross (+0.55s after Nova!)
+    // Floor -4 Abyssal Overlord: Wide 124px Safe-Zone Sanctuary Nova + Staggered Twin Hell-Cross (+0.5s after Nova!)
     this.delayedHazards.push({
       id: this.nextEntityId++,
       x: boss.x,
@@ -2259,9 +2673,9 @@ export class GameSimulation {
       radius: 380,
       innerRadius: 124,
       shape: 'safe_nova',
-      remaining: 1.65,
-      duration: 1.65,
-      damage: 118,
+      remaining: 1.48,
+      duration: 1.48,
+      damage: Math.round(118 * hazScale),
       element: 'fire',
       label: `${def.name}'s Abyssal Nova`,
     });
@@ -2278,9 +2692,9 @@ export class GameSimulation {
         length: 360,
         halfWidth: 18,
         startOffset: Math.max(32, boss.radius - 4),
-        remaining: 2.2,
-        duration: 2.2,
-        damage: 88,
+        remaining: 1.98,
+        duration: 1.98,
+        damage: Math.round(88 * hazScale),
         element: 'death',
         label: `${def.name}'s Twin Hell-Cross`,
       });
@@ -2293,7 +2707,52 @@ export class GameSimulation {
     const p = this.player;
     const sealMods = computeSealModifiers(this.activeSeals);
     this.totalKills += 1;
+    p.killsThisFloor = (p.killsThisFloor ?? 0) + 1;
     this.runBestiaryKills[m.defId] = (this.runBestiaryKills[m.defId] ?? 0) + 1;
+    const killStats = computePlayerStats(p);
+
+    // Executioner's Cleaver (Knight Weapon Unique): slaying a stunned foe restores +1 Health Potion!
+    if (
+      killStats.activeUniques.includes('executioners_cleaver') &&
+      hasStatus(m.statuses, 'paralyze')
+    ) {
+      addBackpackItem(this, 'health_potion', 1);
+      this.emit({
+        type: 'server_log',
+        tone: 'loot',
+        text: "Executioner's Cleaver: Stunned execution refilled +1 Health Potion!",
+      });
+    }
+
+    // Rod of the Blighted Grove (Druid Weapon Unique): slaying Poisoned/Chilled foes erupts Blighted Treants (max 4)!
+    if (
+      killStats.activeUniques.includes('rod_of_the_blighted_grove') &&
+      this.minions.length < 4 &&
+      (hasStatus(m.statuses, 'poison') || hasStatus(m.statuses, 'chill'))
+    ) {
+      this.minions.push({
+        id: this.nextEntityId++,
+        kind: 'blighted_treant',
+        x: m.x,
+        y: m.y,
+        radius: 15,
+        hp: Math.round(140 + killStats.magicLevel * 5),
+        maxHp: Math.round(140 + killStats.magicLevel * 5),
+        remaining: 12.0,
+        attackTimer: 0.35,
+        damage: Math.max(22, Math.round(24 + killStats.magicLevel * 1.6)),
+        facing: 'down',
+      });
+      this.emit({
+        type: 'keystone_proc',
+        keystoneId: 'unique_blighted_treant',
+        name: 'BLIGHTED TREANT!',
+        x: m.x,
+        y: m.y,
+        colorHex: '#84cc16',
+        range: 64,
+      });
+    }
     const delveGoldMult = 1 + this.delveStreak * 0.25;
     const delveRareMult = 1 + this.delveStreak * 0.2;
     const rareLootMult =
@@ -2480,8 +2939,14 @@ export class GameSimulation {
       }
     }
 
-    // Elite Champion guaranteed Rune + boosted Rare/Epic Relic roll!
+    // Elite Champion guaranteed Blood-for-Blood Flask Refills + Rune + Smart-Biased Class Relic/Unique roll!
     if (m.eliteAffix) {
+      const hpPotId = this.floor.floorNumber >= 3 ? 'strong_health_potion' : 'health_potion';
+      const mpPotId = this.floor.floorNumber >= 3 ? 'strong_mana_potion' : 'mana_potion';
+      this.spawnLootDrop(m.x - 14, m.y - 10, hpPotId, 1, false);
+      if (!sealMods.blockManaPotDrops) {
+        this.spawnLootDrop(m.x + 14, m.y - 10, mpPotId, 1, false);
+      }
       const runePool =
         this.floor.floorNumber >= 3
           ? ['rune_death', 'rune_frost_nova', 'rune_vitality']
@@ -2494,12 +2959,55 @@ export class GameSimulation {
         this.spawnLootDrop(rx, ry, runeDef.id, 2, false);
         lootSummary.push(`2x ${runeDef.name.toLowerCase()}`);
       }
-      if (this.rng.chance(Math.min(0.95, 0.4 * sealMods.rareLootMult * delveRareMult))) {
+      if (this.rng.chance(Math.min(0.95, 0.45 * sealMods.rareLootMult * delveRareMult))) {
         const relicPool =
           this.floor.floorNumber >= 3
-            ? ['runed_plate_armor', 'vampire_shield', 'scepter_of_storms', 'infernal_arbalest', 'frostspire_rod', 'abyssal_blade', 'whispering_boots']
-            : ['fire_sword', 'serpent_sword', 'dragon_shield', 'boots_of_haste', 'time_ring', 'amulet_of_loss', 'stealth_ring'];
-        const relicId = this.rng.pick(relicPool);
+            ? [
+                'runed_plate_armor',
+                'vampire_shield',
+                'scepter_of_storms',
+                'infernal_arbalest',
+                'frostspire_rod',
+                'abyssal_blade',
+                'whispering_boots',
+                'voidsilk_archrobe',
+                'valkyrie_cuirass',
+                'starfall_quiver',
+                'elderwood_shroud',
+                'thornbound_demonplate',
+                'executioners_cleaver',
+                'bastion_of_the_martyr',
+                'inferno_spellblade',
+                'grimoire_of_blood_oaths',
+                'mantle_of_chain_conduit',
+                'whispering_caltrop_quiver',
+                'dawnbreaker_spear',
+                'inquisitors_aegis_buckler',
+                'rod_of_the_blighted_grove',
+                'shroud_of_the_plaguewalker',
+                'chalice_of_eternal_winter',
+              ]
+            : [
+                'fire_sword',
+                'serpent_sword',
+                'dragon_shield',
+                'boots_of_haste',
+                'time_ring',
+                'stealth_ring',
+                'cinderweave_mantle',
+                'tome_of_embers',
+                'stormcaller_vestments',
+                'codex_of_the_tempest',
+                'hawkeye_brigandine',
+                'barbed_quiver',
+                'seraphim_scale_mail',
+                'sanctified_bolt_case',
+                'thornbark_mantle',
+                'blight_bone_totem',
+                'glacierhide_coat',
+                'heartwood_chalice',
+              ];
+        const relicId = pickSmartBiasedRelic(relicPool, p.vocationId, () => this.rng.next(), 0.65);
         const relicDef = getItemDef(relicId);
         if (relicDef) {
           const rx = m.x + this.rng.range(-20, 20);
@@ -2645,7 +3153,8 @@ export class GameSimulation {
     if (this.expeditionXp >= this.expeditionXpToNext) {
       this.expeditionXp -= this.expeditionXpToNext;
       this.expeditionRank += 1;
-      this.expeditionXpToNext = Math.round(95 * Math.pow(1.28, this.expeditionRank - 1));
+      const floorXpScale = 1 + (this.floor.floorNumber - 1) * 0.95;
+      this.expeditionXpToNext = Math.round(95 * floorXpScale * Math.pow(1.28, this.expeditionRank - 1));
       rankLeveled = true;
       if (!characterLeveled) {
         // Modest rank-up surge restore
@@ -2820,7 +3329,7 @@ export class GameSimulation {
     p.vocationId = chosen;
     p.xpToNext = computeXpToNext(p.level, chosen);
 
-    // Replace Rookgaard starter items while preserving any better looted gear
+    // Replace Rookgaard starter items AND strip any incompatible pre-Lv.8 gear safely into backpack!
     if (!p.equipment.weapon || p.equipment.weapon === 'short_sword') {
       p.equipment.weapon = voc.startingWeaponId;
     }
@@ -2834,6 +3343,18 @@ export class GameSimulation {
     } else if (p.equipment.shield === 'wooden_buckler') {
       delete p.equipment.shield;
     }
+    const slotOrder: EquipmentSlot[] = ['weapon', 'armor', 'shield', 'boots', 'ring', 'amulet'];
+    for (const slot of slotOrder) {
+      const id = p.equipment[slot];
+      if (!id) continue;
+      if (!canVocationEquip(chosen, id, p.equipment).ok) {
+        addBackpackItem(this, id, 1);
+        delete p.equipment[slot];
+      }
+    }
+    if (!p.equipment.weapon) p.equipment.weapon = voc.startingWeaponId;
+    if (!p.equipment.armor) p.equipment.armor = voc.startingArmorId;
+    if (!p.equipment.shield && voc.startingShieldId) p.equipment.shield = voc.startingShieldId;
 
     // Ensure newly awakened Lv.8 heroes reach fair Lv.8 skill parity (eliminates -10 skill deficit!)
     const lvlBonus = Math.max(0, p.level - 1);
@@ -2925,8 +3446,13 @@ export class GameSimulation {
       const def = getItemDef(drop.itemId);
       if (def?.category === 'food' && def.consumable?.foodDuration) {
         p.foodTimer = Math.min(180, p.foodTimer + def.consumable.foodDuration * drop.count);
-      } else if (def?.category === 'equipment' && def.slot && !p.equipment[def.slot]) {
-        // Auto-equip into empty slot cleanly
+      } else if (
+        def?.category === 'equipment' &&
+        def.slot &&
+        !p.equipment[def.slot] &&
+        canVocationEquip(p.vocationId, def.id, p.equipment).ok
+      ) {
+        // Auto-equip into empty slot cleanly ONLY if strictly valid for this vocation!
         p.equipment[def.slot] = def.id;
       } else {
         addBackpackItem(this, drop.itemId, drop.count);
@@ -2975,8 +3501,8 @@ export class GameSimulation {
       }
     }
 
-    // Spawn Blood Bell at 45s (allows bold players to summon the Raid Boss early!)
-    if (!this.bossSpawned && !this.bossBellSpawned && this.floorTime >= 45) {
+    // Spawn Blood Bell after 90s OR 35 floor kills (prevents 45s boss-rush skipping the entire floor's waves!)
+    if (!this.bossSpawned && !this.bossBellSpawned && (this.floorTime >= 90 || (this.player.killsThisFloor ?? 0) >= 35)) {
       this.bossBellSpawned = true;
       spawnBossBell(this);
     }
@@ -3020,8 +3546,8 @@ export class GameSimulation {
           duration: 0.85,
         });
       }
-      // Breather gap right after surge so tempo rises and falls cleanly!
-      this.waveSpawnTimer = Math.max(this.waveSpawnTimer, 4.5);
+      // Tight 1.0s post-surge rhythm (eliminates 4.5s dead air!)
+      this.waveSpawnTimer = Math.max(this.waveSpawnTimer, 1.0);
       const surgeLabel = `WAVE SURGE ${waveIdx}!`;
       this.emit({ type: 'wave_surge', waveIndex: waveIdx, label: surgeLabel, x: center.x, y: center.y });
       this.emit({
@@ -3080,14 +3606,65 @@ export class GameSimulation {
     this.waveSpawnTimer -= dt;
     if (this.waveSpawnTimer <= 0 && this.monsters.length < wave.maxAlive) {
       this.waveSpawnTimer = wave.spawnInterval;
-      const monsterId = this.rollWeightedMonster(wave.weights);
       const anchor = this.pickFarSpawnAnchor();
-      this.spawnMonster(
-        monsterId,
-        anchor.x + this.rng.range(-24, 24),
-        anchor.y + this.rng.range(-24, 24),
-      );
+      // Coordinated Monster Synergy Packs (40% of spawns drop a tactical Anchor/Support + Flanking Punisher duo!)
+      if (this.rng.chance(0.4) && this.monsters.length + 2 <= wave.maxAlive) {
+        const primaryId = this.rollWeightedMonster(wave.weights);
+        const primary = this.spawnMonster(
+          primaryId,
+          anchor.x + this.rng.range(-20, 20),
+          anchor.y + this.rng.range(-20, 20),
+        );
+        primary.packRole =
+          primaryId === 'necromancer' || primaryId === 'dread_eye' || primaryId === 'banshee'
+            ? 'support'
+            : 'anchor';
+
+        const flankId = this.rollWeightedMonster(wave.weights);
+        const flanker = this.spawnMonster(
+          flankId,
+          anchor.x + this.rng.range(-36, 36),
+          anchor.y + this.rng.range(-36, 36),
+        );
+        flanker.packRole = 'punisher';
+        flanker.flankAngleOffset = this.rng.chance(0.5) ? 0.56 : -0.56;
+      } else {
+        const monsterId = this.rollWeightedMonster(wave.weights);
+        const spawned = this.spawnMonster(
+          monsterId,
+          anchor.x + this.rng.range(-24, 24),
+          anchor.y + this.rng.range(-24, 24),
+        );
+        if (monsterId === 'necromancer' || monsterId === 'dread_eye' || monsterId === 'banshee') {
+          spawned.packRole = 'support';
+        } else if (
+          monsterId === 'vampire' ||
+          monsterId === 'hellhound' ||
+          monsterId === 'giant_spider' ||
+          monsterId === 'venom_wyvern'
+        ) {
+          spawned.packRole = 'punisher';
+          spawned.flankAngleOffset = this.rng.chance(0.5) ? 0.48 : -0.48;
+        }
+      }
     }
+  }
+
+  /** Veteran Threat Floor (M6.0A): prevents Lv.16–20 heroes from 5-second-melting Floors -1..-4 */
+  getVeteranHpScale(): number {
+    const floorMult = this.floor.floorNumber <= 4 ? 1.0 : 1 + (this.floor.floorNumber - 4) * 0.25;
+    const parLevel =
+      this.floor.floorNumber === 1 ? 6 : this.floor.floorNumber === 2 ? 10 : this.floor.floorNumber === 3 ? 13 : 16;
+    const overLevels = Math.max(0, this.player.level - parLevel);
+    return floorMult * (1 + overLevels * 0.04);
+  }
+
+  getVeteranDamageScale(): number {
+    const floorMult = this.floor.floorNumber <= 4 ? 1.0 : 1 + (this.floor.floorNumber - 4) * 0.15;
+    const parLevel =
+      this.floor.floorNumber === 1 ? 6 : this.floor.floorNumber === 2 ? 10 : this.floor.floorNumber === 3 ? 13 : 16;
+    const overLevels = Math.max(0, this.player.level - parLevel);
+    return floorMult * (1 + overLevels * 0.03);
   }
 
   private rollWeightedMonster(weights: Array<{ monsterId: string; weight: number }>): string {
@@ -3113,7 +3690,7 @@ export class GameSimulation {
     const def = getMonsterDef(defId);
     const pos = { x, y };
     this.map.resolveCircleCollision(pos, def.radius);
-    const hpScale = this.floor.floorNumber <= 4 ? 1.0 : 1 + (this.floor.floorNumber - 4) * 0.25;
+    const hpScale = this.getVeteranHpScale();
     const scaledMaxHp = Math.round(def.maxHp * hpScale);
     const entity: MonsterEntity = {
       id: this.nextEntityId++,
@@ -3203,11 +3780,28 @@ export class GameSimulation {
   equipFromBackpack(itemId: string): boolean {
     const def = getItemDef(itemId);
     if (!def || def.category !== 'equipment' || !def.slot) return false;
+    const check = canVocationEquip(this.player.vocationId, itemId, this.player.equipment);
+    if (!check.ok) {
+      this.emit({
+        type: 'server_log',
+        tone: 'danger',
+        text: `Cannot equip ${def.name}: ${check.reason ?? 'Wrong vocation.'}`,
+      });
+      return false;
+    }
     if (!consumeBackpackItem(this, itemId, 1)) return false;
 
     const prev = this.player.equipment[def.slot];
     if (prev) addBackpackItem(this, prev, 1);
     this.player.equipment[def.slot] = itemId;
+    // Auto-unequip incompatible Shield when equipping a 2H Bow/Crossbow!
+    if (def.slot === 'weapon' && def.isTwoHanded && this.player.equipment.shield) {
+      const shDef = getItemDef(this.player.equipment.shield);
+      if (shDef?.offhandKind === 'shield') {
+        addBackpackItem(this, this.player.equipment.shield, 1);
+        delete this.player.equipment.shield;
+      }
+    }
     return true;
   }
 
@@ -3241,8 +3835,10 @@ export class GameSimulation {
     this.player.x = center.x;
     this.player.y = center.y;
     this.monsters = [];
+    this.minions = [];
     this.projectiles = [];
     this.groundFields = [];
+    this.player.killsThisFloor = 0;
     this.delayedHazards = [];
     this.pendingBossOrbs = [];
     this.pendingTombstonePropId = null;
@@ -3279,7 +3875,7 @@ export class GameSimulation {
       this.emit({
         type: 'server_log',
         tone: 'raid',
-        text: `You were slain by ${killerName}! Your Amulet of Loss shattered to save your gear!`,
+        text: `You were slain by ${killerName}! Your Amulet of Loss shattered to save your EQUIPPED gear! (Backpack loot & unbanked gold were lost.)`,
       });
     } else {
       this.emit({

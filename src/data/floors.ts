@@ -18,8 +18,8 @@ export const FLOORS: FloorDef[] = [
       {
         startTime: 0,
         endTime: 30,
-        spawnInterval: 1.25,
-        maxAlive: 20,
+        spawnInterval: 0.92,
+        maxAlive: 28,
         weights: [
           { monsterId: 'rat', weight: 52 },
           { monsterId: 'carrion_wyrm', weight: 32 },
@@ -30,8 +30,8 @@ export const FLOORS: FloorDef[] = [
       {
         startTime: 30,
         endTime: 70,
-        spawnInterval: 1.18,
-        maxAlive: 24,
+        spawnInterval: 0.88,
+        maxAlive: 32,
         weights: [
           { monsterId: 'carrion_wyrm', weight: 30 },
           { monsterId: 'skeleton', weight: 22 },
@@ -43,8 +43,8 @@ export const FLOORS: FloorDef[] = [
       {
         startTime: 70,
         endTime: 120,
-        spawnInterval: 1.55,
-        maxAlive: 22,
+        spawnInterval: 1.05,
+        maxAlive: 32,
         weights: [
           { monsterId: 'cyclops', weight: 30 },
           { monsterId: 'minotaur_archer', weight: 22 },
@@ -56,8 +56,8 @@ export const FLOORS: FloorDef[] = [
       {
         startTime: 120,
         endTime: 180,
-        spawnInterval: 1.7,
-        maxAlive: 22,
+        spawnInterval: 1.12,
+        maxAlive: 34,
         weights: [
           { monsterId: 'cyclops', weight: 24 },
           { monsterId: 'dread_eye', weight: 26 },
@@ -97,8 +97,8 @@ export const FLOORS: FloorDef[] = [
       {
         startTime: 0,
         endTime: 35,
-        spawnInterval: 1.48,
-        maxAlive: 22,
+        spawnInterval: 1.02,
+        maxAlive: 32,
         weights: [
           { monsterId: 'skeleton', weight: 35 },
           { monsterId: 'vampire', weight: 40 },
@@ -109,8 +109,8 @@ export const FLOORS: FloorDef[] = [
       {
         startTime: 35,
         endTime: 85,
-        spawnInterval: 1.38,
-        maxAlive: 26,
+        spawnInterval: 0.96,
+        maxAlive: 36,
         weights: [
           { monsterId: 'vampire', weight: 34 },
           { monsterId: 'necromancer', weight: 32 },
@@ -122,8 +122,8 @@ export const FLOORS: FloorDef[] = [
       {
         startTime: 85,
         endTime: 140,
-        spawnInterval: 1.32,
-        maxAlive: 30,
+        spawnInterval: 0.92,
+        maxAlive: 40,
         weights: [
           { monsterId: 'vampire', weight: 28 },
           { monsterId: 'necromancer', weight: 28 },
@@ -135,8 +135,8 @@ export const FLOORS: FloorDef[] = [
       {
         startTime: 140,
         endTime: 180,
-        spawnInterval: 1.28,
-        maxAlive: 32,
+        spawnInterval: 0.88,
+        maxAlive: 42,
         weights: [
           { monsterId: 'vampire', weight: 28 },
           { monsterId: 'necromancer', weight: 30 },
@@ -175,8 +175,8 @@ export const FLOORS: FloorDef[] = [
       {
         startTime: 0,
         endTime: 40,
-        spawnInterval: 1.55,
-        maxAlive: 22,
+        spawnInterval: 1.08,
+        maxAlive: 34,
         weights: [
           { monsterId: 'magma_elemental', weight: 42 },
           { monsterId: 'venom_wyvern', weight: 38 },
@@ -187,8 +187,8 @@ export const FLOORS: FloorDef[] = [
       {
         startTime: 40,
         endTime: 100,
-        spawnInterval: 1.42,
-        maxAlive: 28,
+        spawnInterval: 0.98,
+        maxAlive: 38,
         weights: [
           { monsterId: 'magma_elemental', weight: 35 },
           { monsterId: 'venom_wyvern', weight: 33 },
@@ -200,8 +200,8 @@ export const FLOORS: FloorDef[] = [
       {
         startTime: 100,
         endTime: 180,
-        spawnInterval: 1.32,
-        maxAlive: 32,
+        spawnInterval: 0.92,
+        maxAlive: 42,
         weights: [
           { monsterId: 'magma_elemental', weight: 30 },
           { monsterId: 'venom_wyvern', weight: 30 },
@@ -240,8 +240,8 @@ export const FLOORS: FloorDef[] = [
       {
         startTime: 0,
         endTime: 45,
-        spawnInterval: 1.55,
-        maxAlive: 24,
+        spawnInterval: 1.05,
+        maxAlive: 36,
         weights: [
           { monsterId: 'hellhound', weight: 40 },
           { monsterId: 'shadow_warlock', weight: 32 },
@@ -253,8 +253,8 @@ export const FLOORS: FloorDef[] = [
       {
         startTime: 45,
         endTime: 110,
-        spawnInterval: 1.4,
-        maxAlive: 30,
+        spawnInterval: 0.96,
+        maxAlive: 42,
         weights: [
           { monsterId: 'hellhound', weight: 34 },
           { monsterId: 'shadow_warlock', weight: 32 },
@@ -266,8 +266,8 @@ export const FLOORS: FloorDef[] = [
       {
         startTime: 110,
         endTime: 180,
-        spawnInterval: 1.28,
-        maxAlive: 34,
+        spawnInterval: 0.88,
+        maxAlive: 46,
         weights: [
           { monsterId: 'hellhound', weight: 32 },
           { monsterId: 'shadow_warlock', weight: 32 },

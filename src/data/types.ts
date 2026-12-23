@@ -246,12 +246,37 @@ export interface MonsterDef {
   raidAnnouncement?: string;
 }
 
+export type UniqueEffectId =
+  | 'thornbound_demonplate'
+  | 'executioners_cleaver'
+  | 'bastion_of_the_martyr'
+  | 'inferno_spellblade'
+  | 'grimoire_of_blood_oaths'
+  | 'mantle_of_chain_conduit'
+  | 'whispering_caltrop_quiver'
+  | 'dawnbreaker_spear'
+  | 'inquisitors_aegis_buckler'
+  | 'rod_of_the_blighted_grove'
+  | 'shroud_of_the_plaguewalker'
+  | 'chalice_of_eternal_winter';
+
 export interface ItemDef {
   id: string;
   name: string;
   category: ItemCategory;
   rarity: ItemRarity;
   slot?: EquipmentSlot;
+  /** Strict vocation allow-list; omitted = universal item usable by any vocation */
+  vocationReq?: VocationId[];
+  /** True for 2H bows/crossbows that can only pair with quiver offhands (never heavy shields) */
+  isTwoHanded?: boolean;
+  /** Semantic offhand sub-type for slot pairing & UI labeling */
+  offhandKind?: 'shield' | 'quiver' | 'grimoire' | 'totem';
+  /** True for build-defining class uniques with transformative passives + tradeoffs */
+  isClassUnique?: boolean;
+  uniqueEffectId?: UniqueEffectId;
+  uniqueSummary?: string;
+  uniqueTradeoff?: string;
   shopPrice: number;
   sellValue: number;
   description: string;

@@ -1,5 +1,5 @@
 import { getKarmaTier, pickGraveForFloor } from '../data/graves';
-import { getItemDef } from '../data/items';
+import { getItemDef, pickSmartBiasedRelic } from '../data/items';
 import { computeSealModifiers } from '../data/seals';
 import { applyDamageToMonster, applyDamageToPlayer, applyStatus, hasStatus, removeStatus } from './combat';
 import type { GameSimulation } from './engine';
@@ -13,10 +13,73 @@ const FLOOR_CURSED_GUARDIANS: Record<number, string[]> = {
 };
 
 const FLOOR_CURSED_RELICS: Record<number, string[]> = {
-  1: ['serpent_sword', 'dragon_shield', 'boots_of_haste', 'wand_of_inferno', 'elven_crossbow', 'glacial_rod', 'dwarven_ring'],
-  2: ['vampire_shield', 'knight_armor', 'boots_of_haste', 'energy_ring', 'time_ring', 'stealth_ring'],
-  3: ['fire_sword', 'dragon_scale_mail', 'might_ring', 'vampire_shield', 'whispering_boots'],
-  4: ['runed_plate_armor', 'abyssal_blade', 'scepter_of_storms', 'infernal_arbalest', 'frostspire_rod', 'aegis_greatshield', 'whispering_boots'],
+  1: [
+    'serpent_sword',
+    'dragon_shield',
+    'boots_of_haste',
+    'wand_of_inferno',
+    'elven_crossbow',
+    'glacial_rod',
+    'dwarven_ring',
+    'cinderweave_mantle',
+    'tome_of_embers',
+    'hawkeye_brigandine',
+    'barbed_quiver',
+    'thornbark_mantle',
+    'blight_bone_totem',
+  ],
+  2: [
+    'vampire_shield',
+    'knight_armor',
+    'boots_of_haste',
+    'energy_ring',
+    'time_ring',
+    'stealth_ring',
+    'stormcaller_vestments',
+    'codex_of_the_tempest',
+    'seraphim_scale_mail',
+    'sanctified_bolt_case',
+    'glacierhide_coat',
+    'heartwood_chalice',
+  ],
+  3: [
+    'fire_sword',
+    'dragon_scale_mail',
+    'might_ring',
+    'vampire_shield',
+    'whispering_boots',
+    'voidsilk_archrobe',
+    'valkyrie_cuirass',
+    'starfall_quiver',
+    'elderwood_shroud',
+    'thornbound_demonplate',
+    'inferno_spellblade',
+    'whispering_caltrop_quiver',
+    'rod_of_the_blighted_grove',
+    'mantle_of_chain_conduit',
+    'dawnbreaker_spear',
+  ],
+  4: [
+    'runed_plate_armor',
+    'abyssal_blade',
+    'scepter_of_storms',
+    'infernal_arbalest',
+    'frostspire_rod',
+    'aegis_greatshield',
+    'whispering_boots',
+    'thornbound_demonplate',
+    'executioners_cleaver',
+    'bastion_of_the_martyr',
+    'inferno_spellblade',
+    'grimoire_of_blood_oaths',
+    'mantle_of_chain_conduit',
+    'whispering_caltrop_quiver',
+    'dawnbreaker_spear',
+    'inquisitors_aegis_buckler',
+    'rod_of_the_blighted_grove',
+    'shroud_of_the_plaguewalker',
+    'chalice_of_eternal_winter',
+  ],
 };
 
 const SHRINE_CATALOG: Array<{ kind: DungeonPropKind; label: string }> = [
@@ -698,7 +761,7 @@ export function handleCursedGuardianKilled(sim: GameSimulation, chestId: number)
 
   const floorIdx = Math.max(1, Math.min(4, sim.floor.floorNumber));
   const relicPool = FLOOR_CURSED_RELICS[floorIdx] ?? FLOOR_CURSED_RELICS[1]!;
-  const relicId = sim.rng.pick(relicPool);
+  const relicId = pickSmartBiasedRelic(relicPool, sim.player.vocationId, () => sim.rng.next(), 0.65);
   const relicDef = getItemDef(relicId);
 
   const sealMods = computeSealModifiers(sim.activeSeals);

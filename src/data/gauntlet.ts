@@ -105,8 +105,8 @@ const PRESET_KITS: Record<
   sorcerer: {
     equipment: {
       weapon: 'wand_of_inferno',
-      shield: 'spellbook_enlightenment',
-      armor: 'spirit_cloak',
+      shield: 'tome_of_embers',
+      armor: 'cinderweave_mantle',
       ring: 'energy_ring',
     },
     backpack: [
@@ -119,7 +119,8 @@ const PRESET_KITS: Record<
   paladin: {
     equipment: {
       weapon: 'elven_crossbow',
-      armor: 'ranger_jerkin',
+      shield: 'barbed_quiver',
+      armor: 'hawkeye_brigandine',
       boots: 'boots_of_haste',
       ring: 'time_ring',
     },
@@ -133,8 +134,8 @@ const PRESET_KITS: Record<
   druid: {
     equipment: {
       weapon: 'glacial_rod',
-      shield: 'spellbook_enlightenment',
-      armor: 'mossbound_robe',
+      shield: 'blight_bone_totem',
+      armor: 'thornbark_mantle',
       ring: 'dwarven_ring',
     },
     backpack: [

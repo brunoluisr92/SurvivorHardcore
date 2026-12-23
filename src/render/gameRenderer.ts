@@ -2334,11 +2334,39 @@ export class GameRenderer {
       }
     }
 
-    // Hazardous monster/player ground fields (murky painted Poison Clouds & Fire Plumes!)
+    // Hazardous monster & player Unique ground fields (Poison/Fire/Holy Ground/Caltrop Mines/Plague Trails!)
     const activeFieldIds = new Set<number>();
     for (const f of sim.groundFields) {
-      activeFieldIds.add(f.id);
       const pulse = 0.9 + Math.sin(sim.elapsedTime * 6 + f.id) * 0.1;
+      if (f.owner === 'player' && f.kind === 'holy_ground') {
+        g.circle(f.x, f.y, f.radius * pulse);
+        g.fill({ color: 0xfde047, alpha: 0.16 });
+        g.stroke({ color: 0xfacc15, width: 1.8, alpha: 0.72 });
+        g.circle(f.x, f.y, f.radius * 0.55);
+        g.stroke({ color: 0xfef9c3, width: 1.0, alpha: 0.48 });
+        continue;
+      }
+      if (f.owner === 'player' && f.kind === 'caltrop_mine') {
+        const armed = f.remaining < 6.45;
+        g.circle(f.x, f.y, f.radius * 0.78);
+        g.fill({ color: armed ? 0xf59e0b : 0x78716c, alpha: armed ? 0.18 : 0.1 });
+        g.stroke({ color: armed ? 0xfbbf24 : 0xa8a29e, width: 1.6, alpha: armed ? 0.8 : 0.5 });
+        // Crisp 4-point iron caltrop spike glyph at center
+        for (let spk = 0; spk < 4; spk++) {
+          const sa = (spk * Math.PI) / 2 + Math.PI / 4;
+          g.moveTo(f.x, f.y);
+          g.lineTo(f.x + Math.cos(sa) * 9, f.y + Math.sin(sa) * 9);
+        }
+        g.stroke({ color: 0xfef3c7, width: 2.0, alpha: 0.9 });
+        continue;
+      }
+      if (f.owner === 'player' && f.kind === 'plague_trail') {
+        g.circle(f.x, f.y, f.radius * pulse);
+        g.fill({ color: 0x22c55e, alpha: 0.16 });
+        g.stroke({ color: 0x38bdf8, width: 1.6, alpha: 0.58 });
+        continue;
+      }
+      activeFieldIds.add(f.id);
       const isFire = f.element === 'fire';
       const fTex = isFire ? this.sprites.vfxFirePlume : this.sprites.vfxPoisonCloud;
       if (fTex) {
@@ -2372,6 +2400,23 @@ export class GameRenderer {
         sp.destroy();
         this.groundFieldSprites.delete(id);
       }
+    }
+
+    // Rod of the Blighted Grove (Druid Unique): render summoned Blighted Treant minions!
+    for (const tr of sim.minions) {
+      const bob = Math.sin(sim.elapsedTime * 7 + tr.id) * 2;
+      g.ellipse(tr.x, tr.y + 8, tr.radius * 0.9, tr.radius * 0.45);
+      g.fill({ color: 0x090807, alpha: 0.55 });
+      g.circle(tr.x, tr.y - 4 + bob, tr.radius);
+      g.fill({ color: 0x2d4a22, alpha: 0.92 });
+      g.stroke({ color: 0x16121a, width: 2.0, alpha: 0.95 });
+      g.circle(tr.x, tr.y - 6 + bob, 5);
+      g.fill({ color: 0xfbbf24, alpha: 0.95 });
+      const hpFrac = Math.max(0, Math.min(1, tr.hp / Math.max(1, tr.maxHp)));
+      g.rect(tr.x - 14, tr.y - 24, 28, 3);
+      g.fill({ color: 0x111827, alpha: 0.85 });
+      g.rect(tr.x - 14, tr.y - 24, Math.round(28 * hpFrac), 3);
+      g.fill({ color: 0x84cc16, alpha: 0.95 });
     }
   }
 
