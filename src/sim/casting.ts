@@ -135,6 +135,13 @@ export function tryQuickSwapRing(sim: GameSimulation): ActionResult {
 
   const ringDef = getItemDef(nextRingId);
   sim.emit({
+    type: 'ring_swapped',
+    itemId: nextRingId,
+    label: ringDef?.name ?? nextRingId,
+    x: player.x,
+    y: player.y,
+  });
+  sim.emit({
     type: 'server_log',
     tone: 'system',
     text: `Equipped ${ringDef?.name ?? nextRingId}.`,
@@ -205,6 +212,7 @@ function resolveSmartSpellAim(
   rawAimX: number,
   rawAimY: number,
   manualOverride: boolean,
+  mouseAimActive = false,
 ): { targetX: number; targetY: number; aimAngle: number } {
   const player = sim.player;
   const rawDx = rawAimX - player.x;
@@ -214,6 +222,19 @@ function resolveSmartSpellAim(
   const baseAngle = isDefaultAim ? player.aimAngle : Math.atan2(rawDy, rawDx);
 
   if (manualOverride) {
+    return { targetX: rawAimX, targetY: rawAimY, aimAngle: baseAngle };
+  }
+
+  // Hybrid Smart Aim (M5.0B): On desktop with an actively moved mouse cursor,
+  // directional waves (cone), corridor beams (beam), and cursor AoEs (aoe_cursor)
+  // strictly obey the mouse pointer so players can lead moving packs & sweep corridors!
+  // Auto-attacks, single-target bolts, and Death Runes still snap to the locked target,
+  // while laptop keyboard-only & mobile quick-tap keep effortless Target-First.
+  if (
+    mouseAimActive &&
+    !isDefaultAim &&
+    (spell.shape === 'cone' || spell.shape === 'beam' || spell.shape === 'aoe_cursor')
+  ) {
     return { targetX: rawAimX, targetY: rawAimY, aimAngle: baseAngle };
   }
 
@@ -319,6 +340,7 @@ export function tryCastSpell(
   aimWorldX: number,
   aimWorldY: number,
   manualAimOverride = false,
+  mouseAimActive = false,
 ): ActionResult {
   const player = sim.player;
   const stats = computePlayerStats(player);
@@ -370,8 +392,15 @@ export function tryCastSpell(
     return 'unavailable';
   }
 
-  // Resolve smart Hybrid Target-Lock + Aim Assist coordinates
-  const resolved = resolveSmartSpellAim(sim, spell, aimWorldX, aimWorldY, manualAimOverride);
+  // Resolve smart Hybrid Target-Lock + Active Mouse Cursor Aim coordinates
+  const resolved = resolveSmartSpellAim(
+    sim,
+    spell,
+    aimWorldX,
+    aimWorldY,
+    manualAimOverride,
+    mouseAimActive,
+  );
   let targetX = resolved.targetX;
   let targetY = resolved.targetY;
   const aimAngle = resolved.aimAngle;
@@ -388,12 +417,14 @@ export function tryCastSpell(
     const wildUp = player.upgradeStacks['wild_sustain'] ?? 0;
     const duration = wallKind === 'wild_growth' ? 9.0 * (1 + wildUp * 0.25) : 8.0;
     let wall = sim.map.placeTempWall(targetX, targetY, duration, wallKind);
+    let wallAngle = aimAngle;
     if (!wall) {
       // Laptop/trackpad fallback: if pointer sat on a wall or edge, place defensively between hero & nearest threat!
       const threat = sim.getLockedTarget() ?? sim.findNearestVisibleMonster(spell.range + 40);
       const fallbackAngle = threat
         ? Math.atan2(threat.y - player.y, threat.x - player.x)
         : player.aimAngle;
+      wallAngle = fallbackAngle;
       const tryDists = threat
         ? [Math.max(40, Math.min(spell.range, Math.hypot(threat.x - player.x, threat.y - player.y) * 0.55)), 56, 84]
         : [52, 80];
@@ -410,6 +441,17 @@ export function tryCastSpell(
     if (!wall) {
       sim.emitCastFailed('blocked', 'BLOCKED!');
       return 'unavailable';
+    }
+    // 3-Tile Perpendicular Barricade (M5.0B): flanks the center tile across the aim line to truly seal corridors!
+    const perpX = Math.abs(Math.cos(wallAngle)) >= Math.abs(Math.sin(wallAngle)) ? 0 : sim.map.tileSize;
+    const perpY = Math.abs(Math.cos(wallAngle)) >= Math.abs(Math.sin(wallAngle)) ? sim.map.tileSize : 0;
+    for (const sign of [-1, 1] as const) {
+      const fx = wall.x + perpX * sign;
+      const fy = wall.y + perpY * sign;
+      // Never trap the player inside their own flank tile!
+      if (Math.hypot(fx - player.x, fy - player.y) > player.radius + sim.map.tileSize * 0.6) {
+        sim.map.placeTempWall(fx, fy, duration, wallKind);
+      }
     }
     targetX = wall.x;
     targetY = wall.y;
@@ -445,7 +487,21 @@ function rollSpellPower(
   const stats = computePlayerStats(player);
   const base = sim.rng.range(spell.minPower, spell.maxPower);
   const weaponSkill = player.vocationId === 'paladin' ? stats.distanceSkill : stats.meleeSkill;
-  let scaled = base + stats.magicLevel * spell.mlScaling + weaponSkill * spell.skillScaling;
+  // Hybrid offensive rune scaling (M5.0B): Knights & Paladins scale runes off max(ML, weaponSkill * 0.55)!
+  const effectiveMl = spell.runeItemId
+    ? Math.max(stats.magicLevel, weaponSkill * 0.55)
+    : stats.magicLevel;
+  let scaled = base + effectiveMl * spell.mlScaling + weaponSkill * spell.skillScaling;
+
+  // Vocation Mastery multipliers (Spell Power, Healing Power, Rune Power)
+  if (spell.group === 'attack' && spell.element !== 'physical') {
+    scaled *= stats.spellDamageMult;
+  } else if (spell.group === 'healing') {
+    scaled *= stats.healMult;
+  }
+  if (spell.runeItemId && stats.runePowerMult > 0) {
+    scaled *= 1 + stats.runePowerMult;
+  }
 
   // Tempest Archmage 2pc Set Bonus (+25% Energy / Ice damage)
   if (
@@ -479,7 +535,8 @@ function rollSpellPower(
   if (
     (spell.id === 'whirlwind_cleave' ||
       spell.id === 'front_sweep' ||
-      spell.id === 'fierce_cleave') &&
+      spell.id === 'fierce_cleave' ||
+      spell.id === 'axe_throw') &&
     cleaveUp > 0
   ) {
     scaled *= 1 + cleaveUp * 0.15;
@@ -490,6 +547,7 @@ function rollSpellPower(
     (spell.id === 'whirlwind_cleave' ||
       spell.id === 'front_sweep' ||
       spell.id === 'fierce_cleave' ||
+      spell.id === 'axe_throw' ||
       spell.id === 'execution_strike') &&
     stats.meleeDamageMult > 1
   ) {
@@ -532,6 +590,16 @@ function rollSpellPower(
     frostUp > 0
   ) {
     scaled *= 1 + frostUp * 0.14;
+  }
+
+  const earthUp = player.upgradeStacks['earthen_wrath'] ?? 0;
+  if (
+    (spell.id === 'briar_spike' ||
+      spell.id === 'terra_wave' ||
+      spell.id === 'wrath_of_roots') &&
+    earthUp > 0
+  ) {
+    scaled *= 1 + earthUp * 0.24;
   }
 
   const wildUp = player.upgradeStacks['wild_sustain'] ?? 0;
@@ -583,8 +651,8 @@ function tryDetonateWallbreaker(
     // Use the triggering spell's element so Arcane Wall Rune blasts work against Fire-immune bosses too!
     const blastElem = spell.element;
     const { amount: baseDmg, crit } = rollSpellPower(sim, spell);
-    const blastMult = isBriar ? 1.35 : 1.65;
-    const blastDmg = Math.max(45, Math.round(baseDmg * blastMult));
+    // Aligned 1:1 with Wallbreaker Detonation tooltip (2.2x shrapnel blast!)
+    const blastDmg = Math.max(48, Math.round(baseDmg * 2.2));
 
     tryBreakBarrelsInArea(sim, removed.x, removed.y, blastRadius);
     const hitMobs: MonsterEntity[] = [];
@@ -646,9 +714,23 @@ function executeSpellEffect(
     spell.id === 'wrath_of_roots' ||
     spell.id === 'rune_death';
 
+  // Weapon/spell-aware hero animation kinematics (recoil kickback, 360° whirlwind spin, cast-raise pulse!)
   if (spell.group === 'attack') {
     player.attackRecoilTimer = 0.24;
     player.attackAngle = aimAngle;
+    player.attackAnimKind =
+      spell.id === 'whirlwind_cleave' || spell.id === 'fierce_cleave'
+        ? 'spin'
+        : spell.shape === 'projectile' ||
+            spell.shape === 'beam' ||
+            spell.shape === 'cone' ||
+            spell.shape === 'aoe_cursor'
+          ? 'ranged'
+          : 'melee';
+  } else {
+    player.attackRecoilTimer = 0.22;
+    player.attackAngle = aimAngle;
+    player.attackAnimKind = 'cast';
   }
 
   sim.emit({
@@ -740,12 +822,20 @@ function executeSpellEffect(
             ? 150
             : 120);
       const dealt = applyDamageToMonster(sim, m, dmg, spell.element, angle, kb, crit, true);
-      if (dealt > 0 && spell.appliesStatus) {
-        const mag =
-          spell.appliesStatus.type === 'chill'
-            ? Math.min(0.65, spell.appliesStatus.magnitude + frostUp * 0.06)
-            : spell.appliesStatus.magnitude;
-        applyStatus(m.statuses, spell.appliesStatus.type, spell.appliesStatus.duration, mag);
+      if (dealt > 0) {
+        if (spell.element === 'earth') {
+          applyStatus(m.statuses, 'resist_shred', 5.0, 0.2);
+        }
+        if (spell.id === 'inferno_nova') {
+          applyStatus(m.statuses, 'burn', 4.5, Math.max(18, Math.round(dmg * 0.22)));
+        }
+        if (spell.appliesStatus) {
+          const mag =
+            spell.appliesStatus.type === 'chill'
+              ? Math.min(0.65, spell.appliesStatus.magnitude + frostUp * 0.06)
+              : spell.appliesStatus.magnitude;
+          applyStatus(m.statuses, spell.appliesStatus.type, spell.appliesStatus.duration, mag);
+        }
       }
     }
     return;
@@ -775,12 +865,17 @@ function executeSpellEffect(
         const diagBonus = evaluateDiagonalDuelist(sim, m);
         const { amount: dmg, crit } = rollSpellPower(sim, spell, diagBonus);
         const dealt = applyDamageToMonster(sim, m, dmg, spell.element, angleToM, 90, crit, true);
-        if (dealt > 0 && spell.appliesStatus) {
-          const mag =
-            spell.appliesStatus.type === 'chill'
-              ? Math.min(0.65, spell.appliesStatus.magnitude + frostUp * 0.06)
-              : spell.appliesStatus.magnitude;
-          applyStatus(m.statuses, spell.appliesStatus.type, spell.appliesStatus.duration, mag);
+        if (dealt > 0) {
+          if (spell.element === 'earth') {
+            applyStatus(m.statuses, 'resist_shred', 5.0, 0.2);
+          }
+          if (spell.appliesStatus) {
+            const mag =
+              spell.appliesStatus.type === 'chill'
+                ? Math.min(0.65, spell.appliesStatus.magnitude + frostUp * 0.06)
+                : spell.appliesStatus.magnitude;
+            applyStatus(m.statuses, spell.appliesStatus.type, spell.appliesStatus.duration, mag);
+          }
         }
       }
     }

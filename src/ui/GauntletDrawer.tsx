@@ -390,6 +390,18 @@ export function GauntletDrawer({
                     );
                   })}
                 </div>
+                {/* Daily Streak Milestone Rewards (M5.0B) */}
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '6px', marginTop: '6px', paddingTop: '5px', borderTop: '1px solid rgba(158,120,64,0.28)', fontSize: '9.5px', flexWrap: 'wrap' }}>
+                  <span style={{ color: dg.streak >= 3 ? '#86efac' : '#b5acc2' }}>
+                    {dg.streak >= 3 ? '✓ ' : ''}Day 3: <strong style={{ color: '#c084fc' }}>+35 Dust</strong>
+                  </span>
+                  <span style={{ color: dg.streak >= 5 ? '#86efac' : '#b5acc2' }}>
+                    {dg.streak >= 5 ? '✓ ' : ''}Day 5: <strong style={{ color: '#fb923c' }}>+1 Ember</strong>
+                  </span>
+                  <span style={{ color: dg.streak >= 7 ? '#86efac' : '#b5acc2' }}>
+                    {dg.streak >= 7 ? '✓ ' : ''}Day 7: <strong style={{ color: '#fef08a' }}>+120 Dust &amp; Relic</strong>
+                  </span>
+                </div>
               </div>
             </div>
 
@@ -453,7 +465,7 @@ export function GauntletDrawer({
             }}
           >
             {officialUsedToday
-              ? `ENTER UNSCORED PRACTICE RUN (OFFICIAL: ${dg.officialScore.toLocaleString()}) →`
+              ? `PRACTICE RUN — BEAT YOUR TIER FOR BONUS GOLD DELTA (OFFICIAL: ${dg.officialScore.toLocaleString()}) →`
               : `ENTER TODAY’S OFFICIAL SUNKEN GAUNTLET (1 LIFE • 0 VAULT RISK) →`}
           </button>
         </>

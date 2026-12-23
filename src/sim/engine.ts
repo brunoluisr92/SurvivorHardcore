@@ -15,6 +15,7 @@ import {
 } from '../data/gauntlet';
 import type { FallenHeroGrave } from '../data/graves';
 import { getItemDef } from '../data/items';
+import type { MasteryTierLevel } from '../data/masteries';
 import { getMonsterDef } from '../data/monsters';
 import { computeSealModifiers, sanitizeSeals } from '../data/seals';
 import { SPELLS } from '../data/spells';
@@ -52,6 +53,8 @@ import { GhostRecorder } from './ghosts';
 import {
   handleCursedGuardianKilled,
   handleTombstoneGuardianKilled,
+  spawnBossBell,
+  spawnCrackedWaygate,
   spawnFloorProps,
   tryBreakBarrelsInArea,
   tryInteractNearestProp,
@@ -102,6 +105,10 @@ export interface RunStartOptions {
   activeSeals?: AbyssalSealId[];
   /** Active Blacksmith Vorak Runic Imbuements (ignored in Daily Gauntlet for pure skill parity!) */
   activeImbuements?: Partial<Record<ImbuementSlot, ActiveImbuement>>;
+  /** Permanent Lv.12 / Lv.16 / Lv.20 Vocation Masteries selected at Oracle Altar */
+  masteries?: Partial<Record<MasteryTierLevel, string>>;
+  /** Carried Sanctified Reroll Tokens (purchased with Consecration Karma) */
+  rerollTokens?: number;
   /** Existing account Bestiary kill counts (for live Tier II/III Charm bonuses!) */
   bestiaryKills?: Record<string, number>;
   /** Local + online Fallen Hero Graves eligible to spawn as Tombstones */
@@ -132,6 +139,8 @@ export function computeXpToNext(level: number, vocationId: VocationId): number {
 export interface RunSummary {
   vocationId: VocationId;
   level: number;
+  expeditionRank?: number;
+  delveStreak?: number;
   elapsedSeconds: number;
   kills: number;
   gold: number;
@@ -176,6 +185,10 @@ export class GameSimulation {
   totalKills = 0;
   bossSpawned = false;
   bossDefeated = false;
+  expeditionRank = 1;
+  expeditionXp = 0;
+  expeditionXpToNext = 95;
+  delveStreak = 0;
   pendingUpgradeChoices: UpgradeDef[] = [];
   lastLevelUnlockedSpells: string[] = [];
   lastLevelHpGain = 0;
@@ -186,6 +199,18 @@ export class GameSimulation {
   private waveSpawnTimer = 0.6;
   private eliteSpawnTimer = 32;
   private lastWavePhaseIdx = -1;
+  private surgesTriggered = 0;
+  private bossBellSpawned = false;
+  private waygateSpawned = false;
+  private magmaVentTimer = 10.5;
+  readonly summonRifts: Array<{
+    id: number;
+    x: number;
+    y: number;
+    monsterId: string;
+    remaining: number;
+    duration: number;
+  }> = [];
   private actionBuffer: BufferedAction[] = [];
   private events: SimEvent[] = [];
   private nextEntityId = 1;
@@ -359,6 +384,8 @@ export class GameSimulation {
       activeBlessings,
       activeSeals: [...this.activeSeals],
       activeImbuements: this.gauntletMeta ? {} : { ...(options.activeImbuements ?? {}) },
+      masteries: this.gauntletMeta ? {} : { ...(options.masteries ?? {}) },
+      rerollTokens: Math.max(0, Math.floor(options.rerollTokens ?? 0)),
       bloodPactActive: false,
       phoenixSparkAvailable: activeBlessings.includes('phoenix'),
       invulnTimer: 0,
@@ -530,6 +557,8 @@ export class GameSimulation {
     return {
       vocationId: this.player.vocationId,
       level: this.player.level,
+      expeditionRank: this.expeditionRank,
+      delveStreak: this.delveStreak,
       elapsedSeconds: this.elapsedTime,
       kills: this.totalKills,
       gold: this.player.gold,
@@ -538,6 +567,55 @@ export class GameSimulation {
       killerName: this.killerName || undefined,
       protectedByAoL: this.protectedByAoL || undefined,
     };
+  }
+
+  /** Returns true if a Floor -2 Crypt Brazier has been lit within 190px of (x, y). */
+  isMonsterNearLitBrazier(x: number, y: number): boolean {
+    for (const pr of this.props) {
+      if (pr.kind === 'crypt_brazier' && pr.state === 'used') {
+        if (Math.hypot(pr.x - x, pr.y - y) <= 190) return true;
+      }
+    }
+    return false;
+  }
+
+  /** Summons the current floor's Raid Boss immediately (Blood Bell interaction or timeout). */
+  summonBossEarly(): boolean {
+    if (this.bossSpawned || this.bossDefeated) return false;
+    this.bossSpawned = true;
+    const bossDef = getMonsterDef(this.floor.bossId);
+    const anchor = this.pickFarSpawnAnchor();
+    this.spawnMonster(bossDef.id, anchor.x, anchor.y);
+    const announcement =
+      bossDef.raidAnnouncement ?? `${bossDef.name} has entered the dungeon!`;
+    this.emit({
+      type: 'boss_spawned',
+      monsterId: bossDef.id,
+      name: bossDef.name,
+      announcement,
+    });
+    this.emit({ type: 'server_log', tone: 'raid', text: announcement });
+    return true;
+  }
+
+  /** Consumes 1 Sanctified Reroll Token to roll a fresh set of 3 Arcana / Keystone choices! */
+  rerollUpgradeChoices(): boolean {
+    if (this.phase !== 'level_up') return false;
+    const tokens = this.player.rerollTokens ?? 0;
+    if (tokens <= 0) return false;
+    this.player.rerollTokens = tokens - 1;
+    const prevIds = new Set(this.pendingUpgradeChoices.map((u) => u.id));
+    let fresh = this.rollUpgradeChoices(this.expeditionRank, prevIds);
+    if (fresh.length === 0) {
+      fresh = this.rollUpgradeChoices(this.expeditionRank);
+    }
+    this.pendingUpgradeChoices = fresh;
+    this.emit({
+      type: 'server_log',
+      tone: 'system',
+      text: `Sanctified Reroll Token spent! Fresh Arcana presented (${this.player.rerollTokens} left).`,
+    });
+    return true;
   }
 
   /** Executes a single fixed 60 Hz simulation step */
@@ -588,7 +666,13 @@ export class GameSimulation {
       const overrideAim = input.actionAimOverrides?.[actionId];
       this.actionBuffer.push({ actionId, remaining: INPUT_BUFFER_WINDOW, overrideAim });
     }
-    this.processActionBuffer(input.aimWorldX, input.aimWorldY, Boolean(input.manualAimOverride), dt);
+    this.processActionBuffer(
+      input.aimWorldX,
+      input.aimWorldY,
+      Boolean(input.manualAimOverride),
+      Boolean(input.mouseAimActive),
+      dt,
+    );
 
     // 4. Rebuild spatial hash for O(1) combat & collision queries
     this.rebuildSpatialHash();
@@ -751,6 +835,7 @@ export class GameSimulation {
     aimWorldX: number,
     aimWorldY: number,
     manualAimOverride: boolean,
+    mouseAimActive: boolean,
     dt: number,
   ): void {
     for (let i = this.actionBuffer.length - 1; i >= 0; i--) {
@@ -767,7 +852,7 @@ export class GameSimulation {
         const ax = entry.overrideAim ? entry.overrideAim.x : aimWorldX;
         const ay = entry.overrideAim ? entry.overrideAim.y : aimWorldY;
         const manual = entry.overrideAim ? entry.overrideAim.manual : manualAimOverride;
-        res = tryCastSpell(this, entry.actionId, ax, ay, manual);
+        res = tryCastSpell(this, entry.actionId, ax, ay, manual, mouseAimActive);
       }
 
       if (res === 'executed' || res === 'unavailable') {
@@ -1020,6 +1105,7 @@ export class GameSimulation {
 
     const trainMult = p.activeBlessings.includes('wisdom') ? 1.25 : 1.0;
     if (voc.autoAttack.isRanged) {
+      p.attackAnimKind = 'ranged';
       if (isPaladin) {
         p.distanceSkill += 0.04 * trainMult;
       }
@@ -1072,6 +1158,7 @@ export class GameSimulation {
             : undefined,
       });
     } else {
+      p.attackAnimKind = 'melee';
       p.meleeSkill += 0.035 * trainMult;
       const extraTargets = (voc.autoAttack.cleaveTargets ?? 1) - 1;
       this.emit({
@@ -1086,16 +1173,21 @@ export class GameSimulation {
         crit: isCrit,
       });
       const dealMelee = (m: MonsterEntity, amount: number, hitAngle: number, kb: number) => {
+        let totalDealt = 0;
         if (stats.hybridElement) {
           // 70% Physical / 30% Elemental — propagate isCrit cleanly to both halves!
           const physPart = Math.round(amount * 0.7);
           const elemPart = Math.max(1, amount - physPart);
-          applyDamageToMonster(this, m, physPart, element, hitAngle, kb, isCrit);
+          totalDealt += applyDamageToMonster(this, m, physPart, element, hitAngle, kb, isCrit);
           if (m.hp > 0) {
-            applyDamageToMonster(this, m, elemPart, stats.hybridElement, hitAngle, 0, isCrit);
+            totalDealt += applyDamageToMonster(this, m, elemPart, stats.hybridElement, hitAngle, 0, isCrit);
           }
         } else {
-          applyDamageToMonster(this, m, amount, element, hitAngle, kb, isCrit);
+          totalDealt += applyDamageToMonster(this, m, amount, element, hitAngle, kb, isCrit);
+        }
+        // Wire Fire Sword / Abyssal Blade / Mastery melee ignite burn!
+        if (totalDealt > 0 && m.hp > 0 && stats.meleeIgniteBurn) {
+          applyStatus(m.statuses, 'burn', 3.5, 12);
         }
       };
 
@@ -1332,6 +1424,34 @@ export class GameSimulation {
 
       if (atk.kind === 'melee') {
         m.attackCooldowns[atk.id] = atk.cooldown;
+        // Heavy Tier 3-4 bruisers & Raid Bosses telegraph melee strikes (0.24-0.32s anticipation windup!)
+        if (atk.telegraphDuration > 0) {
+          const teleDur =
+            m.isBoss && m.bossPhase === 2
+              ? Math.max(0.2, atk.telegraphDuration * 0.85)
+              : atk.telegraphDuration;
+          m.telegraph = {
+            attackId: atk.id,
+            kind: 'melee',
+            remaining: teleDur,
+            duration: teleDur,
+            angle: angleToPlayer,
+            targetX: p.x,
+            targetY: p.y,
+            range: atk.range,
+            spread: atk.spread,
+            element: atk.element,
+          };
+          this.emit({
+            type: 'telegraph_started',
+            kind: 'melee',
+            x: m.x,
+            y: m.y,
+            element: atk.element,
+            isBoss: m.isBoss,
+          });
+          return;
+        }
         m.attackAnimTimer = m.isBoss ? 0.42 : 0.24;
         m.attackAngle = angleToPlayer;
         const dmgScale =
@@ -1398,6 +1518,33 @@ export class GameSimulation {
     m.attackAnimTimer = m.isBoss ? 0.55 : 0.3;
     m.attackAngle = telegraph.angle;
     const p = this.player;
+
+    if (atk.kind === 'melee') {
+      const dist = Math.hypot(p.x - m.x, p.y - m.y);
+      // Generous dodgeable reach: stepping out of atk.range + p.radius + 14 avoids the telegraphed heavy strike!
+      if (dist <= atk.range + p.radius + 14) {
+        const dmgScale =
+          (this.floor.floorNumber <= 4 ? 1.0 : 1 + (this.floor.floorNumber - 4) * 0.15) *
+          (m.eliteAffix ? 1.18 : 1.0) *
+          (m.isBoss && m.bossPhase === 2 ? 1.16 : 1.0);
+        const raw = Math.round(this.rng.range(atk.minDamage, atk.maxDamage) * dmgScale);
+        const dealt = applyDamageToPlayer(this, raw, atk.element, true, def.name, m.id);
+        if (dealt > 0 && m.eliteAffix === 'vampiric') {
+          const leech = Math.max(4, Math.round(dealt * 0.35));
+          m.hp = Math.min(m.maxHp, m.hp + leech);
+          this.emit({ type: 'heal', target: 'monster', x: m.x, y: m.y, amount: leech });
+        }
+        if (dealt > 0 && atk.appliesStatus) {
+          applyStatus(
+            p.statuses,
+            atk.appliesStatus.type,
+            atk.appliesStatus.duration,
+            atk.appliesStatus.magnitude,
+          );
+        }
+      }
+      return;
+    }
 
     if (atk.kind === 'fire_wave') {
       this.emit({
@@ -1910,6 +2057,18 @@ export class GameSimulation {
         if (hit) {
           applyDamageToPlayer(this, h.damage, h.element, false, h.label);
         }
+        // Floor -3 Basalt Magma Vents also scorch non-fire monsters caught in the eruption!
+        if (h.hitsMonsters) {
+          const monsterDmg = Math.round(h.damage * 1.5);
+          for (const m of this.monsters) {
+            if (m.hp <= 0) continue;
+            const md = Math.hypot(m.x - h.x, m.y - h.y);
+            if (md <= h.radius + m.radius) {
+              const ang = Math.atan2(m.y - h.y, m.x - h.x);
+              applyDamageToMonster(this, m, monsterDmg, h.element, ang, 80, false, true);
+            }
+          }
+        }
         if (h.spawnMagmaPool) {
           this.groundFields.push({
             id: this.nextEntityId++,
@@ -2118,7 +2277,12 @@ export class GameSimulation {
     const sealMods = computeSealModifiers(this.activeSeals);
     this.totalKills += 1;
     this.runBestiaryKills[m.defId] = (this.runBestiaryKills[m.defId] ?? 0) + 1;
-    const rareLootMult = getBestiaryRareLootMult(m.defId, this.getSpeciesKills(m.defId)) * sealMods.rareLootMult;
+    const delveGoldMult = 1 + this.delveStreak * 0.25;
+    const delveRareMult = 1 + this.delveStreak * 0.2;
+    const rareLootMult =
+      getBestiaryRareLootMult(m.defId, this.getSpeciesKills(m.defId)) *
+      sealMods.rareLootMult *
+      delveRareMult;
 
     if (p.lockedTargetId === m.id) p.lockedTargetId = null;
 
@@ -2134,20 +2298,20 @@ export class GameSimulation {
     if (totalManaGain > 0) p.mana = Math.min(p.maxMana, p.mana + totalManaGain);
     if (lifeLeech > 0) p.hp = Math.min(p.maxHp, p.hp + lifeLeech * 7);
 
-    // Frost Shatter Keystone: slaying a Chilled foe shatters in a 95px Ice nova (32% max HP, capped 220 vs Bosses, no double-chain!)
+    // Frost Shatter Keystone: slaying a Chilled foe shatters in a 95px Ice nova (55% max HP, capped 260 vs Bosses, no double-chain!)
     if (
       (p.upgradeStacks['keystone_frost_shatter'] ?? 0) > 0 &&
       hasStatus(m.statuses, 'chill') &&
       this.frostShatterDepth < 1
     ) {
       this.frostShatterDepth += 1;
-      const shatterDmg = Math.max(20, Math.round(m.maxHp * 0.32));
+      const shatterDmg = Math.max(24, Math.round(m.maxHp * 0.55));
       const nearby: MonsterEntity[] = [];
       this.spatialHash.queryRadius(m.x, m.y, 95, nearby);
       for (const other of nearby) {
         if (other.id === m.id || other.hp <= 0) continue;
         const ang = Math.atan2(other.y - m.y, other.x - m.x);
-        const effDmg = other.isBoss ? Math.min(220, shatterDmg) : shatterDmg;
+        const effDmg = other.isBoss ? Math.min(260, shatterDmg) : shatterDmg;
         const dealt = applyDamageToMonster(this, other, effDmg, 'ice', ang, 105, false, true);
         if (dealt > 0 && other.hp > 0) {
           applyStatus(other.statuses, 'chill', 2.4, 0.35);
@@ -2231,7 +2395,8 @@ export class GameSimulation {
     const goldScale =
       (1 + Math.max(0, this.floor.floorNumber - 1) * 0.2) *
       (m.eliteAffix ? 3.0 : 1.0) *
-      sealMods.goldMult;
+      sealMods.goldMult *
+      delveGoldMult;
     const gold = Math.round(this.rng.int(def.goldMin, def.goldMax) * goldScale);
     if (gold > 0) {
       lootSummary.push(`${gold} gold coins`);
@@ -2312,7 +2477,7 @@ export class GameSimulation {
         this.spawnLootDrop(rx, ry, runeDef.id, 2, false);
         lootSummary.push(`2x ${runeDef.name.toLowerCase()}`);
       }
-      if (this.rng.chance(Math.min(0.95, 0.4 * sealMods.rareLootMult))) {
+      if (this.rng.chance(Math.min(0.95, 0.4 * sealMods.rareLootMult * delveRareMult))) {
         const relicPool =
           this.floor.floorNumber >= 3
             ? ['runed_plate_armor', 'vampire_shield', 'scepter_of_storms', 'infernal_arbalest', 'frostspire_rod', 'abyssal_blade', 'whispering_boots']
@@ -2349,10 +2514,13 @@ export class GameSimulation {
       handleTombstoneGuardianKilled(this, m.tombstonePropId);
     }
 
-    // Check Boss victory -> award Boss Embers & open Shrine / Extract vs. Descend!
+    // Check Boss victory -> award Boss Embers (+1 Ironman Delve Streak bonus on Floor -3/-4+) & open Shrine!
     if (def.isBoss) {
       this.bossDefeated = true;
-      const embers = this.gauntletMeta ? 0 : getBossEmberDropCount(this.floor.floorNumber);
+      const baseEmbers = this.gauntletMeta ? 0 : getBossEmberDropCount(this.floor.floorNumber);
+      const streakBonus =
+        !this.gauntletMeta && this.delveStreak > 0 && this.floor.floorNumber >= 3 ? 1 : 0;
+      const embers = baseEmbers + streakBonus;
       if (embers > 0) {
         this.bossEmbersEarned += embers;
       }
@@ -2361,7 +2529,9 @@ export class GameSimulation {
         tone: 'raid',
         text:
           embers > 0
-            ? `${def.name} has been slain! +${embers} Boss Ember${embers > 1 ? 's' : ''} claimed for the Temple Forge — collect your loot!`
+            ? `${def.name} has been slain! +${embers} Boss Ember${embers > 1 ? 's' : ''}${
+                streakBonus > 0 ? ' (incl. +1 Delve Streak Bonus!)' : ''
+              } claimed for the Temple Forge — collect your loot!`
             : `${def.name} has been slain! The Sanctuary Shrine is open — collect your loot!`,
       });
       this.emit({ type: 'floor_cleared', floorNumber: this.floor.floorNumber });
@@ -2372,12 +2542,20 @@ export class GameSimulation {
     const p = this.player;
     const sealMods = computeSealModifiers(this.activeSeals);
     const xpMult = (p.activeBlessings.includes('wisdom') ? 1.25 : 1.0) * sealMods.xpMult;
-    p.xp += Math.round(amount * xpMult);
+    const gained = Math.round(amount * xpMult);
+    p.xp += gained;
+    this.expeditionXp += gained;
+
+    let characterLeveled = false;
+    let newlyUnlocked: string[] = [];
+    let hpGain = 0;
+    let manaGain = 0;
 
     if (p.xp >= p.xpToNext) {
       p.xp -= p.xpToNext;
       p.level += 1;
       p.xpToNext = computeXpToNext(p.level, p.vocationId);
+      characterLeveled = true;
 
       // Classic Tibia Level 8 Oracle Vocation Awakening for Novice Adventurers!
       if (p.vocationId === 'adventurer' && p.level >= 8) {
@@ -2407,7 +2585,6 @@ export class GameSimulation {
       }
 
       // Unlock milestone spells for this vocation (Promotions are strictly earned at the Temple Oracle Altar!)
-      const newlyUnlocked: string[] = [];
       for (const spell of Object.values(SPELLS)) {
         const matchesVoc =
           spell.vocation === p.vocationId ||
@@ -2434,31 +2611,54 @@ export class GameSimulation {
       const stats = computePlayerStats(p);
       p.maxHp = stats.maxHp;
       p.maxMana = stats.maxMana;
-      this.lastLevelHpGain = Math.max(0, Math.round(p.maxHp - prevMaxHp));
-      this.lastLevelManaGain = Math.max(0, Math.round(p.maxMana - prevMaxMana));
-      this.lastLevelUnlockedSpells = newlyUnlocked;
+      hpGain = Math.max(0, Math.round(p.maxHp - prevMaxHp));
+      manaGain = Math.max(0, Math.round(p.maxMana - prevMaxMana));
       // Modest Tibia-style level-up restore (not full heal freebie!)
       p.hp = Math.min(p.maxHp, p.hp + Math.round(p.maxHp * 0.25));
       p.mana = Math.min(p.maxMana, p.mana + Math.round(p.maxMana * 0.25));
-
-      this.pendingUpgradeChoices = this.rollUpgradeChoices();
-      this.phase = 'level_up';
-      this.emit({
-        type: 'level_up',
-        level: p.level,
-        choices: this.pendingUpgradeChoices,
-      });
       this.emit({
         type: 'server_log',
         tone: 'system',
         text: `You advanced from Level ${p.level - 1} to Level ${p.level}.`,
       });
     }
+
+    // Decoupled Per-Run Expedition Rank — guarantees fast Arcana & Golden Keystones (Ranks 2, 4, 6) at ANY character level!
+    let rankLeveled = false;
+    if (this.expeditionXp >= this.expeditionXpToNext) {
+      this.expeditionXp -= this.expeditionXpToNext;
+      this.expeditionRank += 1;
+      this.expeditionXpToNext = Math.round(95 * Math.pow(1.28, this.expeditionRank - 1));
+      rankLeveled = true;
+      if (!characterLeveled) {
+        // Modest rank-up surge restore
+        p.hp = Math.min(p.maxHp, p.hp + Math.round(p.maxHp * 0.12));
+        p.mana = Math.min(p.maxMana, p.mana + Math.round(p.maxMana * 0.15));
+      }
+      this.emit({
+        type: 'server_log',
+        tone: 'system',
+        text: `Expedition Rank ${this.expeditionRank} reached! Choose an Arcana blessing.`,
+      });
+    }
+
+    if (rankLeveled || characterLeveled) {
+      this.lastLevelHpGain = hpGain;
+      this.lastLevelManaGain = manaGain;
+      this.lastLevelUnlockedSpells = newlyUnlocked;
+      this.pendingUpgradeChoices = this.rollUpgradeChoices(this.expeditionRank);
+      this.phase = 'level_up';
+      this.emit({
+        type: 'level_up',
+        level: p.level,
+        choices: this.pendingUpgradeChoices,
+      });
+    }
   }
 
-  private rollUpgradeChoices(): UpgradeDef[] {
+  private rollUpgradeChoices(rank = this.expeditionRank, excludeIds?: Set<string>): UpgradeDef[] {
     const p = this.player;
-    const eligible = UPGRADES.filter((u) => {
+    const eligibleAll = UPGRADES.filter((u) => {
       const matchesVoc =
         u.vocation === p.vocationId ||
         u.vocation === 'shared' ||
@@ -2466,14 +2666,25 @@ export class GameSimulation {
       return matchesVoc && (p.upgradeStacks[u.id] ?? 0) < u.maxStacks;
     });
 
-    const keystones = eligible.filter((u) => u.isKeystone);
-    const standard = eligible.filter((u) => !u.isKeystone);
-    const isMilestoneLevel =
-      p.level === 3 || p.level === 6 || p.level === 10 || (p.level >= 14 && (p.level - 14) % 4 === 0);
+    const filtered =
+      excludeIds && eligibleAll.filter((u) => !excludeIds.has(u.id)).length >= 3
+        ? eligibleAll.filter((u) => !excludeIds.has(u.id))
+        : eligibleAll;
+
+    const keystones = filtered.filter((u) => u.isKeystone);
+    const standard = filtered.filter((u) => !u.isKeystone);
+    // Guarantee gleaming Golden Keystones at Expedition Ranks 2, 4, 6, 9, 12... (plus legacy Lv.3/6/10)
+    const isMilestoneRank =
+      rank === 2 ||
+      rank === 4 ||
+      rank === 6 ||
+      (rank >= 9 && (rank - 9) % 3 === 0) ||
+      p.level === 3 ||
+      p.level === 6 ||
+      p.level === 10;
 
     const picks: UpgradeDef[] = [];
-    // Guarantee 1 gleaming Golden Keystone at milestone levels (Lv.3, 6, 10, 14, 18...)
-    if (keystones.length > 0 && (isMilestoneLevel || this.rng.chance(0.2))) {
+    if (keystones.length > 0 && (isMilestoneRank || this.rng.chance(0.2))) {
       const kIdx = Math.floor(this.rng.next() * keystones.length);
       picks.push(keystones.splice(kIdx, 1)[0]!);
     }
@@ -2735,25 +2946,103 @@ export class GameSimulation {
       }
     }
 
-    // Spawn Demodras Raid Boss at floor climax
+    // Tick active in-room Summon Rifts (0.85s telegraph -> enemy emerges!)
+    for (let i = this.summonRifts.length - 1; i >= 0; i--) {
+      const rift = this.summonRifts[i]!;
+      rift.remaining -= dt;
+      if (rift.remaining <= 0) {
+        if (!this.bossDefeated && this.monsters.length < 65) {
+          this.spawnMonster(rift.monsterId, rift.x, rift.y);
+        }
+        this.summonRifts.splice(i, 1);
+      }
+    }
+
+    // Spawn Blood Bell at 45s (allows bold players to summon the Raid Boss early!)
+    if (!this.bossSpawned && !this.bossBellSpawned && this.floorTime >= 45) {
+      this.bossBellSpawned = true;
+      spawnBossBell(this);
+    }
+
+    // Spawn Cracked Waygate at 90s on normal runs (5s noisy early extraction valve!)
+    if (!this.gauntletMeta && !this.bossDefeated && !this.waygateSpawned && this.floorTime >= 90) {
+      this.waygateSpawned = true;
+      spawnCrackedWaygate(this);
+    }
+
+    // Spawn Raid Boss at floor climax
     if (!this.bossSpawned && this.floorTime >= this.floor.bossSpawnTime) {
-      this.bossSpawned = true;
-      const bossDef = getMonsterDef(this.floor.bossId);
-      const anchor = this.pickFarSpawnAnchor();
-      this.spawnMonster(bossDef.id, anchor.x, anchor.y);
-      const announcement =
-        bossDef.raidAnnouncement ?? `${bossDef.name} has entered the dungeon!`;
-      this.emit({
-        type: 'boss_spawned',
-        monsterId: bossDef.id,
-        name: bossDef.name,
-        announcement,
-      });
-      this.emit({ type: 'server_log', tone: 'raid', text: announcement });
+      this.summonBossEarly();
     }
 
     // Stop regular wave spawns once the floor boss is defeated so player can grab loot & enter Shrine
     if (this.bossDefeated) return;
+
+    // Surge-and-Breather Wave Beats (3 escalating surges at 35s, 85s, 135s -> 0.85s rifts + 4.5s breather!)
+    const surgeTimes = [35, 85, 135];
+    if (this.surgesTriggered < surgeTimes.length && this.floorTime >= surgeTimes[this.surgesTriggered]!) {
+      const waveIdx = this.surgesTriggered + 1;
+      this.surgesTriggered += 1;
+      const packSize = 3 + Math.min(3, waveIdx);
+      const center = this.player;
+      for (let k = 0; k < packSize; k++) {
+        const ang = (k * Math.PI * 2) / packSize + this.rng.range(-0.35, 0.35);
+        const dist = this.rng.range(155, 225);
+        const pt = this.map.snapToOpenPosition(
+          center.x + Math.cos(ang) * dist,
+          center.y + Math.sin(ang) * dist,
+          16,
+        );
+        const monsterId = this.rollWeightedMonster(wave.weights);
+        this.summonRifts.push({
+          id: this.nextEntityId++,
+          x: pt.x,
+          y: pt.y,
+          monsterId,
+          remaining: 0.85,
+          duration: 0.85,
+        });
+      }
+      // Breather gap right after surge so tempo rises and falls cleanly!
+      this.waveSpawnTimer = Math.max(this.waveSpawnTimer, 4.5);
+      const surgeLabel = `WAVE SURGE ${waveIdx}!`;
+      this.emit({ type: 'wave_surge', waveIndex: waveIdx, label: surgeLabel, x: center.x, y: center.y });
+      this.emit({
+        type: 'server_log',
+        tone: 'danger',
+        text: `${surgeLabel} Summoning rifts tear open across the chamber!`,
+      });
+    }
+
+    // Floor -3 Caldera Biome Hazard: periodic telegraphed Basalt Magma Vents (hits hero AND non-fire monsters!)
+    if (this.floor.floorNumber === 3) {
+      this.magmaVentTimer -= dt;
+      if (this.magmaVentTimer <= 0) {
+        this.magmaVentTimer = 10.5;
+        for (let v = 0; v < 2; v++) {
+          const ang = this.rng.range(0, Math.PI * 2);
+          const dist = v === 0 ? this.rng.range(55, 125) : this.rng.range(120, 210);
+          const pt = this.map.snapToOpenPosition(
+            this.player.x + Math.cos(ang) * dist,
+            this.player.y + Math.sin(ang) * dist,
+            24,
+          );
+          this.delayedHazards.push({
+            id: this.nextEntityId++,
+            x: pt.x,
+            y: pt.y,
+            radius: 56,
+            shape: 'circle',
+            remaining: 1.3,
+            duration: 1.3,
+            damage: 58,
+            element: 'fire',
+            label: 'Basalt Magma Vent',
+            hitsMonsters: true,
+          });
+        }
+      }
+    }
 
     // Periodic Elite Affix Champion spawns (every 34s on Floors -1/-2, 28s on Floors -3/-4; 2x faster with Blood Moon Seal!)
     const sealMods = computeSealModifiers(this.activeSeals);
@@ -2943,16 +3232,22 @@ export class GameSimulation {
     this.corpses = [];
     this.lootDrops = [];
     spawnFloorProps(this);
+    this.delveStreak += 1;
     this.floorTime = 0;
     this.eliteSpawnTimer = (this.floor.floorNumber >= 3 ? 28 : 34) / sealMods.eliteRateMult;
     this.bossSpawned = false;
     this.bossDefeated = false;
     this.lastWavePhaseIdx = -1;
+    this.surgesTriggered = 0;
+    this.bossBellSpawned = false;
+    this.waygateSpawned = false;
+    this.magmaVentTimer = 10.5;
+    this.summonRifts.length = 0;
     this.phase = this.pendingTombstonePropId !== null ? 'tombstone_choice' : 'playing';
     this.emit({
       type: 'server_log',
       tone: 'raid',
-      text: `You descend to Floor -${this.floor.floorNumber}: ${this.floor.name}!`,
+      text: `You descend to Floor -${this.floor.floorNumber}: ${this.floor.name}! Ironman Delve Streak ×${this.delveStreak} (+${this.delveStreak * 25}% Gold, +${this.delveStreak * 20}% Rare Relics)!`,
     });
   }
 

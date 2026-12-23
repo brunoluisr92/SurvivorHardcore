@@ -487,6 +487,7 @@ export class InputManager {
       cycleTarget: cycleTarget || undefined,
       interactProp: interactProp || undefined,
       manualAimOverride: this.virtualAimWorld !== null || undefined,
+      mouseAimActive: this.isMouseAimActive(now) || undefined,
       actionAimOverrides,
     };
   }

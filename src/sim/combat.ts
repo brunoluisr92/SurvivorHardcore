@@ -1,6 +1,7 @@
 import { getBestiaryDamageMult } from '../data/bestiary';
 import { computeImbuementModifiers } from '../data/forge';
 import { getItemDef } from '../data/items';
+import { computeMasteryBonuses } from '../data/masteries';
 import { getMonsterDef } from '../data/monsters';
 import { computeSealModifiers } from '../data/seals';
 import { getActiveRelicSets } from '../data/sets';
@@ -38,6 +39,11 @@ export interface DerivedPlayerStats {
   weaponRangeMult: number;
   energyIceDamageMult: number;
   meleeDamageMult: number;
+  spellDamageMult: number;
+  healMult: number;
+  runePowerMult: number;
+  resistanceShred: number;
+  bossDamageMult: number;
   critLifeLeechPct: number;
   hitLifeLeechPct: number;
   meleeIgniteBurn: boolean;
@@ -181,18 +187,37 @@ export function computePlayerStats(player: PlayerState): DerivedPlayerStats {
   manaRegenBonus += imb.manaRegenBonus;
   magicLevelBonus += imb.magicLevelBonus;
 
-  const baseMaxShield = (isEliteKnight ? 3 : 2) + imb.extraShieldTargets;
+  // Permanent Lv.12 / Lv.16 / Lv.20 Vocation Masteries
+  const mast = computeMasteryBonuses(player.vocationId, player.masteries);
+  armor += mast.armorBonus;
+  shieldDef += mast.shieldDefBonus;
+  maxHpBonus += mast.maxHpBonus;
+  maxManaBonus += mast.maxManaBonus;
+  speedBonus += mast.speedBonus;
+
+  const baseMaxShield = (isEliteKnight ? 3 : 2) + imb.extraShieldTargets + mast.maxShieldTargetsBonus;
   const maxShieldTargets = Math.max(1, baseMaxShield + sealMods.maxShieldDelta);
 
   const baseManaCostMult =
-    (1 - manaConsUp * 0.12) * heavyPenaltyMana * (hasTempestSet ? 0.85 : 1.0) * imb.manaCostMult;
+    (1 - manaConsUp * 0.12) *
+    heavyPenaltyMana *
+    (hasTempestSet ? 0.85 : 1.0) *
+    imb.manaCostMult *
+    (1 + mast.manaCostMult);
   const baseCrit =
     (isRoyalPaladin ? 0.12 : 0) +
     (hasRadiantLantern ? 0.08 + sealMods.lanternCritBonus : 0) +
     (hasShrineFury ? 0.2 : 0) +
     (hasWindwalkerSet ? 0.15 : 0) +
     (hasSovereignSet ? 0.1 : 0) +
-    imb.critChance;
+    imb.critChance +
+    mast.critBonus;
+
+  const hasBloodRage = hasStatus(player.statuses, 'blood_rage');
+  const hasFireWeapon =
+    player.equipment.weapon === 'fire_sword' ||
+    player.equipment.weapon === 'abyssal_blade' ||
+    hybridElement === 'fire';
 
   return {
     maxHp: Math.round((voc.baseHp + lvlBonus * voc.hpPerLevel + maxHpBonus) * phoenixMult),
@@ -214,19 +239,28 @@ export function computePlayerStats(player: PlayerState): DerivedPlayerStats {
     hpRegenBonus,
     attackSpeedMult:
       1 + meleeUp * 0.08 + distUp * 0.09 + (player.bloodPactActive ? 0.35 : 0) + imb.attackSpeedBonus,
-    cooldownMult: Math.max(0.48, cooldownMult * imb.cooldownMult),
+    cooldownMult: Math.max(0.45, cooldownMult * imb.cooldownMult * (1 - mast.cooldownReduction)),
     manaCostMult: Math.max(0.45, baseManaCostMult),
-    potionMult: 1 + discUp * 0.15,
+    potionMult: 1 + discUp * 0.15 + mast.healMult * 0.5,
     maxShieldTargets,
     critChance: Math.min(0.95, baseCrit),
     critDamageBonus: imb.critDamageBonus,
     manaOnKill: imb.manaOnKill,
     weaponRangeMult: (isRoyalPaladin ? 1.2 : 1.0) * (hasWindwalkerSet ? 1.2 : 1.0),
     energyIceDamageMult: hasTempestSet ? 1.14 : 1.0,
-    meleeDamageMult: hasDragonscaleSet ? 1.14 : 1.0,
+    meleeDamageMult: (hasDragonscaleSet ? 1.14 : 1.0) * (1 + mast.attackDamageMult),
+    spellDamageMult: 1 + mast.spellDamageMult,
+    healMult: 1 + mast.healMult,
+    runePowerMult: mast.runePowerMult,
+    resistanceShred: mast.resistanceShred,
+    bossDamageMult: 1 + mast.bossDamageMult,
     critLifeLeechPct: hasSovereignSet ? 0.1 : 0,
-    hitLifeLeechPct: (player.bloodPactActive ? 0.2 : 0) + imb.hitLifeLeechPct,
-    meleeIgniteBurn: false,
+    hitLifeLeechPct:
+      (player.bloodPactActive ? 0.2 : 0) +
+      imb.hitLifeLeechPct +
+      mast.lifestealBonus +
+      (hasBloodRage ? 0.08 : 0),
+    meleeIgniteBurn: hasFireWeapon,
     activeSets,
     elementalOverride,
     hybridElement,
@@ -341,8 +375,9 @@ export function applyDamageToPlayer(
 
   // 1. Shielding check (tracks DISTINCT attackers per 1.0s cycle so 1v1 fast bosses never false-break shield!)
   if (isMelee) {
-    const shieldDisabled =
-      hasStatus(player.statuses, 'blood_rage') || hasStatus(player.statuses, 'eagle_eye');
+    // Reworked Blood Rage: halves shield defense (50%) instead of 100% lockout; Eagle Eye still drops shield while sniping
+    const shieldDisabled = hasStatus(player.statuses, 'eagle_eye');
+    const bloodRageShieldScale = hasStatus(player.statuses, 'blood_rage') ? 0.5 : 1.0;
     let justBroke = false;
     if (attackerId !== undefined) {
       if (!sim.shieldedAttackerIds.has(attackerId)) {
@@ -360,7 +395,8 @@ export function applyDamageToPlayer(
       const trainMult = player.activeBlessings.includes('wisdom') ? 1.25 : 1.0;
       player.shieldingSkill += 0.04 * trainMult;
       const elemFactor = element === 'physical' ? 1.0 : 0.5;
-      const shieldPower = stats.shieldDef * (1 + stats.shieldingSkill * 0.032) * elemFactor;
+      const shieldPower =
+        stats.shieldDef * (1 + stats.shieldingSkill * 0.032) * elemFactor * bloodRageShieldScale;
       const blockRoll = sim.rng.range(0.35, 1.0) * shieldPower;
 
       // Bastion Riposte Keystone: triggers on any shielded hit (full OR partial block) with 1.0s ICD!
@@ -422,6 +458,10 @@ export function applyDamageToPlayer(
   else if (element === 'physical') resist = stats.physicalResist;
 
   let reduced = remaining * (1 - resist);
+  // Floor -4 Abyssal Power Sigil risk-reward trade (+30% damage dealt, +15% damage taken while standing inside)
+  if (hasStatus(player.statuses, 'abyssal_surge')) {
+    reduced *= 1.15;
+  }
   if (hasStatus(player.statuses, 'iron_guard')) {
     reduced *= 0.4;
   } else if (hasStatus(player.statuses, 'radiant_ward')) {
@@ -430,15 +470,14 @@ export function applyDamageToPlayer(
 
   const finalDamage = Math.max(1, Math.round(reduced));
 
-  // 4. Magic Shield (utamo vita or Energy Ring)
+  // 4. Magic Shield (utamo vita or Energy Ring) — aligned 1:1 with 1.15x tooltip!
   const magicShieldActive =
     hasStatus(player.statuses, 'magic_shield') || stats.hasEquipmentMagicShield;
 
   if (magicShieldActive && player.mana > 0) {
-    // Hardcore Tibia utamo vita: 1.25x Mana burn rate prevents mages from out-tanking Knights
-    const manaNeeded = Math.ceil(finalDamage * 1.25);
+    const manaNeeded = Math.ceil(finalDamage * 1.15);
     const manaDrained = Math.min(player.mana, manaNeeded);
-    const damageBlocked = Math.min(finalDamage, Math.floor(manaDrained / 1.25));
+    const damageBlocked = Math.min(finalDamage, Math.floor(manaDrained / 1.15));
     player.mana -= manaDrained;
     sim.emit({
       type: 'damage_dealt',
@@ -608,7 +647,13 @@ export function applyDamageToMonster(
   }
 
   const def = getMonsterDef(monster.defId);
-  const resist = def.resistances[element] ?? 0;
+  const pStatsForDmg = computePlayerStats(sim.player);
+  const baseResist = def.resistances[element] ?? 0;
+  // Crackable resistances: Druid Earth resist_shred (-20%), Mastery penetration, & Floor -2 Sanctified Crypt Brazier aura!
+  const shredStatus = monster.statuses.find((s) => s.type === 'resist_shred');
+  const brazierStrip = sim.isMonsterNearLitBrazier(monster.x, monster.y) ? 0.2 : 0;
+  const totalShred = (shredStatus?.magnitude ?? 0) + pStatsForDmg.resistanceShred + brazierStrip;
+  const resist = baseResist >= 1.0 ? 1.0 : Math.max(-0.5, baseResist - (baseResist > 0 ? totalShred : 0));
 
   if (resist >= 1.0) {
     sim.emit({
@@ -625,10 +670,14 @@ export function applyDamageToMonster(
   }
 
   const charmMult = getBestiaryDamageMult(monster.defId, sim.getSpeciesKills(monster.defId));
-  const pStatsForDmg = computePlayerStats(sim.player);
+  const bossMult = monster.isBoss || monster.eliteAffix ? pStatsForDmg.bossDamageMult : 1.0;
+  const sigilMult = hasStatus(sim.player.statuses, 'abyssal_surge') ? 1.3 : 1.0;
   // Additive Critical Precision bonus on top of base 1.6x crit multiplier (1.6 -> 1.75/1.85/1.98x, not multiplicative 2.21x!)
   const critBonusMult = isCrit && pStatsForDmg.critDamageBonus > 0 ? (1.6 + pStatsForDmg.critDamageBonus) / 1.6 : 1;
-  const finalDamage = Math.max(1, Math.round(rawDamage * (1 - resist) * charmMult * critBonusMult));
+  const finalDamage = Math.max(
+    1,
+    Math.round(rawDamage * (1 - resist) * charmMult * bossMult * sigilMult * critBonusMult),
+  );
 
   // Arcane-Warded Elite barrier absorbs incoming damage before HP!
   let hpDamage = finalDamage;

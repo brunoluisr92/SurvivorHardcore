@@ -81,7 +81,7 @@ export const MONSTERS: Record<string, MonsterDef> = {
     xp: 20,
     goldMin: 2,
     goldMax: 8,
-    resistances: { earth: 1.0, fire: -0.2 },
+    resistances: { earth: 0.75, fire: -0.2 },
     attacks: [
       {
         id: 'ps_bite',
@@ -113,7 +113,7 @@ export const MONSTERS: Record<string, MonsterDef> = {
     xp: 28,
     goldMin: 6,
     goldMax: 16,
-    resistances: { death: 1.0, earth: 0.5, holy: -0.25 },
+    resistances: { death: 0.78, earth: 0.4, holy: -0.25 },
     attacks: [
       {
         id: 'skel_slash',
@@ -195,7 +195,7 @@ export const MONSTERS: Record<string, MonsterDef> = {
     xp: 185,
     goldMin: 28,
     goldMax: 62,
-    resistances: { earth: 1.0, ice: 0.2, fire: -0.15 },
+    resistances: { earth: 0.75, ice: 0.2, fire: -0.15 },
     attacks: [
       {
         id: 'dread_mana_drain',
@@ -267,7 +267,7 @@ export const MONSTERS: Record<string, MonsterDef> = {
         range: 34,
         spread: 0,
         cooldown: 1.4,
-        telegraphDuration: 0,
+        telegraphDuration: 0.26,
       },
     ],
     lootTable: [
@@ -293,7 +293,7 @@ export const MONSTERS: Record<string, MonsterDef> = {
     xp: 320,
     goldMin: 45,
     goldMax: 95,
-    resistances: { earth: 1.0, fire: -0.2, energy: 0.15 },
+    resistances: { earth: 0.78, fire: -0.2, energy: 0.15 },
     attacks: [
       {
         id: 'gs_fangs',
@@ -304,7 +304,7 @@ export const MONSTERS: Record<string, MonsterDef> = {
         range: 38,
         spread: 0,
         cooldown: 1.25,
-        telegraphDuration: 0,
+        telegraphDuration: 0.24,
         appliesStatus: { type: 'poison', duration: 6.0, magnitude: 8 },
       },
       {
@@ -370,7 +370,7 @@ export const MONSTERS: Record<string, MonsterDef> = {
     xp: 480,
     goldMin: 60,
     goldMax: 125,
-    resistances: { fire: 1.0, earth: 0.4, energy: 0.0, ice: -0.25 },
+    resistances: { fire: 0.78, earth: 0.35, energy: 0.0, ice: -0.25 },
     attacks: [
       {
         id: 'dragon_claw',
@@ -381,7 +381,7 @@ export const MONSTERS: Record<string, MonsterDef> = {
         range: 40,
         spread: 0,
         cooldown: 1.35,
-        telegraphDuration: 0,
+        telegraphDuration: 0.28,
       },
       {
         id: 'dragon_fire_wave',
@@ -446,7 +446,7 @@ export const MONSTERS: Record<string, MonsterDef> = {
     xp: 1800,
     goldMin: 260,
     goldMax: 450,
-    resistances: { fire: 1.0, earth: 0.45, energy: 0.0, ice: -0.2 },
+    resistances: { fire: 0.8, earth: 0.4, energy: 0.0, ice: -0.2 },
     attacks: [
       {
         id: 'cinderlord_claw',
@@ -457,7 +457,7 @@ export const MONSTERS: Record<string, MonsterDef> = {
         range: 50,
         spread: 0,
         cooldown: 1.25,
-        telegraphDuration: 0,
+        telegraphDuration: 0.3,
       },
       {
         id: 'cinderlord_great_wave',
@@ -523,7 +523,7 @@ export const MONSTERS: Record<string, MonsterDef> = {
     xp: 280,
     goldMin: 38,
     goldMax: 84,
-    resistances: { death: 1.0, earth: 0.5, fire: -0.2, holy: -0.3 },
+    resistances: { death: 0.78, earth: 0.45, fire: -0.2, holy: -0.3 },
     attacks: [
       {
         id: 'vamp_fangs',
@@ -645,7 +645,7 @@ export const MONSTERS: Record<string, MonsterDef> = {
     xp: 430,
     goldMin: 55,
     goldMax: 118,
-    resistances: { death: 1.0, ice: 0.3, holy: -0.3 },
+    resistances: { death: 0.78, ice: 0.3, holy: -0.3 },
     attacks: [
       {
         id: 'banshee_claw',
@@ -706,7 +706,7 @@ export const MONSTERS: Record<string, MonsterDef> = {
     xp: 2500,
     goldMin: 360,
     goldMax: 600,
-    resistances: { death: 1.0, earth: 0.35, ice: 0.25, holy: -0.25, fire: -0.1 },
+    resistances: { death: 0.8, earth: 0.35, ice: 0.25, holy: -0.25, fire: -0.1 },
     attacks: [
       {
         id: 'lich_touch',
@@ -717,7 +717,7 @@ export const MONSTERS: Record<string, MonsterDef> = {
         range: 48,
         spread: 0,
         cooldown: 1.3,
-        telegraphDuration: 0,
+        telegraphDuration: 0.3,
       },
       {
         id: 'lich_death_wave',
@@ -782,7 +782,7 @@ export const MONSTERS: Record<string, MonsterDef> = {
     xp: 480,
     goldMin: 60,
     goldMax: 130,
-    resistances: { fire: 1.0, earth: 0.35, ice: -0.35 },
+    resistances: { fire: 0.78, earth: 0.35, holy: 0.35, ice: -0.35 },
     attacks: [
       {
         id: 'magma_slam',
@@ -793,7 +793,7 @@ export const MONSTERS: Record<string, MonsterDef> = {
         range: 38,
         spread: 0,
         cooldown: 1.35,
-        telegraphDuration: 0,
+        telegraphDuration: 0.28,
         appliesStatus: { type: 'burn', duration: 4.0, magnitude: 10 },
       },
       {
@@ -842,7 +842,7 @@ export const MONSTERS: Record<string, MonsterDef> = {
     xp: 510,
     goldMin: 64,
     goldMax: 138,
-    resistances: { earth: 1.0, fire: 0.2, ice: -0.2, energy: -0.15 },
+    resistances: { earth: 0.78, fire: 0.2, ice: -0.2, energy: -0.15 },
     attacks: [
       {
         id: 'wyvern_bite',
@@ -892,7 +892,7 @@ export const MONSTERS: Record<string, MonsterDef> = {
     xp: 3400,
     goldMin: 480,
     goldMax: 780,
-    resistances: { fire: 1.0, earth: 0.5, energy: 0.0, ice: -0.15 },
+    resistances: { fire: 0.8, earth: 0.45, holy: 0.4, energy: 0.0, ice: -0.15 },
     attacks: [
       {
         id: 'pyre_claw',
@@ -903,7 +903,7 @@ export const MONSTERS: Record<string, MonsterDef> = {
         range: 52,
         spread: 0,
         cooldown: 1.2,
-        telegraphDuration: 0,
+        telegraphDuration: 0.3,
       },
       {
         id: 'pyre_cataclysm_wave',
@@ -980,7 +980,7 @@ export const MONSTERS: Record<string, MonsterDef> = {
         range: 38,
         spread: 0,
         cooldown: 1.05,
-        telegraphDuration: 0,
+        telegraphDuration: 0.24,
       },
       {
         id: 'hound_flame_breath',
@@ -1019,7 +1019,7 @@ export const MONSTERS: Record<string, MonsterDef> = {
     xp: 690,
     goldMin: 86,
     goldMax: 185,
-    resistances: { energy: 0.25, fire: 0.25, ice: 0.25, physical: -0.1, holy: -0.1 },
+    resistances: { energy: 0.25, fire: 0.25, ice: 0.25, holy: 0.45, physical: -0.1 },
     attacks: [
       {
         id: 'warlock_bolt',
@@ -1080,7 +1080,7 @@ export const MONSTERS: Record<string, MonsterDef> = {
     xp: 5000,
     goldMin: 700,
     goldMax: 1200,
-    resistances: { fire: 0.5, earth: 0.35, death: 0.3, ice: -0.2, holy: -0.2 },
+    resistances: { fire: 0.5, earth: 0.35, death: 0.3, holy: 0.45, ice: -0.2 },
     attacks: [
       {
         id: 'overlord_cleave',
@@ -1091,7 +1091,7 @@ export const MONSTERS: Record<string, MonsterDef> = {
         range: 56,
         spread: 0,
         cooldown: 1.15,
-        telegraphDuration: 0,
+        telegraphDuration: 0.32,
       },
       {
         id: 'overlord_hell_wave',

@@ -1,7 +1,7 @@
 import { getKarmaTier, pickGraveForFloor } from '../data/graves';
 import { getItemDef } from '../data/items';
 import { computeSealModifiers } from '../data/seals';
-import { applyStatus, hasStatus, removeStatus } from './combat';
+import { applyDamageToMonster, applyDamageToPlayer, applyStatus, hasStatus, removeStatus } from './combat';
 import type { GameSimulation } from './engine';
 import type { DungeonPropEntity, DungeonPropKind } from './types';
 
@@ -129,6 +129,132 @@ export function spawnFloorProps(sim: GameSimulation): void {
       label: 'Supply Barrel',
     });
   }
+
+  // 4. Biome-Signature Interactive Hazards & Tactical Props (M5.0B)
+  const floorNum = sim.floor.floorNumber;
+  if (floorNum === 1) {
+    // Floor -1 Catacombs: 3 Explosive Oil Casks (detonate on hit for 115px blast!)
+    for (let i = 0; i < 3; i++) {
+      const pos = pickSpot(120, 140);
+      if (!pos) continue;
+      sim.props.push({
+        id: sim.allocateEntityId(),
+        kind: 'oil_cask',
+        x: pos.x,
+        y: pos.y,
+        radius: 16,
+        state: 'intact',
+        guardiansRemaining: 0,
+        label: 'Explosive Oil Cask',
+      });
+    }
+  } else if (floorNum === 2) {
+    // Floor -2 Necropolis: 2 Sanctifiable Crypt Braziers (light to strip -20% enemy resist in 190px!)
+    for (let i = 0; i < 2; i++) {
+      const pos = pickSpot(125, 190);
+      if (!pos) continue;
+      sim.props.push({
+        id: sim.allocateEntityId(),
+        kind: 'crypt_brazier',
+        x: pos.x,
+        y: pos.y,
+        radius: 18,
+        state: 'intact',
+        guardiansRemaining: 0,
+        label: 'Crypt Brazier',
+      });
+    }
+  } else if (floorNum >= 4) {
+    // Floor -4 Abyssal Sanctum: 2 Risk-Reward Power Sigils (+30% outgoing / +15% incoming dmg!)
+    for (let i = 0; i < 2; i++) {
+      const pos = pickSpot(120, 210);
+      if (!pos) continue;
+      sim.props.push({
+        id: sim.allocateEntityId(),
+        kind: 'abyssal_sigil',
+        x: pos.x,
+        y: pos.y,
+        radius: 26,
+        state: 'intact',
+        guardiansRemaining: 0,
+        label: 'Abyssal Power Sigil',
+      });
+    }
+  }
+}
+
+export function spawnBossBell(sim: GameSimulation): DungeonPropEntity | null {
+  const map = sim.map;
+  const ts = map.tileSize;
+  const center = map.getCenterPx();
+  for (let attempt = 0; attempt < 60; attempt++) {
+    const tx = sim.rng.int(4, map.widthTiles - 5);
+    const ty = sim.rng.int(4, map.heightTiles - 5);
+    if (map.isTileBlocked(tx, ty)) continue;
+    const x = tx * ts + ts * 0.5;
+    const y = ty * ts + ts * 0.5;
+    const distCenter = Math.hypot(x - center.x, y - center.y);
+    if (distCenter > 260) continue;
+    if (sim.props.some((pr) => Math.hypot(pr.x - x, pr.y - y) < 80)) continue;
+    const prop: DungeonPropEntity = {
+      id: sim.allocateEntityId(),
+      kind: 'boss_bell',
+      x,
+      y,
+      radius: 18,
+      state: 'intact',
+      guardiansRemaining: 0,
+      label: 'Blood Bell (Summon Boss)',
+    };
+    sim.props.push(prop);
+    sim.emit({
+      type: 'server_log',
+      tone: 'raid',
+      text: 'A Blood Bell tolls in the chamber — ring it to summon the Raid Boss early!',
+    });
+    return prop;
+  }
+  return null;
+}
+
+export function spawnCrackedWaygate(sim: GameSimulation): DungeonPropEntity | null {
+  const map = sim.map;
+  const ts = map.tileSize;
+  const p = sim.player;
+  let bestPos: { x: number; y: number } | null = null;
+  let bestDist = 0;
+  for (let attempt = 0; attempt < 80; attempt++) {
+    const tx = sim.rng.int(3, map.widthTiles - 4);
+    const ty = sim.rng.int(3, map.heightTiles - 4);
+    if (map.isTileBlocked(tx, ty)) continue;
+    const x = tx * ts + ts * 0.5;
+    const y = ty * ts + ts * 0.5;
+    if (sim.props.some((pr) => Math.hypot(pr.x - x, pr.y - y) < 85)) continue;
+    const dist = Math.hypot(x - p.x, y - p.y);
+    if (dist > bestDist) {
+      bestDist = dist;
+      bestPos = { x, y };
+    }
+  }
+  if (!bestPos) return null;
+  const prop: DungeonPropEntity = {
+    id: sim.allocateEntityId(),
+    kind: 'waygate',
+    x: bestPos.x,
+    y: bestPos.y,
+    radius: 22,
+    state: 'intact',
+    guardiansRemaining: 0,
+    label: 'Cracked Waygate (5s Escape)',
+  };
+  sim.props.push(prop);
+  sim.emit({ type: 'waygate_opened', x: bestPos.x, y: bestPos.y });
+  sim.emit({
+    type: 'server_log',
+    tone: 'system',
+    text: 'CRACKED WAYGATE OPENED! Stand inside for 5s to extract early — channeling draws nearby foes!',
+  });
+  return prop;
 }
 
 export function tryBreakBarrelsInArea(
@@ -139,18 +265,50 @@ export function tryBreakBarrelsInArea(
 ): number {
   let broken = 0;
   for (const prop of sim.props) {
-    if (prop.kind !== 'barrel' || prop.state !== 'intact') continue;
+    if ((prop.kind !== 'barrel' && prop.kind !== 'oil_cask') || prop.state !== 'intact') continue;
     const dist = Math.hypot(prop.x - cx, prop.y - cy);
     if (dist <= radius + prop.radius) {
       prop.state = 'destroyed';
       broken += 1;
-      sim.emit({ type: 'prop_destroyed', kind: 'barrel', x: prop.x, y: prop.y });
+      sim.emit({ type: 'prop_destroyed', kind: prop.kind, x: prop.x, y: prop.y });
 
-      // Drop emergency Gold, Food, or Potion! (Respect Seal of Arcane Drought & Gold mult)
+      if (prop.kind === 'oil_cask') {
+        // Explosive Oil Cask: 115px fire blast hitting enemies hard + scorching hero if point-blank!
+        sim.emit({ type: 'molten_explosion', x: prop.x, y: prop.y, radius: 115 });
+        const blastRadius = 115;
+        for (const m of sim.monsters) {
+          if (m.hp <= 0) continue;
+          const md = Math.hypot(m.x - prop.x, m.y - prop.y);
+          if (md <= blastRadius + m.radius) {
+            const ang = Math.atan2(m.y - prop.y, m.x - prop.x);
+            const dealt = applyDamageToMonster(sim, m, 90, 'fire', ang, 125, false, true);
+            if (dealt > 0 && m.hp > 0) {
+              applyStatus(m.statuses, 'burn', 4.0, 14);
+            }
+          }
+        }
+        const playerDist = Math.hypot(sim.player.x - prop.x, sim.player.y - prop.y);
+        if (playerDist <= 74) {
+          applyDamageToPlayer(sim, 26, 'fire', false, 'Oil Cask Blast');
+        }
+        sim.emit({
+          type: 'server_log',
+          tone: 'raid',
+          text: 'Oil Cask detonates in a roaring fireball!',
+        });
+        // Chain-detonate adjacent casks/barrels
+        broken += tryBreakBarrelsInArea(sim, prop.x, prop.y, 92);
+        continue;
+      }
+
+      // Drop emergency Gold, Food, or Potion! (Respect Seal of Arcane Drought, Delve Streak & Gold mult)
       const sealMods = computeSealModifiers(sim.activeSeals);
+      const delveGoldMult = 1 + sim.delveStreak * 0.25;
       const roll = sim.rng.next();
       if (roll < 0.42) {
-        const gold = Math.round((sim.rng.int(10, 26) + (sim.floor.floorNumber - 1) * 8) * sealMods.goldMult);
+        const gold = Math.round(
+          (sim.rng.int(10, 26) + (sim.floor.floorNumber - 1) * 8) * sealMods.goldMult * delveGoldMult,
+        );
         sim.spawnLootDrop(prop.x, prop.y, 'gold', gold, true);
       } else if (roll < 0.74) {
         const foodId = sim.rng.chance(0.5) ? 'meat' : 'ham';
@@ -175,7 +333,14 @@ export function findNearestInteractableProp(
   let best: DungeonPropEntity | null = null;
   let bestDist = maxDist;
   for (const prop of sim.props) {
-    if (prop.kind === 'barrel' || prop.state !== 'intact') continue;
+    if (
+      prop.kind === 'barrel' ||
+      prop.kind === 'oil_cask' ||
+      prop.kind === 'abyssal_sigil' ||
+      prop.state !== 'intact'
+    ) {
+      continue;
+    }
     const d = Math.hypot(prop.x - sim.player.x, prop.y - sim.player.y);
     if (d <= bestDist) {
       bestDist = d;
@@ -191,7 +356,14 @@ export function tryInteractPropAtWorld(
   worldY: number,
 ): boolean {
   for (const prop of sim.props) {
-    if (prop.kind === 'barrel' || prop.state !== 'intact') continue;
+    if (
+      prop.kind === 'barrel' ||
+      prop.kind === 'oil_cask' ||
+      prop.kind === 'abyssal_sigil' ||
+      prop.state !== 'intact'
+    ) {
+      continue;
+    }
     const clickDist = Math.hypot(prop.x - worldX, prop.y - worldY);
     if (clickDist <= prop.radius + 20) {
       const playerDist = Math.hypot(prop.x - sim.player.x, prop.y - sim.player.y);
@@ -227,12 +399,86 @@ export function tryInteractNearestProp(sim: GameSimulation): boolean {
 export function updatePropProximityInteractions(sim: GameSimulation, dt: number): void {
   const p = sim.player;
   for (const prop of sim.props) {
-    if (prop.kind === 'barrel' || prop.state !== 'intact') {
+    if (prop.kind === 'barrel' || prop.kind === 'oil_cask' || prop.state !== 'intact') {
       prop.channelProgress = 0;
       continue;
     }
 
     const dist = Math.hypot(prop.x - p.x, prop.y - p.y);
+
+    // Abyssal Power Sigil (Floor -4): standing in ring grants +30% outgoing / +15% incoming dmg!
+    if (prop.kind === 'abyssal_sigil') {
+      if (dist <= 54) {
+        applyStatus(p.statuses, 'abyssal_surge', 1.1, 1);
+      }
+      continue;
+    }
+
+    // Cracked Waygate (90s early extraction): 5.0s noisy channel — pulls nearby monsters!
+    if (prop.kind === 'waygate') {
+      if (dist <= 58) {
+        const prev = prop.channelProgress ?? 0;
+        const next = Math.min(1, prev + dt / 5.0);
+        prop.channelProgress = next;
+        if (prev === 0 && next > 0) {
+          sim.emit({
+            type: 'server_log',
+            tone: 'raid',
+            text: 'Waygate humming loudly! Hold position for 5s to extract — monsters are converging!',
+          });
+        }
+        // Pull nearby monsters slightly faster toward the channeling hero
+        for (const m of sim.monsters) {
+          if (m.hp <= 0) continue;
+          const md = Math.hypot(p.x - m.x, p.y - m.y);
+          if (md > 24 && md <= 360) {
+            m.vx += ((p.x - m.x) / md) * 42 * dt;
+            m.vy += ((p.y - m.y) / md) * 42 * dt;
+          }
+        }
+        if (next >= 1) {
+          prop.channelProgress = 0;
+          prop.state = 'used';
+          sim.emit({
+            type: 'prop_activated',
+            kind: 'waygate',
+            x: prop.x,
+            y: prop.y,
+            label: 'EARLY EXTRACTION!',
+          });
+          sim.emit({
+            type: 'server_log',
+            tone: 'system',
+            text: 'Cracked Waygate stabilized! Escaped to Ashgate Temple with carried loot!',
+          });
+          sim.extractToDepot();
+        }
+      } else if ((prop.channelProgress ?? 0) > 0) {
+        prop.channelProgress = Math.max(0, prop.channelProgress! - dt * 1.4);
+      }
+      continue;
+    }
+
+    // Blood Bell (45s early boss summon): 0.8s stand-channel or instant [T]
+    if (prop.kind === 'boss_bell') {
+      if (sim.bossSpawned) {
+        prop.state = 'used';
+        prop.channelProgress = 0;
+        continue;
+      }
+      if (dist <= 50) {
+        const next = Math.min(1, (prop.channelProgress ?? 0) + dt / 0.8);
+        prop.channelProgress = next;
+        if (next >= 1) {
+          prop.channelProgress = 0;
+          activateProp(sim, prop);
+        }
+      } else if ((prop.channelProgress ?? 0) > 0) {
+        prop.channelProgress = Math.max(0, prop.channelProgress! - dt * 2.5);
+      }
+      continue;
+    }
+
     if (prop.kind === 'cursed_chest' || prop.kind === 'tombstone') {
       if (dist <= 54) {
         const next = Math.min(1, (prop.channelProgress ?? 0) + dt / 0.65);
@@ -244,6 +490,12 @@ export function updatePropProximityInteractions(sim: GameSimulation, dt: number)
       } else if ((prop.channelProgress ?? 0) > 0) {
         prop.channelProgress = Math.max(0, prop.channelProgress! - dt * 2.6);
       }
+      continue;
+    }
+
+    // Crypt Brazier (Floor -2): walk directly over to ignite permanent golden sanctuary aura
+    if (prop.kind === 'crypt_brazier' && dist <= 44) {
+      activateProp(sim, prop);
       continue;
     }
 
@@ -270,8 +522,51 @@ export function updatePropProximityInteractions(sim: GameSimulation, dt: number)
 }
 
 export function activateProp(sim: GameSimulation, prop: DungeonPropEntity): boolean {
-  if (prop.state !== 'intact' || prop.kind === 'barrel') return false;
+  if (prop.state !== 'intact' || prop.kind === 'barrel' || prop.kind === 'oil_cask') return false;
   const p = sim.player;
+
+  if (prop.kind === 'crypt_brazier') {
+    prop.state = 'used';
+    sim.emit({
+      type: 'prop_activated',
+      kind: 'crypt_brazier',
+      x: prop.x,
+      y: prop.y,
+      label: 'SANCTUARY BRAZIER LIT!',
+    });
+    sim.emit({
+      type: 'server_log',
+      tone: 'system',
+      text: 'Crypt Brazier ignited! Undead inside its golden glow lose 20% elemental resistance!',
+    });
+    return true;
+  }
+
+  if (prop.kind === 'boss_bell') {
+    if (sim.bossSpawned) {
+      prop.state = 'used';
+      return false;
+    }
+    prop.state = 'used';
+    sim.emit({
+      type: 'prop_activated',
+      kind: 'boss_bell',
+      x: prop.x,
+      y: prop.y,
+      label: 'BLOOD BELL RUNG!',
+    });
+    sim.summonBossEarly();
+    return true;
+  }
+
+  if (prop.kind === 'waygate') {
+    sim.emit({
+      type: 'server_log',
+      tone: 'system',
+      text: 'Stand inside the Cracked Waygate for 5 seconds to complete early extraction!',
+    });
+    return true;
+  }
 
   if (prop.kind === 'shrine_heal') {
     prop.state = 'used';
@@ -407,7 +702,8 @@ export function handleCursedGuardianKilled(sim: GameSimulation, chestId: number)
   const relicDef = getItemDef(relicId);
 
   const sealMods = computeSealModifiers(sim.activeSeals);
-  const goldAmt = Math.round((sim.rng.int(65, 115) + (floorIdx - 1) * 45) * sealMods.goldMult);
+  const delveGoldMult = 1 + sim.delveStreak * 0.25;
+  const goldAmt = Math.round((sim.rng.int(65, 115) + (floorIdx - 1) * 45) * sealMods.goldMult * delveGoldMult);
   sim.spawnLootDrop(chest.x - 16, chest.y + 8, 'gold', goldAmt, true);
 
   const runeId = sim.rng.pick(['rune_fireball', 'rune_frost_nova', 'rune_death', 'rune_vitality']);

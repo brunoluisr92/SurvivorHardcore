@@ -1,5 +1,6 @@
 import type { ActiveImbuement, ImbuementSlot } from '../data/forge';
 import type { FallenHeroGrave } from '../data/graves';
+import type { MasteryTierLevel } from '../data/masteries';
 import type {
   AbyssalSealId,
   BlessingId,
@@ -77,6 +78,8 @@ export interface PlayerState {
   attackRecoilTimer: number;
   /** Direction of the latest melee/spell attack for accurate forward lunge recoil */
   attackAngle: number;
+  /** Weapon/spell-aware hero kinematic pose ('melee' lunge, 'ranged' recoil kickback, 'spin' 360 cleave, 'cast' raise) */
+  attackAnimKind?: 'melee' | 'ranged' | 'spin' | 'cast';
   /** True when promoted (Elite Knight / Master Sorcerer / Royal Paladin / Elder Druid) */
   isPromoted: boolean;
   /** Active Temple Blessings carried into this expedition */
@@ -85,6 +88,10 @@ export interface PlayerState {
   activeSeals: AbyssalSealId[];
   /** Active Blacksmith Vorak Runic Imbuements (normal runs only; never in Daily Gauntlet) */
   activeImbuements?: Partial<Record<ImbuementSlot, ActiveImbuement>>;
+  /** Permanent Lv.12 / Lv.16 / Lv.20 Vocation Masteries active on this hero */
+  masteries?: Partial<Record<MasteryTierLevel, string>>;
+  /** Carried Sanctified Reroll Tokens (purchased with Consecration Karma at Priestess Lyssa) */
+  rerollTokens?: number;
   /** True when Blood Pact Frenzy Keystone is active (<40% HP trigger, >65% HP release) */
   bloodPactActive: boolean;
   /** 1-time Cheat-Death Spark granted by Blessing of the Phoenix */
@@ -96,6 +103,7 @@ export interface PlayerState {
 export interface TelegraphState {
   attackId: string;
   kind:
+    | 'melee'
     | 'fire_wave'
     | 'poison_field'
     | 'projectile'
@@ -136,6 +144,8 @@ export interface DelayedHazardEntity {
   startOffset?: number;
   /** When true, detonation leaves behind a burning magma pool */
   spawnMagmaPool?: boolean;
+  /** When true (Floor -3 Basalt Magma Vent), eruption damages BOTH hero and non-fire monsters! */
+  hitsMonsters?: boolean;
 }
 
 export interface MonsterEntity {
@@ -180,11 +190,16 @@ export interface MonsterEntity {
 
 export type DungeonPropKind =
   | 'barrel'
+  | 'oil_cask'
   | 'cursed_chest'
   | 'tombstone'
   | 'shrine_heal'
   | 'shrine_mana'
-  | 'shrine_fury';
+  | 'shrine_fury'
+  | 'waygate'
+  | 'boss_bell'
+  | 'crypt_brazier'
+  | 'abyssal_sigil';
 
 export interface DungeonPropEntity {
   id: number;
@@ -287,6 +302,8 @@ export interface InputFrame {
   interactProp?: boolean;
   /** When true (e.g. mobile press-and-drag skill aim), bypass locked-target snapping and honor aimWorldX/Y strictly */
   manualAimOverride?: boolean;
+  /** True when desktop mouse cursor was actively moved recently (enables Hybrid ARPG cursor aim on waves/beams/AoEs!) */
+  mouseAimActive?: boolean;
   /** Optional per-action aim override when released from mobile drag-aim */
   actionAimOverrides?: Record<string, { x: number; y: number; manual: boolean }>;
 }
@@ -429,4 +446,7 @@ export type SimEvent =
       y: number;
       label: string;
     }
+  | { type: 'ring_swapped'; itemId: string; label: string; x: number; y: number }
+  | { type: 'waygate_opened'; x: number; y: number }
+  | { type: 'wave_surge'; waveIndex: number; label: string; x: number; y: number }
   | { type: 'player_died'; killerName: string; protectedByAoL: boolean };

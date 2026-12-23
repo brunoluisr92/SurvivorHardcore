@@ -10,9 +10,22 @@ import { FLOORS } from '../data/floors';
 import { getDailyGauntletSpec, type GauntletLeaderboardEntry } from '../data/gauntlet';
 import { getKarmaTier } from '../data/graves';
 import { getItemDef } from '../data/items';
+import {
+  getMasteriesForVocation,
+  type MasteryTierLevel,
+} from '../data/masteries';
 import { getMonsterDef } from '../data/monsters';
 import { ABYSSAL_SEAL_LIST, computeSealModifiers, MAX_ACTIVE_SEALS } from '../data/seals';
 import { getItemRelicSet } from '../data/sets';
+import {
+  ABYSSAL_CONTRACTS,
+  CODEX_CRAFT_DUST_COST,
+  CODEX_CRAFT_GOLD_COST,
+  getSmugglerOffers,
+  getUnownedCodexRelics,
+  KARMA_REROLL_TOKEN_COST,
+  SMUGGLER_REROLL_COST,
+} from '../data/smuggler';
 import { getSpellDef } from '../data/spells';
 import { reportVerifiedHeraldMilestone } from '../sanctuary/bountyService';
 import { claimOnlineTributes } from '../sanctuary/graveService';
@@ -40,14 +53,21 @@ import type { InventoryStack } from '../sim/types';
 import {
   addItemToStash,
   applyCharacterVocationChoice,
+  buyKarmaRerollToken,
+  buySmugglerItem,
+  claimAbyssalContract,
+  craftUnownedCodexRelic,
   type CloakAccentId,
   decodeRecoveryRune,
   encodeRecoveryRune,
   getActiveCharacter,
+  getKarmaBlessingDiscountPct,
   hasActiveGauntletCrown,
   removeItemFromStash,
+  rerollSmugglerStock,
   saveDepot,
   setActiveCharacterBlessings,
+  setCharacterMasteryChoice,
   type DepotState,
 } from '../storage/persistence';
 import { BaroqueCorners } from './BaroqueFrame';
@@ -148,6 +168,8 @@ export function SanctuaryScreen({
   const [stagedBackpack, setStagedBackpack] = useState<InventoryStack[]>([]);
   const [activeDrawer, setActiveDrawer] = useState<DrawerId>(initialDrawer);
   const [bestiaryTab, setBestiaryTab] = useState<'monsters' | 'codex'>('monsters');
+  const [merchantTab, setMerchantTab] = useState<'apothecary' | 'smuggler'>('apothecary');
+  const [drawerNotice, setDrawerNotice] = useState('');
   const [selectedSeals, setSelectedSeals] = useState<AbyssalSealId[]>([]);
   const [chatExpanded, setChatExpanded] = useState(false);
   const [inspectedPeer, setInspectedPeer] = useState<SanctuaryPeer | null>(null);
@@ -267,16 +289,44 @@ export function SanctuaryScreen({
     [],
   );
 
+  const karmaDiscountPct = getKarmaBlessingDiscountPct(depot.consecrationKarma);
+  const getDiscountedBlessingCost = (baseCost: number) =>
+    Math.max(50, Math.round(baseCost * (1 - karmaDiscountPct / 100)));
+
   const buyBlessing = (blessingId: BlessingId) => {
     const def = BLESSING_LIST.find((b) => b.id === blessingId);
-    if (!def || depot.activeBlessings.includes(blessingId) || depot.gold < def.cost) return;
+    if (!def || depot.activeBlessings.includes(blessingId)) return;
+    const effCost = getDiscountedBlessingCost(def.cost);
+    if (depot.gold < effCost) return;
     const withBlessings = setActiveCharacterBlessings(depot, [...depot.activeBlessings, blessingId]);
     const next: DepotState = {
       ...withBlessings,
-      gold: depot.gold - def.cost,
+      gold: depot.gold - effCost,
     };
     saveDepot(next);
     onUpdateDepot(next);
+  };
+
+  const handleBuyKarmaReroll = () => {
+    const res = buyKarmaRerollToken(depot);
+    if (!res.ok) {
+      setDrawerNotice(res.reason ?? 'Not enough Consecration Karma.');
+      return;
+    }
+    onUpdateDepot(res.nextDepot);
+    setDrawerNotice('Acquired +1 Sanctified Reroll Token for your next Catacombs run!');
+  };
+
+  const handleSelectMastery = (tier: MasteryTierLevel, masteryId: string) => {
+    const cid = activeChar?.id ?? depot.activeCharacterId;
+    if (!cid) return;
+    const res = setCharacterMasteryChoice(depot, cid, tier, masteryId);
+    if (!res.ok) {
+      setDrawerNotice(res.reason ?? 'Cannot select mastery yet.');
+      return;
+    }
+    onUpdateDepot(res.nextDepot);
+    setDrawerNotice(`Inscribed Lv.${tier} Vocation Mastery permanently onto ${activeHeroName}!`);
   };
 
   const purchasePromotion = (vid: VocationId) => {
@@ -1676,27 +1726,64 @@ export function SanctuaryScreen({
               </div>
             )}
 
-            {/* MERCHANT ALDRIC DRAWER */}
-            {activeDrawer === 'merchant' && (
+            {/* MERCHANT ALDRIC & ASHGATE SMUGGLER DRAWER */}
+            {activeDrawer === 'merchant' && (() => {
+              const smugglerOffers = getSmugglerOffers(depot.smugglerSeed ?? 1, depot.unlockedMaxFloor);
+              const unownedCodex = getUnownedCodexRelics(depot.discoveredRelics);
+              const canCraftCodex =
+                unownedCodex.length > 0 &&
+                depot.gold >= CODEX_CRAFT_GOLD_COST &&
+                depot.forge.abyssalDust >= CODEX_CRAFT_DUST_COST;
+              return (
               <div className="rpg-iron-panel" style={{ padding: '14px', display: 'flex', flexDirection: 'column', gap: '12px' }}>
                 <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '12px', flexWrap: 'wrap' }}>
                   <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
                     <div className="rpg-slot" style={{ width: '48px', height: '48px', display: 'grid', placeItems: 'center', borderColor: '#4ade80', flexShrink: 0 }}>
                       <img src="/assets/sprites/merchant_aldric.png" alt="Merchant Aldric" style={{ width: '42px', height: '42px', objectFit: 'contain' }} />
                     </div>
-                    <div>
-                      <div style={{ fontSize: '11px', color: '#4ade80' }}>MERCHANT ALDRIC</div>
-                      <div style={{ fontFamily: 'var(--font-log)', fontSize: '15px', color: '#e2dce9' }}>
-                        "Every vial and rune goes straight to your Iron Vault. Never face a Cinderlord dry!"
-                      </div>
+                    <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap' }}>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setMerchantTab('apothecary');
+                          setDrawerNotice('');
+                        }}
+                        className={merchantTab === 'apothecary' ? 'rpg-btn-brass' : 'rpg-btn-iron'}
+                        style={{ padding: '6px 12px', fontFamily: 'var(--font-title)', fontSize: '10.5px', fontWeight: 700 }}
+                      >
+                        APOTHECARY
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setMerchantTab('smuggler');
+                          setDrawerNotice('');
+                        }}
+                        className={merchantTab === 'smuggler' ? 'rpg-btn-brass' : 'rpg-btn-iron'}
+                        style={{ padding: '6px 12px', fontFamily: 'var(--font-title)', fontSize: '10.5px', fontWeight: 700 }}
+                      >
+                        SMUGGLER &amp; CONTRACTS
+                      </button>
                     </div>
                   </div>
-                  <div className="rpg-well" style={{ padding: '6px 12px', borderColor: '#c89b3c', display: 'flex', alignItems: 'center', gap: '7px' }}>
-                    <img src="/assets/loot/loot_gold.png" alt="Gold" style={{ width: '20px', height: '20px', objectFit: 'contain' }} />
-                    <span style={{ fontSize: '13px', color: 'var(--ui-gold-bright)' }}>{depot.gold} gp</span>
+                  <div style={{ display: 'flex', gap: '6px', alignItems: 'center' }}>
+                    <div className="rpg-well" style={{ padding: '5px 10px', borderColor: '#c89b3c', display: 'flex', alignItems: 'center', gap: '6px' }}>
+                      <img src="/assets/loot/loot_gold.png" alt="Gold" style={{ width: '18px', height: '18px', objectFit: 'contain' }} />
+                      <span style={{ fontSize: '12px', fontWeight: 700, color: 'var(--ui-gold-bright)' }}>{depot.gold.toLocaleString()} gp</span>
+                    </div>
+                    <div className="rpg-well" style={{ padding: '5px 10px', borderColor: '#7b5594', fontSize: '11px', fontWeight: 700, color: '#c4a1db' }}>
+                      ✦ {depot.forge.abyssalDust} DUST
+                    </div>
                   </div>
                 </div>
 
+                {drawerNotice && (
+                  <div className="rpg-well" style={{ padding: '7px 12px', borderColor: '#4ade80', color: '#bbf7d0', fontSize: '11.5px', fontWeight: 700 }}>
+                    ✦ {drawerNotice}
+                  </div>
+                )}
+
+                {merchantTab === 'apothecary' ? (
                 <div className="rpg-grid-4" style={{ gap: '10px' }}>
                   {TEMPLE_SHOP_IDS.map((id) => {
                     const def = getItemDef(id);
@@ -1830,8 +1917,237 @@ export function SanctuaryScreen({
                     );
                   })}
                 </div>
+                ) : (
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: '11px' }}>
+                    {/* ASHGATE SMUGGLER ROTATING STOCK */}
+                    <div className="rpg-well" style={{ padding: '10px 12px', borderColor: '#c89b3c', display: 'flex', flexDirection: 'column', gap: '9px' }}>
+                      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
+                        <div>
+                          <div style={{ fontFamily: 'var(--font-title)', fontSize: '13px', fontWeight: 700, color: '#fef08a' }}>
+                            ✦ ASHGATE SMUGGLER — ROTATING RELIC CACHE
+                          </div>
+                          <div style={{ fontSize: '10.5px', color: '#b5acc2' }}>
+                            Refreshes automatically after every extraction — or bribe the Smuggler to restock now.
+                          </div>
+                        </div>
+                        <button
+                          type="button"
+                          disabled={depot.gold < SMUGGLER_REROLL_COST}
+                          onClick={() => {
+                            const res = rerollSmugglerStock(depot);
+                            if (res.ok) {
+                              onUpdateDepot(res.nextDepot);
+                              setDrawerNotice('Smuggler unveiled 3 fresh relics!');
+                            } else {
+                              setDrawerNotice(res.reason ?? 'Cannot reroll stock.');
+                            }
+                          }}
+                          className={depot.gold >= SMUGGLER_REROLL_COST ? 'rpg-btn-brass' : 'rpg-btn-iron'}
+                          style={{
+                            padding: '6px 10px',
+                            fontSize: '10px',
+                            fontWeight: 700,
+                            opacity: depot.gold >= SMUGGLER_REROLL_COST ? 1 : 0.5,
+                            cursor: depot.gold >= SMUGGLER_REROLL_COST ? 'pointer' : 'not-allowed',
+                          }}
+                        >
+                          REROLL STOCK ({SMUGGLER_REROLL_COST} GP)
+                        </button>
+                      </div>
+
+                      <div className="rpg-grid-3" style={{ gap: '8px' }}>
+                        {smugglerOffers.map((offer) => {
+                          const def = getItemDef(offer.itemId);
+                          if (!def) return null;
+                          const bought = (depot.smugglerBoughtKeys ?? []).includes(offer.slotKey);
+                          const canAfford = !bought && depot.gold >= offer.price;
+                          return (
+                            <div
+                              key={offer.slotKey}
+                              onMouseEnter={() =>
+                                setInspected({
+                                  kind: 'item',
+                                  def,
+                                  hint: bought
+                                    ? 'Already purchased from this shipment.'
+                                    : `Smuggler Price: ${offer.price} gp`,
+                                })
+                              }
+                              className="rpg-slot"
+                              style={{
+                                padding: '9px',
+                                borderColor: bought ? '#4ade80' : (RARITY_BORDER[def.rarity] ?? '#c89b3c'),
+                                display: 'flex',
+                                flexDirection: 'column',
+                                alignItems: 'center',
+                                gap: '5px',
+                                background: 'rgba(16, 13, 22, 0.94)',
+                              }}
+                            >
+                              <img src={getItemIconUrl(def.id)} alt={def.name} style={{ width: '36px', height: '36px', objectFit: 'contain' }} />
+                              <div style={{ fontSize: '11.5px', fontWeight: 700, color: def.colorHex, textAlign: 'center' }}>
+                                {def.name}
+                              </div>
+                              <div style={{ fontSize: '10px', color: '#c4bcd0', textAlign: 'center', minHeight: '24px' }}>
+                                {formatItemStats(def) || def.description.slice(0, 46)}
+                              </div>
+                              <button
+                                type="button"
+                                disabled={!canAfford}
+                                onClick={() => {
+                                  const res = buySmugglerItem(depot, offer.itemId, offer.price, offer.slotKey);
+                                  if (res.ok) {
+                                    onUpdateDepot(res.nextDepot);
+                                    setDrawerNotice(`Smuggled ${def.name} into your Iron Vault!`);
+                                  } else {
+                                    setDrawerNotice(res.reason ?? 'Cannot purchase.');
+                                  }
+                                }}
+                                className={bought ? 'rpg-well' : canAfford ? 'rpg-btn-brass' : 'rpg-btn-iron'}
+                                style={{
+                                  width: '100%',
+                                  padding: '5px 6px',
+                                  fontSize: '10px',
+                                  fontWeight: 700,
+                                  color: bought ? '#4ade80' : canAfford ? '#fef08a' : '#8f85a0',
+                                  opacity: bought || canAfford ? 1 : 0.55,
+                                  cursor: canAfford ? 'pointer' : 'not-allowed',
+                                }}
+                              >
+                                {bought ? '✓ PURCHASED' : `BUY (${offer.price} GP)`}
+                              </button>
+                            </div>
+                          );
+                        })}
+                      </div>
+
+                      {/* Guaranteed Unowned Codex Relic Craft */}
+                      <div
+                        className="rpg-slot"
+                        style={{
+                          padding: '9px 12px',
+                          borderColor: '#a855f7',
+                          display: 'flex',
+                          justifyContent: 'space-between',
+                          alignItems: 'center',
+                          gap: '10px',
+                          flexWrap: 'wrap',
+                        }}
+                      >
+                        <div>
+                          <div style={{ fontFamily: 'var(--font-title)', fontSize: '12px', fontWeight: 700, color: '#e9d5ff' }}>
+                            ✦ SMUGGLE UNOWNED CODEX RELIC ({unownedCodex.length} REMAINING)
+                          </div>
+                          <div style={{ fontSize: '10.5px', color: '#c4bcd0' }}>
+                            Guarantees a chase Relic you have never discovered before — directly into your Iron Vault &amp; Codex!
+                          </div>
+                        </div>
+                        <button
+                          type="button"
+                          disabled={!canCraftCodex}
+                          onClick={() => {
+                            const res = craftUnownedCodexRelic(depot);
+                            if (res.ok && res.itemId) {
+                              onUpdateDepot(res.nextDepot);
+                              const d = getItemDef(res.itemId);
+                              setDrawerNotice(`Smuggled undiscovered Codex Relic: ${d?.name ?? res.itemId}!`);
+                            } else {
+                              setDrawerNotice(res.reason ?? 'Cannot craft unowned relic.');
+                            }
+                          }}
+                          className={canCraftCodex ? 'rpg-btn-brass' : 'rpg-btn-iron'}
+                          style={{
+                            padding: '6px 11px',
+                            fontSize: '10px',
+                            fontWeight: 700,
+                            opacity: canCraftCodex ? 1 : 0.5,
+                            cursor: canCraftCodex ? 'pointer' : 'not-allowed',
+                          }}
+                        >
+                          {unownedCodex.length === 0
+                            ? '✓ CODEX COMPLETE'
+                            : `CRAFT (${CODEX_CRAFT_GOLD_COST} GP • ${CODEX_CRAFT_DUST_COST} DUST)`}
+                        </button>
+                      </div>
+                    </div>
+
+                    {/* 4 ABYSSAL CONTRACTS */}
+                    <div className="rpg-well" style={{ padding: '10px 12px', borderColor: 'rgba(239,68,68,0.45)', display: 'flex', flexDirection: 'column', gap: '8px' }}>
+                      <div style={{ fontFamily: 'var(--font-title)', fontSize: '13px', fontWeight: 700, color: '#fca5a5' }}>
+                        ✦ ABYSSAL CONTRACTS — HIGH-STAKES BOUNTY LEDGER
+                      </div>
+                      <div className="rpg-grid-2" style={{ gap: '8px' }}>
+                        {ABYSSAL_CONTRACTS.map((c) => {
+                          const claimed = (depot.completedContracts ?? []).includes(c.id);
+                          const progress = c.checkProgress(
+                            depot.bestiaryKills,
+                            depot.runHistory.length,
+                            depot.consecrationKarma,
+                          );
+                          const done = progress >= c.targetCount;
+                          return (
+                            <div
+                              key={c.id}
+                              className="rpg-slot"
+                              style={{
+                                padding: '8px 10px',
+                                borderColor: claimed ? '#4ade80' : done ? '#facc15' : 'rgba(110,95,80,0.45)',
+                                display: 'flex',
+                                flexDirection: 'column',
+                                gap: '4px',
+                              }}
+                            >
+                              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                                <span style={{ fontFamily: 'var(--font-title)', fontSize: '11.5px', fontWeight: 700, color: claimed ? '#86efac' : '#fef08a' }}>
+                                  {c.title}
+                                </span>
+                                <span style={{ fontSize: '9.5px', fontWeight: 700, color: '#c4bcd0' }}>
+                                  {Math.min(c.targetCount, progress)} / {c.targetCount}
+                                </span>
+                              </div>
+                              <div style={{ fontSize: '10.5px', color: '#d4cedb' }}>{c.description}</div>
+                              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginTop: '3px', gap: '6px' }}>
+                                <span style={{ fontSize: '9.5px', color: '#f0c75e', fontWeight: 700 }}>
+                                  {c.rewardGold > 0 ? `+${c.rewardGold} gp ` : ''}
+                                  {c.rewardDust > 0 ? `+${c.rewardDust} Dust ` : ''}
+                                  {c.rewardEmbers > 0 ? `+${c.rewardEmbers} Ember` : ''}
+                                </span>
+                                {claimed ? (
+                                  <span style={{ fontSize: '9.5px', fontWeight: 700, color: '#4ade80' }}>✓ CLAIMED</span>
+                                ) : (
+                                  <button
+                                    type="button"
+                                    disabled={!done}
+                                    onClick={() => {
+                                      const res = claimAbyssalContract(depot, c.id);
+                                      if (res.ok) {
+                                        onUpdateDepot(res.nextDepot);
+                                        setDrawerNotice(`Claimed Contract "${c.title}"!`);
+                                      }
+                                    }}
+                                    className={done ? 'rpg-btn-brass' : 'rpg-btn-iron'}
+                                    style={{
+                                      padding: '4px 9px',
+                                      fontSize: '9.5px',
+                                      fontWeight: 700,
+                                      opacity: done ? 1 : 0.45,
+                                      cursor: done ? 'pointer' : 'not-allowed',
+                                    }}
+                                  >
+                                    {done ? 'CLAIM →' : 'IN PROGRESS'}
+                                  </button>
+                                )}
+                              </div>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  </div>
+                )}
               </div>
-            )}
+              );
+            })()}
 
             {/* ORACLE OF ASHGATE — LV.8 VOCATION AWAKENING & PROMOTION ALTAR DRAWER */}
             {activeDrawer === 'vocation' && (
@@ -2042,6 +2358,88 @@ export function SanctuaryScreen({
                     );
                   })}
                 </div>
+
+                {/* PERMANENT VOCATION MASTERIES (Lv.12 / Lv.16 / Lv.20) */}
+                {vocationId !== 'adventurer' && (
+                  <div className="rpg-iron-panel" style={{ padding: '12px 14px', display: 'flex', flexDirection: 'column', gap: '9px' }}>
+                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '8px' }}>
+                      <div>
+                        <div style={{ fontFamily: 'var(--font-title)', fontSize: '14px', fontWeight: 700, color: '#fef08a', letterSpacing: '0.8px' }}>
+                          ✦ PERMANENT {voc.name.toUpperCase()} MASTERIES (LV.12 / LV.16 / LV.20)
+                        </div>
+                        <div style={{ fontSize: '11px', color: '#c4bcd0' }}>
+                          Choose 1 permanent passive per unlocked tier — free to re-attune at the Oracle anytime!
+                        </div>
+                      </div>
+                      <span className="rpg-tag-iron" style={{ fontSize: '10px', color: '#f0d794', padding: '3px 8px' }}>
+                        {activeHeroName}: LV.{activeHeroLevel}
+                      </span>
+                    </div>
+
+                    {drawerNotice && (
+                      <div className="rpg-well" style={{ padding: '6px 10px', borderColor: '#4ade80', color: '#bbf7d0', fontSize: '11px', fontWeight: 700 }}>
+                        ✦ {drawerNotice}
+                      </div>
+                    )}
+
+                    <div className="rpg-grid-3" style={{ gap: '9px' }}>
+                      {([12, 16, 20] as const).map((tier: MasteryTierLevel) => {
+                        const unlocked = activeHeroLevel >= tier;
+                        const options = getMasteriesForVocation(vocationId).filter((m) => m.tier === tier);
+                        const chosenId = activeChar?.masteries?.[tier];
+                        return (
+                          <div
+                            key={tier}
+                            className="rpg-well"
+                            style={{
+                              padding: '9px',
+                              borderColor: unlocked ? 'rgba(240,199,94,0.55)' : 'rgba(92,79,65,0.35)',
+                              opacity: unlocked ? 1 : 0.62,
+                              display: 'flex',
+                              flexDirection: 'column',
+                              gap: '6px',
+                            }}
+                          >
+                            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                              <span style={{ fontFamily: 'var(--font-title)', fontSize: '11.5px', fontWeight: 700, color: unlocked ? '#facc15' : '#9c92aa' }}>
+                                TIER LV.{tier}
+                              </span>
+                              <span style={{ fontSize: '9px', fontWeight: 700, color: unlocked ? '#4ade80' : '#f87171' }}>
+                                {unlocked ? (chosenId ? '✓ ATTUNED' : 'SELECT 1') : `LOCKED (LV.${tier})`}
+                              </span>
+                            </div>
+                            {options.map((m) => {
+                              const picked = chosenId === m.id;
+                              return (
+                                <button
+                                  key={m.id}
+                                  type="button"
+                                  disabled={!unlocked}
+                                  onClick={() => unlocked && handleSelectMastery(tier, m.id)}
+                                  className={picked ? 'rpg-gold-frame' : 'rpg-slot'}
+                                  style={{
+                                    padding: '7px 8px',
+                                    textAlign: 'left',
+                                    cursor: unlocked ? 'pointer' : 'not-allowed',
+                                    borderColor: picked ? '#4ade80' : undefined,
+                                    background: picked ? 'rgba(22, 101, 52, 0.32)' : 'rgba(14, 11, 18, 0.9)',
+                                  }}
+                                >
+                                  <div style={{ fontSize: '11px', fontWeight: 700, color: picked ? '#86efac' : '#fef08a' }}>
+                                    {picked ? '✓ ' : ''}{m.name}
+                                  </div>
+                                  <div style={{ fontSize: '10px', color: '#d4cedb', marginTop: '2px', lineHeight: 1.25 }}>
+                                    {m.description}
+                                  </div>
+                                </button>
+                              );
+                            })}
+                          </div>
+                        );
+                      })}
+                    </div>
+                  </div>
+                )}
               </div>
             )}
 
@@ -2060,16 +2458,28 @@ export function SanctuaryScreen({
                       </div>
                     </div>
                   </div>
-                  <div className="rpg-well" style={{ padding: '6px 12px', borderColor: '#c89b3c', display: 'flex', alignItems: 'center', gap: '7px' }}>
-                    <img src="/assets/loot/loot_gold.png" alt="Gold" style={{ width: '20px', height: '20px', objectFit: 'contain' }} />
-                    <span style={{ fontSize: '13px', color: 'var(--ui-gold-bright)' }}>{depot.gold} gp</span>
+                  <div style={{ display: 'flex', gap: '6px', alignItems: 'center' }}>
+                    <div className="rpg-well" style={{ padding: '5px 10px', borderColor: '#facc15', fontSize: '11.5px', fontWeight: 700, color: '#fef08a' }}>
+                      ✦ {depot.consecrationKarma} KARMA{karmaDiscountPct > 0 ? ` (-${karmaDiscountPct}%)` : ''}
+                    </div>
+                    <div className="rpg-well" style={{ padding: '5px 10px', borderColor: '#c89b3c', display: 'flex', alignItems: 'center', gap: '6px' }}>
+                      <img src="/assets/loot/loot_gold.png" alt="Gold" style={{ width: '18px', height: '18px', objectFit: 'contain' }} />
+                      <span style={{ fontSize: '12px', fontWeight: 700, color: 'var(--ui-gold-bright)' }}>{depot.gold.toLocaleString()} gp</span>
+                    </div>
                   </div>
                 </div>
+
+                {drawerNotice && (
+                  <div className="rpg-well" style={{ padding: '7px 12px', borderColor: '#4ade80', color: '#bbf7d0', fontSize: '11.5px', fontWeight: 700 }}>
+                    ✦ {drawerNotice}
+                  </div>
+                )}
 
                 <div className="rpg-grid-3" style={{ gap: '10px' }}>
                   {BLESSING_LIST.map((b) => {
                     const owned = depot.activeBlessings.includes(b.id);
-                    const canAfford = !owned && depot.gold >= b.cost;
+                    const effCost = getDiscountedBlessingCost(b.cost);
+                    const canAfford = !owned && depot.gold >= effCost;
                     return (
                       <div
                         key={b.id}
@@ -2099,11 +2509,58 @@ export function SanctuaryScreen({
                             opacity: owned || canAfford ? 1 : 0.55,
                           }}
                         >
-                          {owned ? '✦ BLESSING ACTIVE' : `RECEIVE (${b.cost} GP)`}
+                          {owned
+                            ? '✦ BLESSING ACTIVE'
+                            : karmaDiscountPct > 0
+                              ? `RECEIVE (${effCost} GP • WAS ${b.cost})`
+                              : `RECEIVE (${effCost} GP)`}
                         </button>
                       </div>
                     );
                   })}
+                </div>
+
+                {/* SPENDABLE CONSECRATION KARMA: SANCTIFIED REROLL TOKENS */}
+                <div
+                  className="rpg-well"
+                  style={{
+                    padding: '10px 14px',
+                    borderColor: '#facc15',
+                    background: 'linear-gradient(90deg, rgba(138, 98, 28, 0.24), rgba(14, 11, 18, 0.95))',
+                    display: 'flex',
+                    justifyContent: 'space-between',
+                    alignItems: 'center',
+                    gap: '12px',
+                    flexWrap: 'wrap',
+                  }}
+                >
+                  <div>
+                    <div style={{ fontFamily: 'var(--font-title)', fontSize: '13px', fontWeight: 700, color: '#fef08a' }}>
+                      ✦ SANCTIFIED REROLL TOKEN (HELD: {activeChar?.rerollTokens ?? 0})
+                    </div>
+                    <div style={{ fontSize: '11px', color: '#dcd5e6', marginTop: '2px' }}>
+                      Spend Consecration Karma from honored Fallen Hero Graves to reroll 3 Arcana / Keystone cards mid-run!
+                      {karmaDiscountPct > 0
+                        ? ` Current Karma Discount: -${karmaDiscountPct}% off Blessings (caps at -25%).`
+                        : ' Consecrate Fallen Hero Graves to earn Karma & unlock up to -25% Blessing discounts!'}
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    disabled={depot.consecrationKarma < KARMA_REROLL_TOKEN_COST}
+                    onClick={handleBuyKarmaReroll}
+                    className={depot.consecrationKarma >= KARMA_REROLL_TOKEN_COST ? 'rpg-btn-brass' : 'rpg-btn-iron'}
+                    style={{
+                      padding: '7px 12px',
+                      fontSize: '10px',
+                      fontWeight: 700,
+                      opacity: depot.consecrationKarma >= KARMA_REROLL_TOKEN_COST ? 1 : 0.5,
+                      cursor: depot.consecrationKarma >= KARMA_REROLL_TOKEN_COST ? 'pointer' : 'not-allowed',
+                      whiteSpace: 'nowrap',
+                    }}
+                  >
+                    EXCHANGE ({KARMA_REROLL_TOKEN_COST} KARMA → +1 TOKEN)
+                  </button>
                 </div>
               </div>
             )}

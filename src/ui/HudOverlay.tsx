@@ -78,6 +78,7 @@ const STATUS_LABELS: Record<string, { label: string; color: string }> = {
   poison: { label: 'POISONED', color: '#72b586' },
   burn: { label: 'BURNING', color: '#de8747' },
   drunk: { label: 'DRUNK', color: '#c98b3a' },
+  abyssal_surge: { label: 'SIGIL +30% DMG', color: '#c084fc' },
 };
 
 // Clean 6-slot Paper-Doll matching Ashgate Temple 1:1 (zero dead HELM/LEGS slots!)
@@ -228,22 +229,32 @@ export function HudOverlay({
       ctx.fillRect(w.tx * scaleX, w.ty * scaleY, Math.ceil(scaleX), Math.ceil(scaleY));
     }
 
-    // Plot intact Cursed Chests, Fallen Hero Tombstones & Buff Shrines on the minimap
+    // Plot intact Cursed Chests, Fallen Hero Tombstones, Waygate, Blood Bell & Biome Props on the minimap
     for (const prop of sim.props) {
-      if (prop.kind === 'barrel' || prop.state === 'used' || prop.state === 'destroyed') continue;
+      if (prop.kind === 'barrel' || prop.kind === 'oil_cask' || prop.state === 'destroyed') continue;
+      if (prop.state === 'used' && prop.kind !== 'crypt_brazier') continue;
       const rx = (prop.x / map.widthPx) * canvas.width;
       const ry = (prop.y / map.heightPx) * canvas.height;
       ctx.fillStyle =
-        prop.kind === 'cursed_chest'
-          ? '#f97316'
-          : prop.kind === 'tombstone'
-            ? '#93c5fd'
-            : prop.kind === 'shrine_heal'
-              ? '#4ade80'
-              : prop.kind === 'shrine_mana'
-                ? '#38bdf8'
-                : '#facc15';
-      ctx.fillRect(rx - 2, ry - 2, 4, 4);
+        prop.kind === 'waygate'
+          ? '#38bdf8'
+          : prop.kind === 'boss_bell'
+            ? '#ef4444'
+            : prop.kind === 'abyssal_sigil'
+              ? '#c084fc'
+              : prop.kind === 'crypt_brazier'
+                ? '#fef08a'
+                : prop.kind === 'cursed_chest'
+                  ? '#f97316'
+                  : prop.kind === 'tombstone'
+                    ? '#93c5fd'
+                    : prop.kind === 'shrine_heal'
+                      ? '#4ade80'
+                      : prop.kind === 'shrine_mana'
+                        ? '#38bdf8'
+                        : '#facc15';
+      const sz = prop.kind === 'waygate' || prop.kind === 'boss_bell' ? 5 : 4;
+      ctx.fillRect(rx - sz / 2, ry - sz / 2, sz, sz);
     }
 
     // Plot rare floor loot as gleaming golden pips
@@ -407,6 +418,26 @@ export function HudOverlay({
                     </span>
                   )}
                 </div>
+
+                {/* Decoupled Per-Run Expedition Rank Bar (guarantees fast Arcana & Keystones at any Character Level!) */}
+                <div
+                  style={{ marginTop: '4px', display: 'flex', alignItems: 'center', gap: '6px' }}
+                  title={`Expedition Rank ${hud.expeditionRank} (${hud.expeditionXp}/${hud.expeditionXpToNext} XP) — Ranks 2, 4 & 6 guarantee Golden Keystones!`}
+                >
+                  <span style={{ fontSize: '8px', fontWeight: 700, color: '#facc15', whiteSpace: 'nowrap' }}>
+                    RANK {hud.expeditionRank}
+                  </span>
+                  <div className="rpg-bar-track" style={{ flex: 1, height: '4px' }}>
+                    <div
+                      style={{
+                        width: `${Math.min(100, (hud.expeditionXp / Math.max(1, hud.expeditionXpToNext)) * 100)}%`,
+                        height: '100%',
+                        background: 'linear-gradient(90deg, #b8860b, #fef08a)',
+                        transition: 'width 180ms ease',
+                      }}
+                    />
+                  </div>
+                </div>
               </div>
             </div>
 
@@ -514,6 +545,26 @@ export function HudOverlay({
               >
                 {isPortrait ? `FLOOR -${hud.floorNumber}` : `FLOOR -${hud.floorNumber} • ${hud.floorName.toUpperCase()}`}
               </div>
+
+              {(hud.delveStreak > 0 || hud.waygateActive || hud.bossBellActive) && (
+                <div style={{ display: 'flex', justifyContent: 'center', gap: '5px', flexWrap: 'wrap', marginTop: '3px' }}>
+                  {hud.delveStreak > 0 && (
+                    <span style={{ fontSize: '8px', fontWeight: 700, padding: '1px 5px', background: 'rgba(138, 98, 28, 0.35)', border: '1px solid #f0c75e', color: '#fef08a' }}>
+                      STREAK ×{hud.delveStreak} (+{hud.delveStreak * 25}% GP)
+                    </span>
+                  )}
+                  {hud.bossBellActive && !hud.bossSpawned && (
+                    <span style={{ fontSize: '8px', fontWeight: 700, padding: '1px 5px', background: 'rgba(127, 29, 29, 0.5)', border: '1px solid #f87171', color: '#fecaca' }}>
+                      BLOOD BELL READY
+                    </span>
+                  )}
+                  {hud.waygateActive && !hud.bossDefeated && (
+                    <span style={{ fontSize: '8px', fontWeight: 700, padding: '1px 5px', background: 'rgba(12, 74, 110, 0.55)', border: '1px solid #38bdf8', color: '#bae6fd' }}>
+                      WAYGATE OPEN
+                    </span>
+                  )}
+                </div>
+              )}
 
               {!hud.bossSpawned && !hud.bossDefeated && (
                 <div style={{ marginTop: '3px' }}>

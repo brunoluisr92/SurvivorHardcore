@@ -41,7 +41,7 @@ describe('Tibia Hardcore Combat Rules', () => {
     expect(sim.player.statuses.some((s) => s.type === 'magic_shield')).toBe(false);
   });
 
-  it('strictly enforces Dragon Fire immunity and Ice weakness', () => {
+  it('enforces crackable Dragon Fire resistance (78%) and Ice weakness (+25%)', () => {
     const sim = new GameSimulation({ vocationId: 'sorcerer', seed: 7 });
     const dragon = sim.spawnMonster('dragon', sim.player.x + 80, sim.player.y);
     const initialHp = dragon.hp;
@@ -49,13 +49,13 @@ describe('Tibia Hardcore Combat Rules', () => {
 
     const fireDmg = applyDamageToMonster(sim, dragon, 100, 'fire', 0, 0);
     const fireEvents = sim.drainEvents();
-    expect(fireDmg).toBe(0);
-    expect(dragon.hp).toBe(initialHp);
-    expect(fireEvents.some((e) => e.type === 'damage_dealt' && e.immune)).toBe(true);
+    expect(fireDmg).toBe(22); // M5.0B: 78% crackable Fire resistance (no 100% hard-immunity bricks!)
+    expect(dragon.hp).toBe(initialHp - 22);
+    expect(fireEvents.some((e) => e.type === 'damage_dealt' && e.amount === 22)).toBe(true);
 
     const iceDmg = applyDamageToMonster(sim, dragon, 100, 'ice', 0, 0);
     expect(iceDmg).toBe(125); // Dragon takes +25% from Ice
-    expect(dragon.hp).toBe(initialHp - 125);
+    expect(dragon.hp).toBe(initialHp - 22 - 125);
   });
 
   it('consumes Amulet of Loss on lethal damage to protect gear', () => {

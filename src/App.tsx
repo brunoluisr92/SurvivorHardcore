@@ -10,6 +10,7 @@ import {
   type HauntedGhostTrail,
 } from './data/gauntlet';
 import type { FallenHeroGrave } from './data/graves';
+import type { MasteryTierLevel } from './data/masteries';
 import type { AbyssalSealId, BlessingId, EquipmentSlot, VocationId } from './data/types';
 import { InputManager } from './input/inputManager';
 import { GameRenderer } from './render/gameRenderer';
@@ -22,6 +23,7 @@ import type { InventoryStack, RunPhase } from './sim/types';
 import {
   applyCharacterVocationChoice,
   bankRunLootToDepot,
+  consumeCharacterRerollToken,
   createNewCharacterProfile,
   getActiveCharacter,
   loadDepot,
@@ -66,6 +68,8 @@ interface ActiveRunConfig {
   activeBlessings: BlessingId[];
   activeSeals: AbyssalSealId[];
   activeImbuements?: Partial<Record<ImbuementSlot, ActiveImbuement>>;
+  masteries?: Partial<Record<MasteryTierLevel, string>>;
+  rerollTokens?: number;
   gauntletMeta?: {
     dateKey: string;
     seedCode: string;
@@ -289,7 +293,7 @@ export function App() {
     inputRef.current.setKeybindPreset(depot.settings.keybindPreset ?? 'classic');
   }, [depot.settings]);
 
-  // Adaptive Dark-Medieval Soundtrack theme switcher (Silent on Title/Temple -> Biome -1..-4 -> Raid Boss!)
+  // Adaptive Dark-Medieval Soundtrack theme switcher (Silent on Title/Temple -> Biome -1..-4 -> Raid Boss I/II!)
   useEffect(() => {
     let desired: MusicTheme = 'silent';
     if (!activeRun) {
@@ -297,13 +301,13 @@ export function App() {
     } else if (hud?.phase === 'dead' || hud?.phase === 'extracted') {
       desired = 'silent';
     } else if (hud?.bossSpawned && !hud?.bossDefeated) {
-      desired = 'boss';
+      desired = hud?.bossPhase === 2 ? 'boss_phase2' : 'boss';
     } else {
       const fl = getFloorDef(hud?.floorNumber ?? activeRun.floorNumber);
       desired = fl.biome;
     }
     musicRef.current.setTheme(desired);
-  }, [activeRun, hud?.phase, hud?.bossSpawned, hud?.bossDefeated, hud?.floorNumber]);
+  }, [activeRun, hud?.phase, hud?.bossSpawned, hud?.bossDefeated, hud?.bossPhase, hud?.floorNumber]);
 
   const updateSettings = useCallback((patch: Partial<UserSettings>) => {
     setDepot((prev) => {
@@ -379,6 +383,8 @@ export function App() {
       activeBlessings: activeRun.activeBlessings,
       activeSeals: activeRun.activeSeals,
       activeImbuements: activeRun.activeImbuements,
+      masteries: activeRun.masteries,
+      rerollTokens: activeRun.rerollTokens,
       bestiaryKills: depot.bestiaryKills,
       availableGraves: [...onlineGraves, ...depot.fallenGraves],
       consecrationKarma: depot.consecrationKarma,
@@ -469,6 +475,8 @@ export function App() {
           }
 
           const events = sim.drainEvents();
+          sfxRef.current.setListenerX(renderer.cameraX);
+          sfxRef.current.tickLowHpHeartbeat(sim.player.hp / Math.max(1, sim.player.maxHp));
           if (events.length > 0) {
             renderer.consumeEvents(events);
             const newLogLines: ServerLogLine[] = [];
@@ -551,6 +559,8 @@ export function App() {
       activeBlessings: [...depot.activeBlessings],
       activeSeals,
       activeImbuements: { ...depot.forge.activeImbuements },
+      masteries: ch?.masteries ? { ...ch.masteries } : {},
+      rerollTokens: ch?.rerollTokens ?? 0,
       runId: Date.now(),
     });
   };
@@ -763,6 +773,15 @@ export function App() {
           onSelect={(upgradeId) => {
             if (simRef.current) {
               simRef.current.applyUpgradeChoice(upgradeId);
+              setHud(buildHudSnapshot(simRef.current));
+            }
+          }}
+          onReroll={() => {
+            if (simRef.current?.rerollUpgradeChoices()) {
+              setDepot((prev) => {
+                const cid = activeRun.characterId ?? prev.activeCharacterId;
+                return cid ? consumeCharacterRerollToken(prev, cid) : prev;
+              });
               setHud(buildHudSnapshot(simRef.current));
             }
           }}

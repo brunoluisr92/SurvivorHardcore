@@ -71,8 +71,11 @@ describe('Milestone 4.2 — Fallen Hero Tombstones & Consecration Karma', () => 
     expect(guardian).toBeDefined();
     expect(guardian?.eliteAffix).toBeDefined();
 
-    // Slaying the Enraged Killer opens the safe 2-choice pause phase
+    // Slaying the Enraged Killer queues Expedition Rank Level-Up cleanly into Tombstone Choice!
     applyDamageToMonster(sim, guardian!, guardian!.maxHp + 200, 'physical', 0, 0, false);
+    if (sim.phase === 'level_up') {
+      sim.applyUpgradeChoice(sim.pendingUpgradeChoices[0]!.id);
+    }
     expect(sim.phase).toBe('tombstone_choice');
     expect(sim.pendingTombstonePropId).toBe(tomb!.id);
 
@@ -94,6 +97,9 @@ describe('Milestone 4.2 — Fallen Hero Tombstones & Consecration Karma', () => 
     activateProp(sim, tomb);
     const guardian = sim.monsters.find((m) => m.tombstonePropId === tomb.id)!;
     applyDamageToMonster(sim, guardian, guardian.maxHp + 200, 'physical', 0, 0, false);
+    if (sim.phase === 'level_up') {
+      sim.applyUpgradeChoice(sim.pendingUpgradeChoices[0]!.id);
+    }
 
     sim.resolveTombstoneChoice('plunder');
     expect(sim.phase).toBe('playing');

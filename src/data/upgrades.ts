@@ -145,6 +145,14 @@ export const UPGRADES: UpgradeDef[] = [
     maxStacks: 3,
     tag: 'defense',
   },
+  {
+    id: 'earthen_wrath',
+    name: 'Earthen Wrath',
+    description: '+24% Earth spell damage; Briar Spike, Terra Wave & Wrath of Roots shred enemy resistances by 20% for 5s.',
+    vocation: 'druid',
+    maxStacks: 3,
+    tag: 'offense',
+  },
 
   // --- MILESTONE 4.1: 8 BUILD-WARPING GOLDEN KEYSTONES (Guaranteed at Lv.3, 6, 10, 14+) ---
   {

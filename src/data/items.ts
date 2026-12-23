@@ -340,9 +340,10 @@ export const ITEMS: Record<string, ItemDef> = {
     category: 'equipment',
     rarity: 'legendary',
     slot: 'amulet',
-    shopPrice: 650,
-    sellValue: 250,
-    description: 'Shatters on death to save ALL equipped gear & backpack items back to your Depot!',
+    shopPrice: 850,
+    sellValue: 300,
+    description:
+      'Shatters on death to save ALL equipped gear, backpack items & Tier I Imbuements! (Tier II–III Imbuements require Vorak’s Soul-Anchor.)',
     colorHex: '#E879F9',
     stats: { protectsLootOnDeath: true },
   },

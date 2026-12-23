@@ -209,6 +209,8 @@ export class GameRenderer {
   private shakeKickX = 0;
   private shakeKickY = 0;
   hitStopRemaining = 0;
+  private lastCritHitStopMs = 0;
+  private shieldBreakBadgeTimer = 0;
   enableShake = true;
   enableHitStop = true;
   reducedMotion = false;
@@ -1285,13 +1287,18 @@ export class GameRenderer {
             });
           }
 
-          if (ev.heavy && this.enableShake) {
-            this.triggerShake(
-              3.4,
-              0.16,
-              Math.cos(ev.aimAngle) * 2.5,
-              Math.sin(ev.aimAngle) * 2.5,
-            );
+          if (ev.heavy) {
+            if (this.enableHitStop && !this.reducedMotion) {
+              this.hitStopRemaining = Math.max(this.hitStopRemaining, 0.05);
+            }
+            if (this.enableShake) {
+              this.triggerShake(
+                3.8,
+                0.18,
+                Math.cos(ev.aimAngle) * 2.8,
+                Math.sin(ev.aimAngle) * 2.8,
+              );
+            }
           }
           break;
         }
@@ -1516,10 +1523,13 @@ export class GameRenderer {
               });
             }
             if (ev.crit) {
-              if (this.enableHitStop && !this.reducedMotion) {
-                this.hitStopRemaining = Math.max(this.hitStopRemaining, 0.042);
+              // Rate-limited 16ms crit micro-punch (260ms ICD prevents multi-projectile Paladin volley stutter!)
+              const nowMs = performance.now();
+              if (this.enableHitStop && !this.reducedMotion && nowMs - this.lastCritHitStopMs >= 260) {
+                this.lastCritHitStopMs = nowMs;
+                this.hitStopRemaining = Math.max(this.hitStopRemaining, 0.016);
               }
-              if (this.enableShake) this.triggerShake(4.2, 0.14);
+              if (this.enableShake) this.triggerShake(3.6, 0.12);
             }
           }
           break;
@@ -1624,7 +1634,10 @@ export class GameRenderer {
           });
           this.spawnParticles(ev.x, ev.y - 6, 16, 0xef4444, 0xfef08a, 145, 'spark');
           this.spawnFloatingText('SHIELD BREAK!', ev.x, ev.y - 42, '#EF4444', 12, 1.05, 1.45);
-          if (this.enableHitStop) this.hitStopRemaining = 0.032;
+          this.shieldBreakBadgeTimer = 0.95;
+          if (this.enableHitStop && !this.reducedMotion) {
+            this.hitStopRemaining = Math.max(this.hitStopRemaining, 0.048);
+          }
           if (this.enableShake) {
             this.triggerShake(5.5, 0.22);
           }
@@ -1928,6 +1941,36 @@ export class GameRenderer {
           });
           this.spawnParticles(ev.x, ev.y - 6, 26, 0xf97316, 0xfef08a, 165, 'spark');
           if (this.enableShake) this.triggerShake(4.8, 0.2);
+          break;
+        }
+
+        case 'ring_swapped': {
+          this.spawnFloatingText(`✦ ${ev.label}`, ev.x, ev.y - 36, '#F0C75E', 10, 0.95, 1.2);
+          this.spawnParticles(ev.x, ev.y - 8, 8, 0xf0c75e, 0xfef9c3, 65, 'spark');
+          break;
+        }
+
+        case 'waygate_opened': {
+          this.spawnFloatingText('✦ CRACKED WAYGATE OPENED! ✦', ev.x, ev.y - 44, '#38BDF8', 12, 1.8, 1.3);
+          this.bursts.push({
+            kind: 'radial',
+            x: ev.x,
+            y: ev.y,
+            angle: 0,
+            range: 84,
+            spread: 0,
+            color: 0x38bdf8,
+            glow: 0xfef08a,
+            age: 0,
+            maxAge: 0.7,
+          });
+          this.spawnParticles(ev.x, ev.y - 6, 22, 0x38bdf8, 0xfef08a, 120, 'spark');
+          break;
+        }
+
+        case 'wave_surge': {
+          this.spawnFloatingText(`⚡ ${ev.label}`, ev.x, ev.y - 54, '#FCA5A5', 13, 1.6, 1.35);
+          if (this.enableShake) this.triggerShake(3.2, 0.18);
           break;
         }
 
@@ -2261,13 +2304,37 @@ export class GameRenderer {
       }
     }
 
-    // Enemy telegraphs — ALL 8 monster attack types with element-accurate colors & timing fill!
+    // In-room Wave Surge Summon Rifts (0.85s occult violet portals before enemies emerge!)
+    for (const rift of sim.summonRifts) {
+      const prog = Math.max(0, Math.min(1, 1 - rift.remaining / Math.max(0.05, rift.duration)));
+      const rad = 14 + prog * 14;
+      g.circle(rift.x, rift.y, rad);
+      g.fill({ color: 0x581c87, alpha: 0.22 + prog * 0.26 });
+      g.stroke({ color: 0xe879f9, width: 2.2, alpha: 0.9 });
+      g.circle(rift.x, rift.y, Math.max(3, rad * (1 - prog * 0.65)));
+      g.stroke({ color: 0xfef08a, width: 1.4, alpha: 0.85 });
+    }
+
+    // Enemy telegraphs — ALL 9 monster attack types (incl. heavy melee anticipation!)
     for (const m of sim.monsters) {
       const t = m.telegraph;
       if (!t) continue;
       const progress = Math.max(0, Math.min(1, 1 - t.remaining / Math.max(0.01, t.duration)));
 
-      if (t.kind === 'fire_wave') {
+      if (t.kind === 'melee') {
+        const startA = t.angle - 0.58;
+        const endA = t.angle + 0.58;
+        const reach = t.range + 12;
+        g.moveTo(m.x, m.y);
+        g.arc(m.x, m.y, reach, startA, endA);
+        g.closePath();
+        g.fill({ color: 0xdc2626, alpha: 0.14 + progress * 0.26 });
+        g.stroke({ color: 0xf87171, width: 1.8, alpha: 0.88 });
+        g.moveTo(m.x, m.y);
+        g.arc(m.x, m.y, reach * progress, startA, endA);
+        g.closePath();
+        g.fill({ color: 0xfef08a, alpha: 0.24 });
+      } else if (t.kind === 'fire_wave') {
         const startA = t.angle - t.spread;
         const endA = t.angle + t.spread;
         const fillCol =
@@ -2469,20 +2536,46 @@ export class GameRenderer {
     const breathScaleY = p.isMoving || isAttacking ? 1.0 : 1 + Math.sin(sim.elapsedTime * 3.1) * 0.018;
     const strideTilt = p.isMoving ? Math.sin(p.animTimer * 10) * 0.06 : 0;
     const lungeProgress = isAttacking ? Math.max(0, Math.min(1, p.attackRecoilTimer / 0.24)) : 0;
-    const lunge = isAttacking ? Math.sin(lungeProgress * Math.PI) * 7.5 : 0;
+    const sinLunge = Math.sin(lungeProgress * Math.PI);
+    const animKind = p.attackAnimKind ?? 'melee';
     const targetPlayerHeight = isAttacking ? 62 : 58;
     const pScale = targetPlayerHeight / Math.max(1, this.playerSprite.texture.height);
     const lungeAngle = isAttacking ? p.attackAngle : p.aimAngle;
     const faceLeft = isAttacking ? Math.cos(p.attackAngle) < 0 : p.facing === 'left';
-    const attackTilt = isAttacking ? (faceLeft ? -0.07 : 0.07) * Math.sin(lungeProgress * Math.PI) : 0;
 
-    this.playerSprite.x = p.x + Math.cos(lungeAngle) * lunge;
-    this.playerSprite.y = p.y + Math.sin(lungeAngle) * lunge - bob;
+    // Weapon/spell-aware hero kinematics: melee lunge, ranged recoil, spin whirlwind, or cast lift!
+    let offsetX = 0;
+    let offsetY = -bob;
+    let attackTilt = 0;
+    let castStretch = 1;
+    if (isAttacking) {
+      if (animKind === 'ranged') {
+        const kick = -sinLunge * 5.8;
+        offsetX = Math.cos(lungeAngle) * kick;
+        offsetY += Math.sin(lungeAngle) * kick;
+        attackTilt = (faceLeft ? 0.08 : -0.08) * sinLunge;
+      } else if (animKind === 'spin') {
+        attackTilt = (faceLeft ? -1 : 1) * sinLunge * 0.42;
+        offsetY -= sinLunge * 3.2;
+      } else if (animKind === 'cast') {
+        offsetY -= sinLunge * 6.4;
+        castStretch = 1 + sinLunge * 0.05;
+        attackTilt = (faceLeft ? -0.04 : 0.04) * sinLunge;
+      } else {
+        const lunge = sinLunge * 7.5;
+        offsetX = Math.cos(lungeAngle) * lunge;
+        offsetY += Math.sin(lungeAngle) * lunge;
+        attackTilt = (faceLeft ? -0.08 : 0.08) * sinLunge;
+      }
+    }
+
+    this.playerSprite.x = p.x + offsetX;
+    this.playerSprite.y = p.y + offsetY;
     this.playerSprite.zIndex = p.y;
     const hitSquash = p.hitFlashTimer > 0 ? 1.08 : 1.0;
     this.playerSprite.scale.set(
       (faceLeft ? -pScale : pScale) * hitSquash,
-      (pScale / hitSquash) * breathScaleY,
+      (pScale / hitSquash) * breathScaleY * castStretch,
     );
     this.playerSprite.rotation = strideTilt + attackTilt;
     this.playerSprite.tint = p.hitFlashTimer > 0 ? 0xff7777 : p.invulnTimer > 0 ? 0xfef08a : 0xffffff;
@@ -2608,11 +2701,59 @@ export class GameRenderer {
       }
     }
 
-    // Overhead cracked-shield alert when boxed in past maxShieldTargets (3 for base, 4 for Elite Knight!)
-    if (p.shieldedHitsThisCycle > stats.maxShieldTargets) {
-      const sp = 0.65 + Math.sin(sim.elapsedTime * 22) * 0.35;
+    // Diegetic Around-Hero Curved HP Arc (visible when <65% HP so you never take eyes off projectiles!)
+    const hpFrac = Math.max(0, Math.min(1, p.hp / Math.max(1, p.maxHp)));
+    if (hpFrac < 0.65) {
+      const arcR = 23;
+      const startA = Math.PI * 0.16;
+      const spanA = Math.PI * 0.68;
+      const endA = startA + spanA;
+      const fillEnd = startA + spanA * hpFrac;
+      const lowPulse = hpFrac < 0.3 ? 0.65 + Math.sin(sim.elapsedTime * 14) * 0.35 : 0.92;
+      const arcCol = hpFrac < 0.3 ? 0xef4444 : hpFrac < 0.5 ? 0xf59e0b : 0x4ade80;
+      aura.moveTo(p.x + Math.cos(startA) * arcR, p.y + 4 + Math.sin(startA) * arcR);
+      aura.arc(p.x, p.y + 4, arcR, startA, endA);
+      aura.stroke({ color: 0x09070c, width: 4.5, alpha: 0.72 });
+      if (hpFrac > 0.01) {
+        aura.moveTo(p.x + Math.cos(startA) * arcR, p.y + 4 + Math.sin(startA) * arcR);
+        aura.arc(p.x, p.y + 4, arcR, startA, fillEnd);
+        aura.stroke({ color: arcCol, width: 2.6, alpha: lowPulse });
+      }
+    }
+
+    // Abyssal Power Sigil active aura (crimson-violet glow while +30% dmg / +15% taken)
+    if (hasStatus(p.statuses, 'abyssal_surge')) {
+      const ap = 0.6 + Math.sin(sim.elapsedTime * 9) * 0.25;
+      aura.circle(p.x, p.y - 2, 24);
+      aura.stroke({ color: 0xc084fc, width: 2.2, alpha: ap });
+    }
+
+    // Overhead cracked-shield alert + floating broken-shield emblem when boxed in past maxShieldTargets!
+    if (this.shieldBreakBadgeTimer > 0) {
+      this.shieldBreakBadgeTimer = Math.max(0, this.shieldBreakBadgeTimer - dt);
+    }
+    if (p.shieldedHitsThisCycle > stats.maxShieldTargets || this.shieldBreakBadgeTimer > 0) {
+      const sp = 0.68 + Math.sin(sim.elapsedTime * 22) * 0.32;
       aura.circle(p.x, p.y - 6, 25);
       aura.stroke({ color: 0xef4444, width: 2.5, alpha: sp });
+      // Crisp cracked shield glyph right beside hero shoulder
+      const bx = p.x + 20;
+      const by = p.y - 26;
+      aura.moveTo(bx, by - 7);
+      aura.lineTo(bx + 6, by - 5);
+      aura.lineTo(bx + 5, by + 2);
+      aura.lineTo(bx, by + 7);
+      aura.lineTo(bx - 5, by + 2);
+      aura.lineTo(bx - 6, by - 5);
+      aura.closePath();
+      aura.fill({ color: 0x7f1d1d, alpha: 0.9 * sp });
+      aura.stroke({ color: 0xfca5a5, width: 1.5, alpha: sp });
+      // Diagonal fracture crack
+      aura.moveTo(bx - 2, by - 5);
+      aura.lineTo(bx + 1, by - 1);
+      aura.lineTo(bx - 1, by + 1);
+      aura.lineTo(bx + 2, by + 5);
+      aura.stroke({ color: 0xfef08a, width: 1.5, alpha: sp });
     }
 
     const cursorWorld = this.screenToWorld(this.cursorScreenX, this.cursorScreenY);
@@ -2636,17 +2777,27 @@ export class GameRenderer {
         const propTex =
           prop.kind === 'barrel'
             ? (destructibleTex ?? this.sprites.lootBag ?? this.sprites.tileFloor)
-            : prop.kind === 'cursed_chest'
-              ? (this.sprites.propCursedChest ?? this.sprites.lootBag ?? this.sprites.tileFloor)
-              : prop.kind === 'tombstone'
-                ? (this.sprites.propTombstone ?? this.sprites.tileBlessingShrine ?? this.sprites.tileFloor)
-                : prop.kind === 'shrine_fury'
+            : prop.kind === 'oil_cask'
+              ? (this.sprites.propBarrel ?? this.sprites.lootBag ?? this.sprites.tileFloor)
+              : prop.kind === 'crypt_brazier'
+                ? (this.sprites.tileBrazierHd ?? this.sprites.propShrineFury ?? this.sprites.tileFloor)
+                : prop.kind === 'boss_bell'
                   ? (this.sprites.propShrineFury ?? this.sprites.tileBlessingShrine ?? this.sprites.tileFloor)
-                  : prop.kind === 'shrine_mana'
-                    ? (this.sprites.propShrineMana ?? this.sprites.propShrineHeal ?? this.sprites.tileFloor)
-                    : (this.sprites.propShrineHeal ?? this.sprites.tileBlessingShrine ?? this.sprites.tileFloor);
+                  : prop.kind === 'waygate'
+                    ? (this.sprites.propShrineMana ?? this.sprites.tileBlessingShrine ?? this.sprites.tileFloor)
+                    : prop.kind === 'abyssal_sigil'
+                      ? (this.sprites.vfxCastSigil ?? this.sprites.tileFloor)
+                      : prop.kind === 'cursed_chest'
+                        ? (this.sprites.propCursedChest ?? this.sprites.lootBag ?? this.sprites.tileFloor)
+                        : prop.kind === 'tombstone'
+                          ? (this.sprites.propTombstone ?? this.sprites.tileBlessingShrine ?? this.sprites.tileFloor)
+                          : prop.kind === 'shrine_fury'
+                            ? (this.sprites.propShrineFury ?? this.sprites.tileBlessingShrine ?? this.sprites.tileFloor)
+                            : prop.kind === 'shrine_mana'
+                              ? (this.sprites.propShrineMana ?? this.sprites.propShrineHeal ?? this.sprites.tileFloor)
+                              : (this.sprites.propShrineHeal ?? this.sprites.tileBlessingShrine ?? this.sprites.tileFloor);
         const sprite = new Sprite(propTex);
-        sprite.anchor.set(0.5, 0.78);
+        sprite.anchor.set(0.5, prop.kind === 'abyssal_sigil' ? 0.5 : 0.78);
         container.addChild(aura);
         container.addChild(sprite);
         let promptText: Text | undefined;
@@ -2657,17 +2808,29 @@ export class GameRenderer {
                 ? 'STAND OR [T] • UNSEAL'
                 : prop.kind === 'tombstone'
                   ? 'STAND OR [T] • HONOR GRAVE'
-                  : 'WALK ON OR [T]',
+                  : prop.kind === 'oil_cask'
+                    ? 'STRIKE TO DETONATE'
+                    : prop.kind === 'boss_bell'
+                      ? 'STAND OR [T] • SUMMON BOSS'
+                      : prop.kind === 'waygate'
+                        ? 'HOLD 5s • EARLY ESCAPE'
+                        : prop.kind === 'crypt_brazier'
+                          ? 'WALK ON • IGNITE SANCTUARY'
+                          : prop.kind === 'abyssal_sigil'
+                            ? 'POWER SIGIL (+30% DMG / +15% TAKEN)'
+                            : 'WALK ON OR [T]',
             style: new TextStyle({
               fontFamily: 'Cinzel, Georgia, serif',
               fontSize: 9.5,
               fontWeight: '700',
               fill:
-                prop.kind === 'cursed_chest'
-                  ? '#E89B93'
-                  : prop.kind === 'tombstone'
-                    ? '#8DBAD0'
-                    : '#E4D5BC',
+                prop.kind === 'cursed_chest' || prop.kind === 'boss_bell' || prop.kind === 'oil_cask'
+                  ? '#FCA5A5'
+                  : prop.kind === 'tombstone' || prop.kind === 'waygate'
+                    ? '#7DD3FC'
+                    : prop.kind === 'abyssal_sigil'
+                      ? '#E9D5FF'
+                      : '#E4D5BC',
               stroke: { color: '#090807', width: 3.2 },
             }),
           });
@@ -2691,29 +2854,72 @@ export class GameRenderer {
       const targetH =
         prop.kind === 'barrel'
           ? 38
-          : prop.kind === 'cursed_chest'
-            ? 46
-            : prop.kind === 'tombstone'
-              ? 60
-              : 56;
+          : prop.kind === 'oil_cask'
+            ? 42
+            : prop.kind === 'abyssal_sigil'
+              ? 88
+              : prop.kind === 'waygate'
+                ? 62
+                : prop.kind === 'crypt_brazier'
+                  ? 48
+                  : prop.kind === 'cursed_chest'
+                    ? 46
+                    : prop.kind === 'tombstone'
+                      ? 60
+                      : 56;
       const sc = targetH / Math.max(1, entry.sprite.texture.height);
       const flipX = prop.kind === 'barrel' && prop.id % 2 === 1 ? -1 : 1;
       entry.sprite.scale.set(sc * flipX, sc);
       entry.container.x = prop.x;
       entry.container.y = prop.y;
-      entry.container.zIndex = prop.y;
-      entry.sprite.alpha = prop.state === 'used' && !prop.consecrated ? 0.45 : 1;
+      entry.container.zIndex = prop.kind === 'abyssal_sigil' ? prop.y - 120 : prop.y;
+      const keepFullBright = Boolean(prop.consecrated) || prop.kind === 'crypt_brazier';
+      entry.sprite.alpha =
+        prop.kind === 'abyssal_sigil'
+          ? 0.55
+          : prop.state === 'used' && !keepFullBright
+            ? 0.45
+            : 1;
       entry.sprite.tint =
-        prop.state === 'used' && !prop.consecrated
-          ? 0x6b635a
-          : prop.kind === 'shrine_mana' && !this.sprites.propShrineMana
-            ? 0x93c5fd
-            : 0xffffff;
+        prop.kind === 'oil_cask'
+          ? 0xff7b47
+          : prop.kind === 'boss_bell'
+            ? 0xfca5a5
+            : prop.kind === 'waygate'
+              ? 0x7dd3fc
+              : prop.kind === 'abyssal_sigil'
+                ? 0xc084fc
+                : prop.kind === 'crypt_brazier'
+                  ? prop.state === 'used'
+                    ? 0xfef08a
+                    : 0x8b857e
+                  : prop.state === 'used' && !prop.consecrated
+                    ? 0x6b635a
+                    : prop.kind === 'shrine_mana' && !this.sprites.propShrineMana
+                      ? 0x93c5fd
+                      : 0xffffff;
 
       const ag = entry.aura;
       ag.clear();
-      ag.ellipse(0, 5, prop.kind === 'barrel' ? 14 : 19, prop.kind === 'barrel' ? 6 : 8);
+      ag.ellipse(0, 5, prop.kind === 'barrel' || prop.kind === 'oil_cask' ? 14 : 19, prop.kind === 'barrel' || prop.kind === 'oil_cask' ? 6 : 8);
       ag.fill({ color: 0x07050a, alpha: 0.52 });
+
+      // Lit Floor -2 Crypt Brazier emits a gleaming 190px Golden Sanctuary circle stripping -20% enemy resist!
+      if (prop.kind === 'crypt_brazier' && prop.state === 'used') {
+        const pulse = 0.72 + Math.sin(sim.elapsedTime * 5 + prop.id) * 0.22;
+        ag.circle(0, 0, 190);
+        ag.fill({ color: 0xfacc15, alpha: 0.06 * pulse });
+        ag.stroke({ color: 0xfef08a, width: 1.8, alpha: 0.5 * pulse });
+        ag.circle(0, -18, 12 * pulse);
+        ag.fill({ color: 0xf97316, alpha: 0.45 });
+      }
+
+      if (prop.kind === 'abyssal_sigil') {
+        const pulse = 0.7 + Math.sin(sim.elapsedTime * 5.2 + prop.id) * 0.25;
+        ag.circle(0, 0, 54);
+        ag.fill({ color: 0x7e22ce, alpha: 0.14 * pulse });
+        ag.stroke({ color: 0xe879f9, width: 2.2, alpha: 0.85 * pulse });
+      }
 
       if (prop.kind === 'tombstone' && prop.consecrated) {
         const pulse = 0.65 + Math.sin(sim.elapsedTime * 3.5 + prop.id) * 0.2;
@@ -2725,32 +2931,51 @@ export class GameRenderer {
       if (prop.kind !== 'barrel' && prop.state !== 'used') {
         const pulse = 0.65 + Math.sin(sim.elapsedTime * 4.5 + prop.id) * 0.25;
         const dist = Math.hypot(prop.x - p.x, prop.y - p.y);
-        const near = dist <= 110;
+        const near = dist <= 115;
         const col =
-          prop.kind === 'cursed_chest'
+          prop.kind === 'cursed_chest' || prop.kind === 'boss_bell'
             ? 0xef4444
-            : prop.kind === 'tombstone'
-              ? 0x60a5fa
-              : prop.kind === 'shrine_heal'
-                ? 0x4ade80
-                : prop.kind === 'shrine_mana'
-                  ? 0x38bdf8
-                  : 0xf97316;
-        ag.ellipse(0, 5, near ? 28 : 22, near ? 12 : 9);
-        ag.fill({ color: col, alpha: (near ? 0.24 : 0.1) * pulse });
-        ag.stroke({ color: col, width: near ? 2.2 : 1.3, alpha: (near ? 0.95 : 0.55) * pulse });
+            : prop.kind === 'oil_cask'
+              ? 0xf97316
+              : prop.kind === 'tombstone' || prop.kind === 'waygate'
+                ? 0x38bdf8
+                : prop.kind === 'abyssal_sigil'
+                  ? 0xc084fc
+                  : prop.kind === 'crypt_brazier'
+                    ? 0xfacc15
+                    : prop.kind === 'shrine_heal'
+                      ? 0x4ade80
+                      : prop.kind === 'shrine_mana'
+                        ? 0x38bdf8
+                        : 0xf97316;
+        if (prop.kind !== 'abyssal_sigil') {
+          ag.ellipse(0, 5, near ? 28 : 22, near ? 12 : 9);
+          ag.fill({ color: col, alpha: (near ? 0.24 : 0.12) * pulse });
+          ag.stroke({ color: col, width: near ? 2.2 : 1.4, alpha: (near ? 0.95 : 0.6) * pulse });
+        }
 
-        // Crisp 0.65s Stand-to-Unseal circular progress ring on Cursed Strongboxes & Fallen Hero Tombstones!
+        // Circular stand-channel progress ring (Strongboxes, Tombstones, Blood Bell, 5s Cracked Waygate!)
         const ch = prop.channelProgress ?? 0;
-        if ((prop.kind === 'cursed_chest' || prop.kind === 'tombstone') && prop.state === 'intact' && ch > 0.01) {
-          const r = 34;
+        if (
+          (prop.kind === 'cursed_chest' ||
+            prop.kind === 'tombstone' ||
+            prop.kind === 'boss_bell' ||
+            prop.kind === 'waygate') &&
+          prop.state === 'intact' &&
+          ch > 0.01
+        ) {
+          const r = prop.kind === 'waygate' ? 44 : 34;
           const startA = -Math.PI / 2;
           const endA = startA + Math.PI * 2 * ch;
           ag.circle(0, -10, r);
           ag.stroke({ color: 0x09070c, width: 5, alpha: 0.78 });
           ag.moveTo(Math.cos(startA) * r, -10 + Math.sin(startA) * r);
           ag.arc(0, -10, r, startA, endA);
-          ag.stroke({ color: prop.kind === 'tombstone' ? 0x93c5fd : 0xfef08a, width: 3.2, alpha: 0.98 });
+          ag.stroke({
+            color: prop.kind === 'waygate' ? 0x38bdf8 : prop.kind === 'tombstone' ? 0x93c5fd : 0xfef08a,
+            width: 3.4,
+            alpha: 0.98,
+          });
         }
 
         if (entry.promptText) {
@@ -2761,7 +2986,7 @@ export class GameRenderer {
                 ? 'SLAY ENRAGED KILLER!'
                 : `SLAY GUARDIANS (${prop.guardiansRemaining})`;
           } else {
-            entry.promptText.visible = near;
+            entry.promptText.visible = near || prop.kind === 'waygate' || prop.kind === 'boss_bell';
             if (prop.kind === 'cursed_chest') {
               entry.promptText.text =
                 ch > 0.05 ? `UNSEALING... ${Math.round(ch * 100)}%` : 'STAND OR [T] • UNSEAL';
@@ -2770,6 +2995,18 @@ export class GameRenderer {
                 ch > 0.05
                   ? `WAKING KILLER... ${Math.round(ch * 100)}%`
                   : `HERE FELL ${prop.grave.heroName.toUpperCase()} • [T]`;
+            } else if (prop.kind === 'waygate') {
+              entry.promptText.text =
+                ch > 0.02 ? `EXTRACTING... ${Math.ceil((1 - ch) * 5)}s` : 'CRACKED WAYGATE • HOLD 5s TO ESCAPE';
+            } else if (prop.kind === 'boss_bell') {
+              entry.promptText.text =
+                ch > 0.05 ? `RINGING BELL... ${Math.round(ch * 100)}%` : 'BLOOD BELL • [T] SUMMON BOSS';
+            } else if (prop.kind === 'oil_cask') {
+              entry.promptText.text = 'EXPLOSIVE OIL CASK';
+            } else if (prop.kind === 'abyssal_sigil') {
+              entry.promptText.text = 'POWER SIGIL (+30% DMG / +15% TAKEN)';
+            } else if (prop.kind === 'crypt_brazier') {
+              entry.promptText.text = 'WALK ON • IGNITE SANCTUARY';
             } else {
               entry.promptText.text = `WALK ON OR [T] • ${prop.label.toUpperCase()}`;
             }

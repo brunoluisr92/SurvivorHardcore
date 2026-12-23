@@ -70,7 +70,9 @@ export type StatusEffectType =
   | 'invisible'
   | 'purify_ward'
   | 'shrine_fury'
-  | 'shrine_mana';
+  | 'shrine_mana'
+  | 'resist_shred'
+  | 'abyssal_surge';
 
 export type EquipmentSlot =
   | 'helmet'

@@ -11,10 +11,13 @@ import {
   type ImbuementTier,
 } from '../data/forge';
 import { getItemDef } from '../data/items';
+import { SOUL_ANCHOR_DUST_COST, SOUL_ANCHOR_EMBER_COST } from '../data/smuggler';
 import type { ItemDef } from '../data/types';
 import type { InventoryStack } from '../sim/types';
 import {
   craftForgeImbuement,
+  forgeSoulAnchor,
+  getActiveCharacter,
   salvageDuplicateEquipment,
   salvageEquipmentFromVault,
   type DepotState,
@@ -53,6 +56,22 @@ export function ForgeDrawer({
   const [armedBulk, setArmedBulk] = useState<boolean>(false);
 
   const forge = depot.forge;
+  const activeChar = getActiveCharacter(depot);
+  const soulAnchored = Boolean(activeChar?.soulAnchorActive);
+  const canForgeAnchor =
+    !soulAnchored &&
+    forge.bossEmbers >= SOUL_ANCHOR_EMBER_COST &&
+    forge.abyssalDust >= SOUL_ANCHOR_DUST_COST;
+
+  const handleForgeSoulAnchor = () => {
+    const res = forgeSoulAnchor(depot);
+    if (!res.ok) {
+      setNotice(res.reason ?? 'Cannot forge Soul-Anchor right now.');
+      return;
+    }
+    onUpdateDepot(res.nextDepot);
+    setNotice('Soul-Anchor bound! Your Tier II–III Runic Imbuements will survive your next death.');
+  };
   const unstagedStash = availableStash ?? depot.stash;
   const dupPlan = useMemo(() => computeDuplicateSalvagePlan(unstagedStash), [unstagedStash]);
   const salvageableStacks = useMemo(
@@ -162,7 +181,7 @@ export function ForgeDrawer({
           </div>
           <div style={{ fontSize: '11px', color: '#d4c6ae' }}>
             <strong style={{ color: '#e6c16c' }}>{activeCount}/3</strong> Active on Hero
-            <span style={{ color: '#c87266', marginLeft: '6px' }}>• Character-bound; shatters without AoL</span>
+            <span style={{ color: '#c87266', marginLeft: '6px' }}>• AoL saves Tier I; Soul-Anchor saves Tier II–III</span>
           </div>
         </div>
 
@@ -384,6 +403,51 @@ export function ForgeDrawer({
               );
             })}
           </div>
+          {/* Vorak's Soul-Anchor Insurance (protects Tier II-III Imbuements on death!) */}
+          <div
+            className="rpg-well"
+            style={{
+              padding: '9px 11px',
+              borderColor: soulAnchored ? '#4ade80' : '#c89b3c',
+              background: soulAnchored
+                ? 'linear-gradient(90deg, rgba(22,101,52,0.34), rgba(14,12,10,0.94))'
+                : 'linear-gradient(90deg, rgba(96,52,18,0.28), rgba(14,12,10,0.94))',
+              display: 'flex',
+              justifyContent: 'space-between',
+              alignItems: 'center',
+              gap: '10px',
+              flexWrap: 'wrap',
+            }}
+          >
+            <div style={{ flex: '1 1 200px' }}>
+              <div style={{ fontFamily: 'var(--font-title)', fontSize: '12px', fontWeight: 700, color: soulAnchored ? '#86efac' : '#fef08a' }}>
+                ✦ VORAK’S SOUL-ANCHOR {soulAnchored ? '(BOUND)' : ''}
+              </div>
+              <div style={{ fontSize: '10.5px', color: '#d4cedb', marginTop: '2px', lineHeight: 1.3 }}>
+                Protects all Tier II–III Runic Imbuements from shattering on death (consumed on fatal blow).
+              </div>
+            </div>
+            <button
+              type="button"
+              disabled={!canForgeAnchor}
+              onClick={handleForgeSoulAnchor}
+              className={soulAnchored ? 'rpg-well' : canForgeAnchor ? 'rpg-btn-brass' : 'rpg-btn-iron'}
+              style={{
+                padding: '6px 10px',
+                fontSize: '10px',
+                fontWeight: 700,
+                color: soulAnchored ? '#4ade80' : canForgeAnchor ? '#fef08a' : '#9c92aa',
+                cursor: canForgeAnchor ? 'pointer' : 'not-allowed',
+                opacity: soulAnchored || canForgeAnchor ? 1 : 0.55,
+                whiteSpace: 'nowrap',
+              }}
+            >
+              {soulAnchored
+                ? '✓ ANCHORED'
+                : `FORGE (${SOUL_ANCHOR_EMBER_COST} EMBER • ${SOUL_ANCHOR_DUST_COST} DUST)`}
+            </button>
+          </div>
+
           <div style={{ fontSize: '10.5px', color: '#9c92aa', lineHeight: 1.35 }}>
             Note: Forge Imbuements empower normal Catacombs/Abyss expeditions only — Daily Sunken Gauntlet remains a pure-skill mirror match.
           </div>

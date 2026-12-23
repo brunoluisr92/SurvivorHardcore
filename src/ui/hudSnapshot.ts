@@ -33,6 +33,13 @@ export interface HudSnapshot {
   level: number;
   xp: number;
   xpToNext: number;
+  expeditionRank: number;
+  expeditionXp: number;
+  expeditionXpToNext: number;
+  delveStreak: number;
+  rerollTokens: number;
+  waygateActive: boolean;
+  bossBellActive: boolean;
   hp: number;
   maxHp: number;
   mana: number;
@@ -123,6 +130,13 @@ export function buildHudSnapshot(sim: GameSimulation): HudSnapshot {
     level: p.level,
     xp: p.xp,
     xpToNext: p.xpToNext,
+    expeditionRank: sim.expeditionRank,
+    expeditionXp: sim.expeditionXp,
+    expeditionXpToNext: sim.expeditionXpToNext,
+    delveStreak: sim.delveStreak,
+    rerollTokens: p.rerollTokens ?? 0,
+    waygateActive: sim.props.some((pr) => pr.kind === 'waygate' && pr.state === 'intact'),
+    bossBellActive: sim.props.some((pr) => pr.kind === 'boss_bell' && pr.state === 'intact'),
     hp: Math.ceil(p.hp),
     maxHp: Math.ceil(p.maxHp),
     mana: Math.floor(p.mana),

@@ -47,10 +47,12 @@ export function LevelUpModal({
   hud,
   choices,
   onSelect,
+  onReroll,
 }: {
   hud: HudSnapshot;
   choices: UpgradeDef[];
   onSelect: (id: string) => void;
+  onReroll?: () => void;
 }) {
   // 550ms input grace lockout matching App.tsx so combat spell spam can't click/select accidentally
   const [ready, setReady] = useState(false);
@@ -59,10 +61,11 @@ export function LevelUpModal({
     setReady(false);
     const t = window.setTimeout(() => setReady(true), 550);
     return () => window.clearTimeout(t);
-  }, [hud.level]);
+  }, [hud.level, hud.expeditionRank]);
 
   const vocDef = VOCATIONS[hud.vocationId];
   const isNovice = hud.vocationId === 'adventurer';
+  const charLeveled = hud.lastLevelHpGain > 0 || hud.lastLevelManaGain > 0 || hud.lastLevelUnlockedSpells.length > 0;
 
   return (
     <div style={tarotBackdropStyle}>
@@ -129,7 +132,7 @@ export function LevelUpModal({
                 }}
               >
                 <StarIcon size={11} color="#4ade80" />
-                LEVEL ADVANCEMENT
+                {charLeveled ? 'LEVEL & EXPEDITION ADVANCEMENT' : 'EXPEDITION RANK ADVANCEMENT'}
                 <StarIcon size={11} color="#4ade80" />
               </div>
               <h2
@@ -142,7 +145,7 @@ export function LevelUpModal({
                   textShadow: '0 3px 10px rgba(0,0,0,0.9)',
                 }}
               >
-                ADVANCED TO LEVEL {hud.level}
+                {charLeveled ? `LEVEL ${hud.level} • RANK ${hud.expeditionRank}` : `EXPEDITION RANK ${hud.expeditionRank}`}
               </h2>
             </div>
           </div>
@@ -233,17 +236,47 @@ export function LevelUpModal({
 
         <div
           style={{
-            fontFamily: 'var(--font-log)',
-            fontSize: '16px',
-            fontStyle: 'italic',
-            color: ready ? '#c9c1d6' : '#f0c75e',
-            textAlign: 'center',
+            display: 'flex',
+            justifyContent: 'center',
+            alignItems: 'center',
+            gap: '12px',
+            flexWrap: 'wrap',
             marginBottom: '14px',
           }}
         >
-          {ready
-            ? 'Choose one Gothic Mastery Arcana to forge your build (Click a Card or Press 1–3 / F1–F3)'
-            : 'Inscribing Arcana...'}
+          <span
+            style={{
+              fontFamily: 'var(--font-log)',
+              fontSize: '16px',
+              fontStyle: 'italic',
+              color: ready ? '#c9c1d6' : '#f0c75e',
+              textAlign: 'center',
+            }}
+          >
+            {ready
+              ? 'Choose one Gothic Mastery Arcana to forge your build (Click a Card or Press 1–3 / F1–F3)'
+              : 'Inscribing Arcana...'}
+          </span>
+          {onReroll && (
+            <button
+              type="button"
+              disabled={!ready || hud.rerollTokens <= 0}
+              onClick={() => ready && hud.rerollTokens > 0 && onReroll()}
+              className={hud.rerollTokens > 0 ? 'rpg-btn-brass' : 'rpg-btn-iron'}
+              style={{
+                padding: '5px 11px',
+                fontSize: '10px',
+                fontWeight: 700,
+                letterSpacing: '0.6px',
+                color: hud.rerollTokens > 0 ? '#fef08a' : '#8f85a0',
+                opacity: ready && hud.rerollTokens > 0 ? 1 : 0.5,
+                cursor: ready && hud.rerollTokens > 0 ? 'pointer' : 'not-allowed',
+              }}
+              title="Spend 1 Sanctified Reroll Token (bought with Consecration Karma at Priestess Lyssa) to roll 3 fresh Arcana!"
+            >
+              ✦ REROLL ARCANA ({hud.rerollTokens} TOKEN{hud.rerollTokens === 1 ? '' : 'S'})
+            </button>
+          )}
         </div>
 
         {/* 3 Sculpted Gothic Tarot Mastery Cards */}
@@ -870,9 +903,8 @@ export function ShrineModal({
                 : `ABYSSAL DEPTHS`}
             </span>
             <div style={{ fontFamily: 'var(--font-log)', fontSize: '14px', marginTop: '4px', color: '#fecaca' }}>
-              {hud.floorNumber < 4
-                ? `New Biome, Monsters & Raid Boss — risk everything for legendary Tier ${Math.min(4, hud.floorNumber + 2)} Relics!`
-                : '+12% Endless scaling — test your promoted hero against the deepest Abyss!'}
+              Ironman Delve Streak ×{hud.delveStreak + 1}: +{(hud.delveStreak + 1) * 25}% Gold, +{(hud.delveStreak + 1) * 20}% Rare Relics
+              {hud.floorNumber + 1 >= 3 ? ' & +1 Bonus Boss Ember!' : '!'}
             </div>
           </button>
         </div>
@@ -1680,7 +1712,9 @@ export function RunEndModal({
                 color: extracted ? '#86efac' : '#fca5a5',
               }}
             >
-              {extracted ? 'EXPEDITION COMPLETE • FLOOR -' + hud.floorNumber : 'FALLEN IN FLOOR -' + hud.floorNumber}
+              {extracted
+                ? `EXPEDITION COMPLETE • FLOOR -${hud.floorNumber}${hud.delveStreak > 0 ? ` • STREAK ×${hud.delveStreak}` : ''}`
+                : `FALLEN IN FLOOR -${hud.floorNumber}${hud.delveStreak > 0 ? ` • STREAK ×${hud.delveStreak}` : ''}`}
             </div>
             <h2
               style={{
@@ -1741,8 +1775,8 @@ export function RunEndModal({
               : extracted
                 ? `All Gold, extracted relics, supplies, and Hero progression have been safely banked into your Iron Vault!${hud.bossEmbersEarned > 0 ? ` (+${hud.bossEmbersEarned} Boss Ember${hud.bossEmbersEarned > 1 ? 's' : ''} delivered to the Temple Forge!)` : ''}`
                 : hud.protectedByAoL
-                  ? `Your Amulet of Loss shattered to protect your equipped gear, backpack${hud.activeImbuements.length > 0 ? ', and active Forge Imbuements' : ''}! (10% current-level XP penalty; Level ${hud.level} preserved.)`
-                  : `Carried gear, backpack loot, unbanked Gold${hud.activeImbuements.length > 0 ? ', and active Forge Imbuements' : ''} were lost to the Catacombs. (10% current-level XP penalty; Level ${hud.level} preserved.)`}
+                  ? `Your Amulet of Loss shattered to protect your equipped gear, backpack, and Tier I Imbuements! (Tier II–III Imbuements require Vorak's Soul-Anchor; Level ${hud.level} preserved.)`
+                  : `Carried gear, backpack loot, unbanked Gold${hud.activeImbuements.length > 0 ? ', and unanchored Forge Imbuements' : ''} were lost to the Catacombs. (Level ${hud.level} preserved.)`}
           </div>
 
           <div

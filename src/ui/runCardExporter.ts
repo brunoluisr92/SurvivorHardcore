@@ -186,7 +186,7 @@ export async function renderRunChronicleCanvas(
   ctx.fillStyle = '#dcd5e6';
   ctx.font = '600 16px "Plus Jakarta Sans", system-ui, sans-serif';
   ctx.fillText(
-    `Level ${hud.level} ${vocTitle}${karmaTier ? ` • ${karmaTier.title}` : ''}  |  ${hud.floorName}`,
+    `Level ${hud.level} ${vocTitle} • Rank ${hud.expeditionRank}${hud.delveStreak > 0 ? ` • Delve ×${hud.delveStreak}` : ''}${karmaTier ? ` • ${karmaTier.title}` : ''}  |  ${hud.floorName}`,
     W * 0.5,
     126,
     W - 96,

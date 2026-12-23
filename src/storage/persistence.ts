@@ -22,7 +22,18 @@ import {
 } from '../data/gauntlet';
 import { resolveKillerMonsterId, type FallenHeroGrave } from '../data/graves';
 import { getItemDef } from '../data/items';
+import { MASTERY_BY_ID, type MasteryTierLevel } from '../data/masteries';
 import { MONSTERS } from '../data/monsters';
+import {
+  ABYSSAL_CONTRACTS,
+  CODEX_CRAFT_DUST_COST,
+  CODEX_CRAFT_GOLD_COST,
+  getUnownedCodexRelics,
+  KARMA_REROLL_TOKEN_COST,
+  SMUGGLER_REROLL_COST,
+  SOUL_ANCHOR_DUST_COST,
+  SOUL_ANCHOR_EMBER_COST,
+} from '../data/smuggler';
 import type { BlessingId, ChosenVocationId, EquipmentSlot, VocationId } from '../data/types';
 import type { RunSummary } from '../sim/engine';
 import type { InventoryStack } from '../sim/types';
@@ -81,6 +92,12 @@ export interface CharacterProfile {
   activeBlessings: BlessingId[];
   /** Character-bound active Forge Imbuements (dying on an alt never shatters a main's Tier III!) */
   activeImbuements: Partial<Record<ImbuementSlot, ActiveImbuement>>;
+  /** Permanent Vocation Mastery choices unlocked at Levels 12, 16, and 20 */
+  masteries: Partial<Record<MasteryTierLevel, string>>;
+  /** One-time Soul-Anchor forged at Vorak protecting Tier II–III Imbuements on death */
+  soulAnchorActive: boolean;
+  /** Sanctified Reroll Tokens purchased with Consecration Karma at Priestess Lyssa */
+  rerollTokens: number;
   createdAt: number;
 }
 
@@ -155,6 +172,12 @@ export interface DepotState {
   claimedWorldOaths: string[];
   /** Locally muted hero names in Ashgate Temple chat */
   mutedPlayers: string[];
+  /** Seed for Ashgate Smuggler rotating 3-slot relic offers (advances per extraction or 250 gp reroll) */
+  smugglerSeed: number;
+  /** Slot keys already purchased in the current Smuggler rotation */
+  smugglerBoughtKeys: string[];
+  /** Claimed Abyssal Contract IDs */
+  completedContracts: string[];
 }
 
 const STORAGE_KEY = 'survivor_hardcore_depot_v1';
@@ -186,8 +209,30 @@ export function createNewCharacterProfile(
     activeTitle: '',
     activeBlessings: [],
     activeImbuements: {},
+    masteries: {},
+    soulAnchorActive: false,
+    rerollTokens: 0,
     createdAt: Date.now(),
   };
+}
+
+function sanitizeMasteries(
+  raw: unknown,
+  vocationId: VocationId,
+): Partial<Record<MasteryTierLevel, string>> {
+  const out: Partial<Record<MasteryTierLevel, string>> = {};
+  if (!raw || typeof raw !== 'object' || vocationId === 'adventurer') return out;
+  const rec = raw as Record<string, unknown>;
+  for (const tier of [12, 16, 20] as const) {
+    const id = rec[String(tier)];
+    if (typeof id === 'string') {
+      const def = MASTERY_BY_ID[id];
+      if (def && def.vocationId === vocationId && def.tier === tier) {
+        out[tier] = id;
+      }
+    }
+  }
+  return out;
 }
 
 function sanitizeBlessingsList(raw: unknown): BlessingId[] {
@@ -302,6 +347,9 @@ export function createDefaultDepot(): DepotState {
     forge: createDefaultForgeState(),
     claimedWorldOaths: [],
     mutedPlayers: [],
+    smugglerSeed: 1,
+    smugglerBoughtKeys: [],
+    completedContracts: [],
   };
 }
 
@@ -371,6 +419,9 @@ export function sanitizeDepotObject(parsed: Partial<DepotState>): DepotState {
         activeTitle: typeof c.activeTitle === 'string' ? c.activeTitle.slice(0, 24) : '',
         activeBlessings: sanitizeBlessingsList(c.activeBlessings),
         activeImbuements: sanitizeImbuementMap(c.activeImbuements),
+        masteries: sanitizeMasteries(c.masteries, isValidVocation(c.vocationId) ? c.vocationId : 'adventurer'),
+        soulAnchorActive: Boolean(c.soulAnchorActive),
+        rerollTokens: clampFiniteInt(c.rerollTokens, 0, 20, 0),
         createdAt: clampFiniteInt(c.createdAt, 0, Number.MAX_SAFE_INTEGER, Date.now()),
       }));
   } else if (
@@ -400,6 +451,9 @@ export function sanitizeDepotObject(parsed: Partial<DepotState>): DepotState {
         activeTitle: typeof parsed.activeTitle === 'string' ? parsed.activeTitle.slice(0, 24) : '',
         activeBlessings: [...legacyBlessings],
         activeImbuements: { ...legacyImbuements },
+        masteries: {},
+        soulAnchorActive: false,
+        rerollTokens: 0,
         createdAt: Date.now(),
       },
     ];
@@ -462,6 +516,8 @@ export function sanitizeDepotObject(parsed: Partial<DepotState>): DepotState {
         floorNumber: clampFiniteInt(r.floorNumber, 1, 50, 1),
         bossDefeated: Boolean(r.bossDefeated),
         ...(typeof r.killerName === 'string' ? { killerName: r.killerName.slice(0, 48) } : {}),
+        ...(typeof r.expeditionRank === 'number' ? { expeditionRank: Math.max(1, Math.floor(r.expeditionRank)) } : {}),
+        ...(typeof r.delveStreak === 'number' ? { delveStreak: Math.max(0, Math.floor(r.delveStreak)) } : {}),
         ...(typeof r.protectedByAoL === 'boolean' ? { protectedByAoL: r.protectedByAoL } : {}),
       });
     }
@@ -664,6 +720,21 @@ export function sanitizeDepotObject(parsed: Partial<DepotState>): DepotState {
           ),
         ).slice(0, 64)
       : [],
+    smugglerSeed: clampFiniteInt(parsed.smugglerSeed, 1, 999_999, 1),
+    smugglerBoughtKeys: Array.isArray(parsed.smugglerBoughtKeys)
+      ? parsed.smugglerBoughtKeys
+          .filter((k): k is string => typeof k === 'string')
+          .slice(0, 12)
+      : [],
+    completedContracts: Array.isArray(parsed.completedContracts)
+      ? Array.from(
+          new Set(
+            parsed.completedContracts.filter(
+              (id): id is string => typeof id === 'string' && ABYSSAL_CONTRACTS.some((c) => c.id === id),
+            ),
+          ),
+        )
+      : [],
   };
 }
 
@@ -840,12 +911,33 @@ export function bankRunLootToDepot(
   }
 
   // Persist active character's Level, XP (with 10% current-level XP penalty on Hardcore death, never de-leveling!),
-  // Skills, AND character-bound Blessings/Imbuements (so dying on an alt NEVER wipes a main hero's Tier III Forge!)
+  // Skills, AND character-bound Blessings/Imbuements with Tiered Hardcore Insurance:
+  // - Extracted: all Imbuements + Soul-Anchor stay intact.
+  // - Died with AoL (saveItems=true): Tier I Imbuements survive automatically; Tier II–III survive if Soul-Anchor
+  //   is active (consuming the Soul-Anchor), otherwise Tier II–III shatter!
+  // - Unprotected death (saveItems=false): all Imbuements & Blessings shatter!
   const prevForge = depot.forge ?? createDefaultForgeState();
   const activeChar = getActiveCharacter(depot);
   const currentActiveImbuements = activeChar?.activeImbuements ?? prevForge.activeImbuements;
   const currentActiveBlessings = activeChar?.activeBlessings ?? depot.activeBlessings;
-  const nextActiveImbuements = died && !saveItems ? {} : { ...currentActiveImbuements };
+  let nextSoulAnchor = Boolean(activeChar?.soulAnchorActive);
+  let nextActiveImbuements: Partial<Record<ImbuementSlot, ActiveImbuement>> = {};
+  if (!died) {
+    nextActiveImbuements = { ...currentActiveImbuements };
+  } else if (saveItems) {
+    let usedAnchor = false;
+    for (const slot of ['weapon', 'armor', 'offhand'] as const) {
+      const imb = currentActiveImbuements[slot];
+      if (!imb) continue;
+      if (imb.tier === 1) {
+        nextActiveImbuements[slot] = imb;
+      } else if (nextSoulAnchor) {
+        nextActiveImbuements[slot] = imb;
+        usedAnchor = true;
+      }
+    }
+    if (usedAnchor) nextSoulAnchor = false;
+  }
   const nextActiveBlessings = died ? [] : [...currentActiveBlessings];
 
   let characters = depot.characters;
@@ -870,6 +962,7 @@ export function bankRunLootToDepot(
               : {}),
             activeBlessings: nextActiveBlessings,
             activeImbuements: nextActiveImbuements,
+            soulAnchorActive: nextSoulAnchor,
           }
         : c,
     );
@@ -935,6 +1028,8 @@ export function bankRunLootToDepot(
     fallenGraves,
     forge: nextForge,
     runHistory: [summary, ...depot.runHistory].slice(0, 20),
+    smugglerSeed: !died ? depot.smugglerSeed + 1 : depot.smugglerSeed,
+    smugglerBoughtKeys: !died ? [] : depot.smugglerBoughtKeys,
   };
   saveDepot(next);
   return next;
@@ -964,7 +1059,12 @@ export function recordDailyGauntletResult(
     ghost?: HauntedGhostTrail;
     nowMs?: number;
   },
-): { nextDepot: DepotState; bountyAwarded: number; earnedCrown: boolean } {
+): {
+  nextDepot: DepotState;
+  bountyAwarded: number;
+  earnedCrown: boolean;
+  streakBonus?: { dust: number; embers: number; relicId?: string };
+} {
   const dateKey = result.dateKey ?? getUtcDateKey();
   const nowMs = result.nowMs ?? Date.now();
   const prev = depot.dailyGauntlet;
@@ -982,6 +1082,12 @@ export function recordDailyGauntletResult(
   let lastOfficialDate = prev.lastOfficialDate;
   let crownExpiresAt = prev.crownExpiresAt;
   let earnedCrown = false;
+  let streakBonus: { dust: number; embers: number; relicId?: string } | undefined;
+  let nextStash = depot.stash;
+  let nextDiscovered = depot.discoveredRelics;
+  const prevForge = depot.forge ?? createDefaultForgeState();
+  let nextDust = prevForge.abyssalDust;
+  let nextEmbers = prevForge.bossEmbers;
 
   if (result.isOfficial && isNewDay) {
     lastOfficialDate = dateKey;
@@ -1002,14 +1108,43 @@ export function recordDailyGauntletResult(
       crownExpiresAt = Math.max(crownExpiresAt, nowMs + 24 * 60 * 60 * 1000);
       earnedCrown = true;
     }
+
+    // Milestone 5.0B Daily Streak Escalation (Day 3 / Day 5 / Day 7+)
+    if (streak === 3) {
+      nextDust = Math.min(999_999, nextDust + 35);
+      streakBonus = { dust: 35, embers: 0 };
+    } else if (streak === 5) {
+      nextEmbers = Math.min(99_999, nextEmbers + 1);
+      streakBonus = { dust: 0, embers: 1 };
+    } else if (streak >= 7 && streak % 7 === 0) {
+      nextDust = Math.min(999_999, nextDust + 120);
+      const unowned = getUnownedCodexRelics(depot.discoveredRelics);
+      const grantedRelic = unowned[0];
+      if (grantedRelic) {
+        nextStash = addItemToStash(nextStash, grantedRelic, 1);
+        nextDiscovered = Array.from(new Set([...nextDiscovered, grantedRelic]));
+      }
+      streakBonus = { dust: 120, embers: 0, ...(grantedRelic ? { relicId: grantedRelic } : {}) };
+    }
   } else if (!result.isOfficial && prev.lastOfficialDate === dateKey) {
-    // Allow Practice runs to still unlock a higher daily bounty tier if missed on run 1?
-    // Keep Official run authoritative for Leaderboard & Crown, while saving your latest Ghost for racing!
+    // Practice runs can upgrade today's Vault Gold Bounty delta (Bronze->Silver->Gold),
+    // while Official Run #1 remains strictly authoritative for Leaderboard Rank & 24h Crown!
+    bountyAwarded = getBountyDelta(prevClaimedTier, result.tier);
+    if (bountyAwarded > 0) {
+      claimedTier = result.tier;
+    }
   }
 
   const nextDepot: DepotState = {
     ...depot,
     gold: Math.min(9_999_999, depot.gold + bountyAwarded),
+    stash: nextStash,
+    discoveredRelics: nextDiscovered,
+    forge: {
+      ...prevForge,
+      abyssalDust: nextDust,
+      bossEmbers: nextEmbers,
+    },
     dailyGauntlet: {
       lastOfficialDate,
       officialScore,
@@ -1022,7 +1157,7 @@ export function recordDailyGauntletResult(
     },
   };
   saveDepot(nextDepot);
-  return { nextDepot, bountyAwarded, earnedCrown };
+  return { nextDepot, bountyAwarded, earnedCrown, streakBonus };
 }
 
 export function salvageEquipmentFromVault(
@@ -1136,6 +1271,196 @@ export function craftForgeImbuement(
       abyssalDust: prevForge.abyssalDust - cost.dust,
       bossEmbers: prevForge.bossEmbers - cost.embers,
       activeImbuements: nextActiveImbuements,
+    },
+  };
+  saveDepot(nextDepot);
+  return { nextDepot, ok: true };
+}
+
+/** Permanent Blessing discount from Consecration Karma: 5% per 5 Karma, capped at 25% */
+export function getKarmaBlessingDiscountPct(karma: number): number {
+  return Math.min(25, Math.floor(Math.max(0, karma) / 5) * 5);
+}
+
+/** Spend 3 Consecration Karma at Priestess Lyssa for +1 in-run Sanctified Reroll Token */
+export function buyKarmaRerollToken(
+  depot: DepotState,
+): { nextDepot: DepotState; ok: boolean; reason?: string } {
+  const active = getActiveCharacter(depot);
+  if (!active) return { nextDepot: depot, ok: false, reason: 'No active hero' };
+  if (depot.consecrationKarma < KARMA_REROLL_TOKEN_COST) {
+    return { nextDepot: depot, ok: false, reason: `Needs ${KARMA_REROLL_TOKEN_COST} Consecration Karma` };
+  }
+  if ((active.rerollTokens ?? 0) >= 10) {
+    return { nextDepot: depot, ok: false, reason: 'Maximum 10 Sanctified Reroll Tokens carried' };
+  }
+  const nextDepot: DepotState = {
+    ...depot,
+    consecrationKarma: depot.consecrationKarma - KARMA_REROLL_TOKEN_COST,
+    characters: depot.characters.map((c) =>
+      c.id === active.id ? { ...c, rerollTokens: Math.min(10, (c.rerollTokens ?? 0) + 1) } : c,
+    ),
+  };
+  saveDepot(nextDepot);
+  return { nextDepot, ok: true };
+}
+
+export function consumeCharacterRerollToken(depot: DepotState, characterId: string): DepotState {
+  const nextDepot: DepotState = {
+    ...depot,
+    characters: depot.characters.map((c) =>
+      c.id === characterId ? { ...c, rerollTokens: Math.max(0, (c.rerollTokens ?? 0) - 1) } : c,
+    ),
+  };
+  saveDepot(nextDepot);
+  return nextDepot;
+}
+
+/** Forge a one-time Soul-Anchor at Blacksmith Vorak (1 Boss Ember + 40 Dust) protecting Tier II–III Imbuements on death */
+export function forgeSoulAnchor(
+  depot: DepotState,
+): { nextDepot: DepotState; ok: boolean; reason?: string } {
+  const active = getActiveCharacter(depot);
+  if (!active) return { nextDepot: depot, ok: false, reason: 'No active hero' };
+  if (active.soulAnchorActive) {
+    return { nextDepot: depot, ok: false, reason: 'Soul-Anchor already bound to this hero' };
+  }
+  const prevForge = depot.forge ?? createDefaultForgeState();
+  if (prevForge.bossEmbers < SOUL_ANCHOR_EMBER_COST) {
+    return { nextDepot: depot, ok: false, reason: `Needs ${SOUL_ANCHOR_EMBER_COST} Boss Ember` };
+  }
+  if (prevForge.abyssalDust < SOUL_ANCHOR_DUST_COST) {
+    return { nextDepot: depot, ok: false, reason: `Needs ${SOUL_ANCHOR_DUST_COST} Abyssal Dust` };
+  }
+  const nextDepot: DepotState = {
+    ...depot,
+    characters: depot.characters.map((c) =>
+      c.id === active.id ? { ...c, soulAnchorActive: true } : c,
+    ),
+    forge: {
+      ...prevForge,
+      bossEmbers: prevForge.bossEmbers - SOUL_ANCHOR_EMBER_COST,
+      abyssalDust: prevForge.abyssalDust - SOUL_ANCHOR_DUST_COST,
+    },
+  };
+  saveDepot(nextDepot);
+  return { nextDepot, ok: true };
+}
+
+export function setCharacterMasteryChoice(
+  depot: DepotState,
+  characterId: string,
+  tier: MasteryTierLevel,
+  masteryId: string,
+): { nextDepot: DepotState; ok: boolean; reason?: string } {
+  const hero = depot.characters.find((c) => c.id === characterId);
+  if (!hero) return { nextDepot: depot, ok: false, reason: 'Hero not found' };
+  const def = MASTERY_BY_ID[masteryId];
+  if (!def || def.vocationId !== hero.vocationId || def.tier !== tier) {
+    return { nextDepot: depot, ok: false, reason: 'Mastery does not match vocation/tier' };
+  }
+  if (hero.level < tier) {
+    return { nextDepot: depot, ok: false, reason: `Requires Level ${tier}` };
+  }
+  const nextDepot: DepotState = {
+    ...depot,
+    characters: depot.characters.map((c) =>
+      c.id === characterId ? { ...c, masteries: { ...c.masteries, [tier]: masteryId } } : c,
+    ),
+  };
+  saveDepot(nextDepot);
+  return { nextDepot, ok: true };
+}
+
+export function buySmugglerItem(
+  depot: DepotState,
+  itemId: string,
+  price: number,
+  slotKey: string,
+): { nextDepot: DepotState; ok: boolean; reason?: string } {
+  if (!getItemDef(itemId)) return { nextDepot: depot, ok: false, reason: 'Unknown relic' };
+  if (depot.smugglerBoughtKeys.includes(slotKey)) {
+    return { nextDepot: depot, ok: false, reason: 'Already purchased this rotation' };
+  }
+  if (depot.gold < price) return { nextDepot: depot, ok: false, reason: `Needs ${price} gp` };
+  const nextDepot: DepotState = {
+    ...depot,
+    gold: depot.gold - price,
+    stash: addItemToStash(depot.stash, itemId, 1),
+    discoveredRelics: Array.from(new Set([...depot.discoveredRelics, itemId])),
+    smugglerBoughtKeys: [...depot.smugglerBoughtKeys, slotKey],
+  };
+  saveDepot(nextDepot);
+  return { nextDepot, ok: true };
+}
+
+export function rerollSmugglerStock(
+  depot: DepotState,
+): { nextDepot: DepotState; ok: boolean; reason?: string } {
+  if (depot.gold < SMUGGLER_REROLL_COST) {
+    return { nextDepot: depot, ok: false, reason: `Needs ${SMUGGLER_REROLL_COST} gp` };
+  }
+  const nextDepot: DepotState = {
+    ...depot,
+    gold: depot.gold - SMUGGLER_REROLL_COST,
+    smugglerSeed: depot.smugglerSeed + 1,
+    smugglerBoughtKeys: [],
+  };
+  saveDepot(nextDepot);
+  return { nextDepot, ok: true };
+}
+
+export function craftUnownedCodexRelic(
+  depot: DepotState,
+): { nextDepot: DepotState; ok: boolean; itemId?: string; reason?: string } {
+  const unowned = getUnownedCodexRelics(depot.discoveredRelics);
+  if (unowned.length === 0) {
+    return { nextDepot: depot, ok: false, reason: 'All Codex relics already discovered!' };
+  }
+  if (depot.gold < CODEX_CRAFT_GOLD_COST) {
+    return { nextDepot: depot, ok: false, reason: `Needs ${CODEX_CRAFT_GOLD_COST} gp` };
+  }
+  const prevForge = depot.forge ?? createDefaultForgeState();
+  if (prevForge.abyssalDust < CODEX_CRAFT_DUST_COST) {
+    return { nextDepot: depot, ok: false, reason: `Needs ${CODEX_CRAFT_DUST_COST} Abyssal Dust` };
+  }
+  const picked = unowned[(depot.smugglerSeed + depot.discoveredRelics.length) % unowned.length]!;
+  const nextDepot: DepotState = {
+    ...depot,
+    gold: depot.gold - CODEX_CRAFT_GOLD_COST,
+    stash: addItemToStash(depot.stash, picked, 1),
+    discoveredRelics: [...depot.discoveredRelics, picked],
+    forge: {
+      ...prevForge,
+      abyssalDust: prevForge.abyssalDust - CODEX_CRAFT_DUST_COST,
+    },
+  };
+  saveDepot(nextDepot);
+  return { nextDepot, ok: true, itemId: picked };
+}
+
+export function claimAbyssalContract(
+  depot: DepotState,
+  contractId: string,
+): { nextDepot: DepotState; ok: boolean; reason?: string } {
+  const def = ABYSSAL_CONTRACTS.find((c) => c.id === contractId);
+  if (!def) return { nextDepot: depot, ok: false, reason: 'Unknown contract' };
+  if (depot.completedContracts.includes(contractId)) {
+    return { nextDepot: depot, ok: false, reason: 'Contract already claimed' };
+  }
+  const progress = def.checkProgress(depot.bestiaryKills, depot.runHistory.length, depot.consecrationKarma);
+  if (progress < def.targetCount) {
+    return { nextDepot: depot, ok: false, reason: `Progress ${progress}/${def.targetCount}` };
+  }
+  const prevForge = depot.forge ?? createDefaultForgeState();
+  const nextDepot: DepotState = {
+    ...depot,
+    gold: Math.min(9_999_999, depot.gold + def.rewardGold),
+    completedContracts: [...depot.completedContracts, contractId],
+    forge: {
+      ...prevForge,
+      abyssalDust: Math.min(999_999, prevForge.abyssalDust + def.rewardDust),
+      bossEmbers: Math.min(99_999, prevForge.bossEmbers + def.rewardEmbers),
     },
   };
   saveDepot(nextDepot);
