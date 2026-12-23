@@ -260,8 +260,8 @@ export function computePlayerStats(player: PlayerState): DerivedPlayerStats {
   if (uThornbound) speedMult *= 0.88;
   const finalSpeed = (voc.baseSpeed + speedBonus) * speedMult;
   const arcaneBarrierCap = Math.max(
-    40,
-    Math.round(computedMaxMana * 0.45 * (uBloodOaths ? 0.65 : 1.0)),
+    30,
+    Math.round(computedMaxMana * 0.45 * (uBloodOaths ? 0.65 : 1.0) * sealMods.healAndBarrierMult),
   );
 
   return {
@@ -287,7 +287,7 @@ export function computePlayerStats(player: PlayerState): DerivedPlayerStats {
       (uCleaver ? 0.8 : 1.0),
     cooldownMult: Math.max(0.5, cooldownMult * imb.cooldownMult * (1 - mast.cooldownReduction)),
     manaCostMult: Math.max(0.45, baseManaCostMult * (uChainConduit ? 1.2 : 1.0)),
-    potionMult: (1 + discUp * 0.15 + mast.healMult * 0.5) * (uPlaguewalker ? 0.8 : 1.0),
+    potionMult: (1 + discUp * 0.15 + mast.healMult * 0.5) * (uPlaguewalker ? 0.8 : 1.0) * sealMods.healAndBarrierMult,
     maxShieldTargets,
     critChance: Math.min(0.95, baseCrit + inquisitorCrit + (isBloodOathLowLife ? 0.45 : 0)),
     critDamageBonus: imb.critDamageBonus + (isBloodOathLowLife ? 0.35 : 0),
@@ -298,7 +298,7 @@ export function computePlayerStats(player: PlayerState): DerivedPlayerStats {
     meleeDamageMult:
       (hasDragonscaleSet ? 1.14 : 1.0) * (1 + mast.attackDamageMult) * (1 + ironWrath * 0.04),
     spellDamageMult: (1 + mast.spellDamageMult) * (uBlightedGrove ? 0.7 : 1.0),
-    healMult: (1 + mast.healMult) * (uPlaguewalker ? 0.8 : 1.0),
+    healMult: (1 + mast.healMult) * (uPlaguewalker ? 0.8 : 1.0) * sealMods.healAndBarrierMult,
     runePowerMult: mast.runePowerMult,
     resistanceShred: mast.resistanceShred,
     bossDamageMult: 1 + mast.bossDamageMult,
@@ -927,12 +927,16 @@ export function applyDamageToMonster(
     }
   }
 
-  // Raid Boss 50% HP Phase II Enrage transition!
+  // Raid Boss Phase II Enrage transition (50% HP normal, 65% HP under Seal of the Enraged Sovereign or Cinder Labyrinth Uber!)
+  const bossP2Pct = Math.max(
+    computeSealModifiers(sim.activeSeals).bossPhase2Threshold,
+    sim.pinnacleMode === 'cinder_labyrinth' ? 0.65 : 0.5,
+  );
   if (
     monster.isBoss &&
     monster.hp > 0 &&
     (monster.bossPhase ?? 1) === 1 &&
-    monster.hp <= monster.maxHp * 0.5
+    monster.hp <= monster.maxHp * bossP2Pct
   ) {
     sim.triggerBossPhase2(monster);
   }

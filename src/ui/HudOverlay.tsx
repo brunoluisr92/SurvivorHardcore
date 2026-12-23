@@ -229,31 +229,37 @@ export function HudOverlay({
       ctx.fillRect(w.tx * scaleX, w.ty * scaleY, Math.ceil(scaleX), Math.ceil(scaleY));
     }
 
-    // Plot intact Cursed Chests, Fallen Hero Tombstones, Waygate, Blood Bell & Biome Props on the minimap
+    // Plot intact Cursed Chests, Fallen Hero Tombstones, Waygate, Blood Bell, Descent Shrine & Blood Seals on the minimap
     for (const prop of sim.props) {
       if (prop.kind === 'barrel' || prop.kind === 'oil_cask' || prop.state === 'destroyed') continue;
-      if (prop.state === 'used' && prop.kind !== 'crypt_brazier') continue;
+      if (prop.state === 'used' && prop.kind !== 'crypt_brazier' && prop.kind !== 'blood_seal') continue;
       const rx = (prop.x / map.widthPx) * canvas.width;
       const ry = (prop.y / map.heightPx) * canvas.height;
       ctx.fillStyle =
-        prop.kind === 'waygate'
-          ? '#38bdf8'
-          : prop.kind === 'boss_bell'
-            ? '#ef4444'
-            : prop.kind === 'abyssal_sigil'
-              ? '#c084fc'
-              : prop.kind === 'crypt_brazier'
-                ? '#fef08a'
-                : prop.kind === 'cursed_chest'
-                  ? '#f97316'
-                  : prop.kind === 'tombstone'
-                    ? '#93c5fd'
-                    : prop.kind === 'shrine_heal'
-                      ? '#4ade80'
-                      : prop.kind === 'shrine_mana'
-                        ? '#38bdf8'
-                        : '#facc15';
-      const sz = prop.kind === 'waygate' || prop.kind === 'boss_bell' ? 5 : 4;
+        prop.kind === 'descent_shrine'
+          ? '#fef08a'
+          : prop.kind === 'blood_seal'
+            ? prop.state === 'used'
+              ? '#4ade80'
+              : '#ef4444'
+            : prop.kind === 'waygate'
+              ? '#38bdf8'
+              : prop.kind === 'boss_bell'
+                ? '#ef4444'
+                : prop.kind === 'abyssal_sigil'
+                  ? '#c084fc'
+                  : prop.kind === 'crypt_brazier'
+                    ? '#fef08a'
+                    : prop.kind === 'cursed_chest'
+                      ? '#f97316'
+                      : prop.kind === 'tombstone'
+                        ? '#93c5fd'
+                        : prop.kind === 'shrine_heal'
+                          ? '#4ade80'
+                          : prop.kind === 'shrine_mana'
+                            ? '#38bdf8'
+                            : '#facc15';
+      const sz = prop.kind === 'descent_shrine' ? 6.5 : prop.kind === 'waygate' || prop.kind === 'boss_bell' || prop.kind === 'blood_seal' ? 5 : 4;
       ctx.fillRect(rx - sz / 2, ry - sz / 2, sz, sz);
     }
 
@@ -566,7 +572,19 @@ export function HudOverlay({
                 </div>
               )}
 
-              {!hud.bossSpawned && !hud.bossDefeated && (
+              {!hud.bossSpawned && !hud.bossDefeated && hud.pinnacleMode === 'demon_crucible' && (
+                <div style={{ fontSize: isCompactViewport ? '8px' : '9px', color: '#fca5a5', marginTop: '3px', letterSpacing: '0.8px', fontWeight: 700 }}>
+                  6×6 KILLBOX — SLAY ALL 4 ABYSSAL DEMON LORDS
+                </div>
+              )}
+
+              {!hud.bossSpawned && !hud.bossDefeated && hud.pinnacleMode === 'cinder_labyrinth' && (
+                <div style={{ fontSize: isCompactViewport ? '8px' : '9px', color: '#fbbf24', marginTop: '3px', letterSpacing: '0.8px', fontWeight: 700 }}>
+                  BLOOD SEALS IGNITED: {hud.labyrinthSealsLit} / 4 (FOLLOW RED BEACON)
+                </div>
+              )}
+
+              {!hud.bossSpawned && !hud.bossDefeated && !hud.pinnacleMode && (
                 <div style={{ marginTop: '3px' }}>
                   <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: isCompactViewport ? '8px' : '9px', color: '#c4bcd0', marginBottom: '2px', gap: '6px' }}>
                     {!isPortrait && <span>WAVE ESCALATION</span>}
@@ -588,12 +606,59 @@ export function HudOverlay({
                 </div>
               )}
 
-              {hud.bossDefeated && (
+              {hud.bossDefeated && !hud.greedAltar.active && (
                 <div style={{ fontSize: isCompactViewport ? '8px' : '9px', color: '#4ade80', marginTop: '3px', letterSpacing: '0.8px' }}>
-                  {isPortrait ? 'SHRINE OPEN' : 'CHAMBER CLEARED — SANCTUARY SHRINE OPEN'}
+                  {isPortrait ? 'PRIESTESS LYSSA OPEN' : 'CHAMBER CLEARED — WALK TO PRIESTESS LYSSA OR PRESS [T]'}
                 </div>
               )}
             </div>
+
+            {/* Active Terrorized Biome Crimson Stamp */}
+            {hud.isTerrorized && (
+              <div
+                className="rpg-tag-iron"
+                style={{
+                  fontSize: '9.5px',
+                  fontWeight: 700,
+                  letterSpacing: '0.9px',
+                  padding: '2px 11px',
+                  background: 'linear-gradient(90deg, rgba(127,29,29,0.95), rgba(185,28,28,0.92), rgba(127,29,29,0.95))',
+                  borderColor: '#f87171',
+                  color: '#fef08a',
+                  boxShadow: '0 2px 10px rgba(220,38,38,0.45)',
+                }}
+              >
+                ☠ TERRORIZED BIOME • +45% CLASS UNIQUE &amp; ABYSSAL KEY ODDS
+              </div>
+            )}
+
+            {/* Active Double-or-Nothing Greed Altar Live Countdown Banner */}
+            {hud.greedAltar.active && hud.phase === 'playing' && (
+              <div
+                className="rpg-gold-frame"
+                style={{
+                  padding: '6px 14px',
+                  minWidth: '280px',
+                  background: 'linear-gradient(90deg, rgba(127,29,29,0.96), rgba(44,10,12,0.98), rgba(127,29,29,0.96))',
+                  borderColor: '#ef4444',
+                  boxShadow: '0 0 22px rgba(239, 68, 68, 0.55)',
+                  textAlign: 'center',
+                }}
+              >
+                <div style={{ fontFamily: 'var(--font-title)', fontSize: '12px', fontWeight: 700, color: '#fef08a', letterSpacing: '1px' }}>
+                  GREED ALTAR • STAY INSIDE BLOOD RING • {Math.ceil(hud.greedAltar.remaining)}s
+                </div>
+                <div className="rpg-bar-track" style={{ height: '6px', marginTop: '4px' }}>
+                  <div
+                    style={{
+                      width: `${Math.max(0, Math.min(100, (1 - hud.greedAltar.remaining / Math.max(1, hud.greedAltar.duration)) * 100))}%`,
+                      height: '100%',
+                      background: 'linear-gradient(90deg, #dc2626, #f97316, #fef08a)',
+                    }}
+                  />
+                </div>
+              </div>
+            )}
 
             {/* Active Daily Sunken Gauntlet Live Score & Tier Banner */}
             {hud.gauntlet && (
@@ -829,7 +894,7 @@ export function HudOverlay({
               </div>
             )}
 
-            {hud.bossDefeated && hud.phase === 'playing' && (
+            {hud.bossDefeated && !hud.greedAltar.active && hud.phase === 'playing' && (
               <button
                 type="button"
                 onClick={onOpenShrine}
@@ -848,8 +913,8 @@ export function HudOverlay({
               >
                 <StarIcon size={12} color="#fef08a" />
                 {touchControlsActive
-                  ? 'ENTER NPC SHRINE'
-                  : 'ENTER NPC SHRINE [T] (EXTRACT / DESCEND)'}
+                  ? 'PRIESTESS LYSSA SHRINE'
+                  : 'PRIESTESS LYSSA SHRINE (WALK IN OR [T])'}
               </button>
             )}
           </div>

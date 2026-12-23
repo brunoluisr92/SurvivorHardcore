@@ -238,7 +238,9 @@ export type DungeonPropKind =
   | 'waygate'
   | 'boss_bell'
   | 'crypt_brazier'
-  | 'abyssal_sigil';
+  | 'abyssal_sigil'
+  | 'descent_shrine'
+  | 'blood_seal';
 
 export interface DungeonPropEntity {
   id: number;
@@ -361,8 +363,22 @@ export type RunPhase =
   | 'vocation_awakening'
   | 'tombstone_choice'
   | 'shrine'
+  | 'pinnacle_reward'
   | 'dead'
   | 'extracted';
+
+export interface GreedAltarState {
+  active: boolean;
+  completed: boolean;
+  centerX: number;
+  centerY: number;
+  radius: number;
+  maxRadius: number;
+  remaining: number;
+  duration: number;
+  waveTimer: number;
+  burnTickTimer: number;
+}
 
 export type SimEvent =
   | {

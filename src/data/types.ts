@@ -12,7 +12,14 @@ export type ChosenVocationId = 'knight' | 'sorcerer' | 'paladin' | 'druid';
 
 export type BlessingId = 'preservation' | 'phoenix' | 'wisdom';
 
-export type AbyssalSealId = 'tight_box' | 'arcane_drought' | 'pitch_black' | 'blood_moon';
+export type AbyssalSealId =
+  | 'seal_hunter'
+  | 'seal_backspawn'
+  | 'seal_siphoned_blood'
+  | 'seal_enraged_sovereign'
+  | 'seal_closing_dark';
+
+export type PinnacleMode = 'demon_crucible' | 'cinder_labyrinth';
 
 export interface AbyssalSealDef {
   id: AbyssalSealId;

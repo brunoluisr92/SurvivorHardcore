@@ -34,7 +34,7 @@ import {
   SOUL_ANCHOR_DUST_COST,
   SOUL_ANCHOR_EMBER_COST,
 } from '../data/smuggler';
-import type { BlessingId, ChosenVocationId, EquipmentSlot, VocationId } from '../data/types';
+import type { BlessingId, ChosenVocationId, EquipmentSlot, PinnacleMode, VocationId } from '../data/types';
 import type { RunSummary } from '../sim/engine';
 import type { InventoryStack } from '../sim/types';
 
@@ -156,8 +156,14 @@ export interface DepotState {
   promotedVocations: VocationId[];
   /** Mirror of active character's Temple Blessings (per-character source of truth on CharacterProfile) */
   activeBlessings: BlessingId[];
-  /** Highest floor unlocked for direct Catacombs Stairs waypoint descent (1..4) */
+  /** Highest floor unlocked for direct Catacombs Stairs waypoint descent (1..4 campaign, 5+ Endless Abyssal Depths!) */
   unlockedMaxFloor: number;
+  /** Deepest Endless Abyssal Depth conquered (0 if Floor -4 not yet cleared, 4+ once Abyssal Overlord falls!) */
+  deepestAbyssDepth: number;
+  /** Abyssal Seal Keys earned from Floor -4 / Endless / Terrorized / Sealed Bosses to enter Pinnacle Portals */
+  abyssalKeys: number;
+  /** Pinnacle Quest Portal completion counters */
+  pinnacleClears: Record<PinnacleMode, number>;
   /** True once player has slain at least one Raid Boss (unlocks permanent Promotions) */
   cinderlordDefeated: boolean;
   /** Permanent Consecration Karma earned by honoring Fallen Hero Tombstones (1/5/15 tiers!) */
@@ -332,6 +338,9 @@ export function createDefaultDepot(): DepotState {
     promotedVocations: [],
     activeBlessings: [],
     unlockedMaxFloor: 1,
+    deepestAbyssDepth: 0,
+    abyssalKeys: 0,
+    pinnacleClears: { demon_crucible: 0, cinder_labyrinth: 0 },
     cinderlordDefeated: false,
     consecrationKarma: 0,
     fallenGraves: [],
@@ -592,7 +601,22 @@ export function sanitizeDepotObject(parsed: Partial<DepotState>): DepotState {
       ),
     ),
     activeBlessings: resolvedBlessings,
-    unlockedMaxFloor: clampFiniteInt(parsed.unlockedMaxFloor, 1, 4, 1),
+    unlockedMaxFloor: Math.max(
+      clampFiniteInt(parsed.unlockedMaxFloor, 1, 99, 1),
+      (cleanBestiary.abyssal_overlord ?? 0) >= 1 ? 5 : 1,
+    ),
+    deepestAbyssDepth: Math.max(
+      clampFiniteInt(parsed.deepestAbyssDepth, 0, 99, 0),
+      (cleanBestiary.abyssal_overlord ?? 0) >= 1 ? 4 : 0,
+    ),
+    abyssalKeys: Math.max(
+      clampFiniteInt(parsed.abyssalKeys, 0, 999, 0),
+      parsed.abyssalKeys === undefined && (cleanBestiary.abyssal_overlord ?? 0) >= 1 ? 2 : 0,
+    ),
+    pinnacleClears: {
+      demon_crucible: clampFiniteInt(parsed.pinnacleClears?.demon_crucible, 0, 9999, 0),
+      cinder_labyrinth: clampFiniteInt(parsed.pinnacleClears?.cinder_labyrinth, 0, 9999, 0),
+    },
     cinderlordDefeated: Boolean(parsed.cinderlordDefeated),
     consecrationKarma: clampFiniteInt(parsed.consecrationKarma, 0, 99999, 0),
     fallenGraves: Array.isArray(parsed.fallenGraves)
@@ -855,6 +879,8 @@ export function bankRunLootToDepot(
     runDiscoveredRelics?: string[];
     consecratedCount?: number;
     bossEmbersEarned?: number;
+    abyssalKeysEarned?: number;
+    pinnacleCleared?: PinnacleMode;
     heroName?: string;
     characterProgress?: {
       vocationId: VocationId;
@@ -984,8 +1010,19 @@ export function bankRunLootToDepot(
 
   const unlockedMaxFloor = Math.max(
     depot.unlockedMaxFloor,
-    summary.bossDefeated ? Math.min(4, summary.floorNumber + 1) : summary.floorNumber,
+    summary.bossDefeated ? Math.min(99, summary.floorNumber + 1) : Math.min(99, summary.floorNumber),
   );
+  const deepestAbyssDepth = Math.max(
+    depot.deepestAbyssDepth ?? 0,
+    summary.bossDefeated && summary.floorNumber >= 4 ? summary.floorNumber : 0,
+  );
+  const keysEarned = Math.max(0, Math.floor(options?.abyssalKeysEarned ?? 0));
+  const abyssalKeys = Math.min(999, (depot.abyssalKeys ?? 0) + keysEarned);
+  const prevPinnacle = depot.pinnacleClears ?? { demon_crucible: 0, cinder_labyrinth: 0 };
+  const pinnacleClears: Record<PinnacleMode, number> = {
+    demon_crucible: prevPinnacle.demon_crucible + (options?.pinnacleCleared === 'demon_crucible' ? 1 : 0),
+    cinder_labyrinth: prevPinnacle.cinder_labyrinth + (options?.pinnacleCleared === 'cinder_labyrinth' ? 1 : 0),
+  };
   const cinderlordDefeated = depot.cinderlordDefeated || summary.bossDefeated;
   const consecrationKarma = Math.min(
     99999,
@@ -1037,6 +1074,9 @@ export function bankRunLootToDepot(
     lastVocation: options?.characterProgress?.vocationId ?? summary.vocationId,
     activeBlessings: nextActiveBlessings,
     unlockedMaxFloor,
+    deepestAbyssDepth,
+    abyssalKeys,
+    pinnacleClears,
     cinderlordDefeated,
     consecrationKarma,
     fallenGraves,
@@ -1250,7 +1290,7 @@ export function craftForgeImbuement(
           : `Already active at higher Tier ${IMBUEMENT_TIER_COSTS[existing.tier].roman}`,
     };
   }
-  const safeUnlocked = clampFiniteInt(depot.unlockedMaxFloor, 1, 4, 1);
+  const safeUnlocked = clampFiniteInt(depot.unlockedMaxFloor, 1, 99, 1);
   if (safeUnlocked < cost.minUnlockedFloor) {
     return {
       nextDepot: depot,
@@ -1560,4 +1600,27 @@ export function decodeRecoveryRune(
   } catch {
     return { ok: false, reason: 'Failed to decode Recovery Rune data.' };
   }
+}
+
+/**
+ * Spends Abyssal Seal Keys to unlock a Pinnacle Quest Portal (The Demon Crucible or The Cinder Labyrinth).
+ */
+export function spendAbyssalKeys(
+  depot: DepotState,
+  keyCost: number,
+): { nextDepot: DepotState; ok: boolean; reason?: string } {
+  const held = depot.abyssalKeys ?? 0;
+  if (held < keyCost) {
+    return {
+      nextDepot: depot,
+      ok: false,
+      reason: `Requires ${keyCost} Abyssal Seal Key${keyCost > 1 ? 's' : ''} (slay Floor -4, Endless, Terrorized, or Sealed Bosses).`,
+    };
+  }
+  const nextDepot: DepotState = {
+    ...depot,
+    abyssalKeys: Math.max(0, held - keyCost),
+  };
+  saveDepot(nextDepot);
+  return { nextDepot, ok: true };
 }

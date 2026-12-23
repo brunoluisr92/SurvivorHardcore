@@ -1,5 +1,6 @@
 import { getBestiaryRareLootMult } from '../data/bestiary';
 import { getWaypointStartLevel } from '../data/blessings';
+import { buildPinnacleFloorDef } from '../data/endgame';
 import { getFloorDef } from '../data/floors';
 import {
   getBossEmberDropCount,
@@ -14,7 +15,7 @@ import {
   type HauntedGhostTrail,
 } from '../data/gauntlet';
 import type { FallenHeroGrave } from '../data/graves';
-import { canVocationEquip, getItemDef, pickSmartBiasedRelic } from '../data/items';
+import { canVocationEquip, getClassUniqueIds, getItemDef, pickSmartBiasedRelic } from '../data/items';
 import type { MasteryTierLevel } from '../data/masteries';
 import { getMonsterDef } from '../data/monsters';
 import { computeSealModifiers, sanitizeSeals } from '../data/seals';
@@ -26,6 +27,7 @@ import type {
   Direction4,
   EquipmentSlot,
   FloorDef,
+  PinnacleMode,
   UpgradeDef,
   VocationId,
 } from '../data/types';
@@ -54,7 +56,9 @@ import {
   handleCursedGuardianKilled,
   handleTombstoneGuardianKilled,
   spawnBossBell,
+  spawnCinderLabyrinthSeals,
   spawnCrackedWaygate,
+  spawnDescentShrine,
   spawnFloorProps,
   tryBreakBarrelsInArea,
   tryInteractNearestProp,
@@ -69,6 +73,7 @@ import type {
   DelayedHazardEntity,
   DungeonPropEntity,
   EliteAffix,
+  GreedAltarState,
   GroundFieldEntity,
   InputFrame,
   InventoryStack,
@@ -126,6 +131,10 @@ export interface RunStartOptions {
   };
   /** Up to 3 Haunted Ghost trails to display inside a Daily Sunken Gauntlet run */
   hauntedGhosts?: HauntedGhostTrail[];
+  /** True when entering the currently Rotating Terrorized Biome (+45% Unique & Key odds, scaled threat!) */
+  terrorized?: boolean;
+  /** Optional Pinnacle Quest Portal mode ('demon_crucible' or 'cinder_labyrinth') */
+  pinnacleMode?: PinnacleMode;
 }
 
 export function computeXpToNext(level: number, vocationId: VocationId): number {
@@ -197,6 +206,29 @@ export class GameSimulation {
   lastLevelManaGain = 0;
   killerName = '';
   protectedByAoL = false;
+  /** Rotating Terrorized Biome state for this run */
+  isTerrorized = false;
+  /** Active Pinnacle Quest Portal mode (if any) */
+  pinnacleMode?: PinnacleMode;
+  pinnacleCleared?: PinnacleMode;
+  abyssalKeysEarned = 0;
+  labyrinthSealsLit = 0;
+  /** 3 Build-Defining Class Uniques offered upon clearing The Demon Crucible */
+  pinnacleRewardChoices: string[] = [];
+  /** Double-or-Nothing Ultimatum Extraction Greed Altar state */
+  greedAltar: GreedAltarState = {
+    active: false,
+    completed: false,
+    centerX: 0,
+    centerY: 0,
+    radius: 260,
+    maxRadius: 260,
+    remaining: 0,
+    duration: 35,
+    waveTimer: 0,
+    burnTickTimer: 0,
+  };
+  private backspawnTimer = 25;
 
   private waveSpawnTimer = 0.6;
   private eliteSpawnTimer = 32;
@@ -258,8 +290,18 @@ export class GameSimulation {
     this.consecrationKarma = Math.max(0, Math.floor(options.consecrationKarma ?? 0));
     this.gauntletMeta = options.gauntletMeta ? { ...options.gauntletMeta } : undefined;
     this.activeSeals = sanitizeSeals(options.activeSeals);
+    this.isTerrorized = Boolean(options.terrorized) && !options.gauntletMeta && !options.pinnacleMode;
+    this.pinnacleMode = options.pinnacleMode;
     const sealMods = computeSealModifiers(this.activeSeals);
-    this.floor = getFloorDef(options.floorNumber ?? 1);
+    this.floor = options.pinnacleMode
+      ? buildPinnacleFloorDef(options.pinnacleMode)
+      : getFloorDef(options.floorNumber ?? 1);
+    this.backspawnTimer =
+      options.pinnacleMode === 'cinder_labyrinth'
+        ? 20
+        : sealMods.backspawnInterval > 0
+          ? sealMods.backspawnInterval
+          : 25;
     const mapSeed = this.rng.int(1, 0x7fffffff);
     this.map = new DungeonMap(this.floor, mapSeed);
     this.eliteSpawnTimer = (this.floor.floorNumber >= 3 ? 28 : 34) / sealMods.eliteRateMult;
@@ -437,7 +479,29 @@ export class GameSimulation {
     this.player.arcaneBarrierMax = initialStats.arcaneBarrierCap;
     this.player.arcaneBarrier = initialStats.hasEquipmentMagicShield ? initialStats.arcaneBarrierCap : 0;
 
-    spawnFloorProps(this);
+    if (this.pinnacleMode === 'demon_crucible') {
+      // Handcrafted 6x6 Killbox: immediately awaken 4 Abyssal Demon Lords at the 4 corners!
+      this.bossSpawned = true;
+      const anchors = this.map.spawnAnchors;
+      for (let i = 0; i < 4; i++) {
+        const pt = anchors[i % anchors.length] ?? center;
+        const lord = this.spawnMonster('abyssal_overlord', pt.x, pt.y);
+        lord.maxHp = Math.round(lord.maxHp * 0.42);
+        lord.hp = lord.maxHp;
+        lord.phasePatternCooldown = 3.2 + i * 1.1;
+      }
+      this.emit({
+        type: 'boss_spawned',
+        monsterId: 'abyssal_overlord',
+        name: 'FOUR ABYSSAL DEMON LORDS',
+        announcement: 'THE DEMON CRUCIBLE SEALS SHUT! Slay all 4 Demon Lords inside the 6×6 iron killbox!',
+      });
+    } else if (this.pinnacleMode === 'cinder_labyrinth') {
+      spawnFloorProps(this);
+      spawnCinderLabyrinthSeals(this);
+    } else {
+      spawnFloorProps(this);
+    }
 
     // Populate up to 3 Haunted Ghosts in Daily Sunken Gauntlet (online/personal + deterministic Ashgate pace-setters!)
     if (this.gauntletMeta) {
@@ -735,8 +799,9 @@ export class GameSimulation {
     // 9. Corpses & tight-proximity loot pickup
     this.updateCorpsesAndLoot(dt);
 
-    // 10. Wave Director & Demodras Raid Boss
+    // 10. Wave Director, Greed Altar & Raid Boss
     this.updateWaveDirector(dt);
+    this.updateGreedAltar(dt);
 
     // 11. Record compact 4 Hz Haunted Ghost trail during Daily Sunken Gauntlet runs
     if (this.gauntletMeta) {
@@ -1410,9 +1475,8 @@ export class GameSimulation {
 
       // Tick monster statuses (Burn, Poison, Haste, Chill, Paralyze/Stun, etc.)
       const sealMods = computeSealModifiers(this.activeSeals);
-      let speedMult = 1;
+      let speedMult = 1 + sealMods.monsterSpeedBonus;
       if (m.eliteAffix === 'hasted') speedMult += 0.3;
-      if (m.eliteAffix && sealMods.eliteSpeedBonus > 0) speedMult += sealMods.eliteSpeedBonus;
       if (m.isBoss && m.bossPhase === 2) speedMult += 0.18;
       let isStunned = false;
       for (let s = m.statuses.length - 1; s >= 0; s--) {
@@ -1839,10 +1903,11 @@ export class GameSimulation {
         (m.isBoss && m.bossPhase === 2 ? 1.15 : 1.0);
       const raw = Math.round(this.rng.range(atk.minDamage, atk.maxDamage) * dmgScale);
       const attackNoun = isArrow ? 'Bolt' : isEnergy ? 'Arcane Orb' : 'Fireball';
-      // Predictive Lead-Aim (Milestone 6.0A): punishes lazy circular kiting by leading player velocity (45%–72%)!
+      // Predictive Lead-Aim (Milestone 6.0A/B): punishes lazy circular kiting (80% under Seal of the Hunter!)
       const curDist = Math.hypot(p.x - m.x, p.y - m.y);
       const travelTime = Math.min(0.85, curDist / Math.max(1, speed));
-      const leadFactor = Math.min(0.72, 0.45 + (this.floor.floorNumber - 1) * 0.08);
+      const baseLead = Math.min(0.72, 0.45 + (this.floor.floorNumber - 1) * 0.08);
+      const leadFactor = Math.max(baseLead, computeSealModifiers(this.activeSeals).leadAimFloor);
       const leadX = p.x + p.vx * travelTime * leadFactor;
       const leadY = p.y + p.vy * travelTime * leadFactor;
       const fireAngle = Math.atan2(leadY - m.y, leadX - m.x);
@@ -1868,7 +1933,7 @@ export class GameSimulation {
       const dx = p.x - m.x;
       const dy = p.y - m.y;
       if (Math.hypot(dx, dy) <= atk.range + 35 && this.map.hasLineOfSight(m.x, m.y, p.x, p.y)) {
-        const drain = Math.round(this.rng.range(atk.minDamage, atk.maxDamage));
+        const drain = Math.round(this.rng.range(atk.minDamage, atk.maxDamage) * this.getVeteranDamageScale());
         applyManaDrainToPlayer(this, drain, def.name);
         if (atk.appliesStatus) {
           applyStatus(
@@ -1923,7 +1988,7 @@ export class GameSimulation {
         y: telegraph.targetY,
         radius: atk.spread,
         element: atk.element,
-        damagePerTick: Math.round(this.rng.range(atk.minDamage, atk.maxDamage)),
+        damagePerTick: Math.round(this.rng.range(atk.minDamage, atk.maxDamage) * this.getVeteranDamageScale()),
         tickInterval: 0.75,
         tickTimer: 0.05,
         remaining: 5.5,
@@ -2429,7 +2494,7 @@ export class GameSimulation {
             vx: Math.cos(a) * 168,
             vy: Math.sin(a) * 168,
             radius: 10,
-            damage: 44,
+            damage: Math.round(44 * this.getVeteranDamageScale()),
             element: 'death',
             remainingDist: 380,
             colorHex: '#a855f7',
@@ -2560,6 +2625,19 @@ export class GameSimulation {
         const a = this.rng.range(0, Math.PI * 2);
         this.spawnMonster(minionId, boss.x + Math.cos(a) * 56, boss.y + Math.sin(a) * 56);
       }
+    }
+    // Seal of the Enraged Sovereign: Bosses summon an Elite Champion bodyguard on Phase II!
+    if (computeSealModifiers(this.activeSeals).bossEliteGuard && this.monsters.length < 65) {
+      const guardId =
+        boss.defId === 'cinderlord'
+          ? 'dragon'
+          : boss.defId === 'arch_lich'
+            ? 'vampire'
+            : boss.defId === 'pyre_wyrm'
+              ? 'magma_elemental'
+              : 'hellhound';
+      const a = this.rng.range(0, Math.PI * 2);
+      this.spawnEliteMonster(guardId, boss.x + Math.cos(a) * 72, boss.y + Math.sin(a) * 72, 'hasted');
     }
 
     // Immediately prime the signature Phase II telegraphed arena pattern!
@@ -2903,8 +2981,11 @@ export class GameSimulation {
 
     for (const entry of def.lootTable) {
       if (
-        sealMods.blockManaPotDrops &&
-        (entry.itemId === 'mana_potion' || entry.itemId === 'strong_mana_potion')
+        sealMods.blockRegularPotDrops &&
+        (entry.itemId === 'health_potion' ||
+          entry.itemId === 'strong_health_potion' ||
+          entry.itemId === 'mana_potion' ||
+          entry.itemId === 'strong_mana_potion')
       ) {
         continue;
       }
@@ -2914,7 +2995,9 @@ export class GameSimulation {
         itemDef.rarity === 'rare' ||
         itemDef.rarity === 'epic' ||
         itemDef.rarity === 'legendary';
-      const chance = isRare ? Math.min(0.98, entry.chance * rareLootMult) : entry.chance;
+      const terrorMult = this.isTerrorized ? 1.45 : 1.0;
+      const depthUniqueMult = this.floor.floorNumber >= 5 ? 1 + (this.floor.floorNumber - 4) * 0.2 : 1.0;
+      const chance = isRare ? Math.min(0.98, entry.chance * rareLootMult * terrorMult * depthUniqueMult) : entry.chance;
       if (!this.rng.chance(chance)) continue;
       const count = this.rng.int(entry.minCount, entry.maxCount);
 
@@ -3039,8 +3122,54 @@ export class GameSimulation {
       handleTombstoneGuardianKilled(this, m.tombstonePropId);
     }
 
-    // Check Boss victory -> award Boss Embers (+1 Ironman Delve Streak bonus on Floor -3/-4+) & open Shrine!
+    // Check Boss victory -> Pinnacle rewards, Abyssal Seal Keys, Boss Embers & unmistakable in-world Sanctuary Guide Portal!
     if (def.isBoss) {
+      if (this.pinnacleMode === 'demon_crucible') {
+        const remainingLords = this.monsters.some((other) => other.id !== m.id && other.isBoss && other.hp > 0);
+        if (!remainingLords) {
+          this.bossDefeated = true;
+          this.pinnacleCleared = 'demon_crucible';
+          this.bossEmbersEarned += 2;
+          // Roll 3 distinct Build-Defining Class Uniques (prioritizing active vocation!)
+          const ownUniques = getClassUniqueIds(p.vocationId);
+          const allUniques = getClassUniqueIds();
+          const pool = ownUniques.length >= 3 ? [...ownUniques] : [...allUniques];
+          const picks: string[] = [];
+          while (picks.length < 3 && pool.length > 0) {
+            const idx = this.rng.int(0, pool.length - 1);
+            picks.push(pool.splice(idx, 1)[0]!);
+          }
+          this.pinnacleRewardChoices = picks;
+          this.phase = 'pinnacle_reward';
+          this.emit({
+            type: 'server_log',
+            tone: 'raid',
+            text: 'THE DEMON CRUCIBLE CONQUERED! Claim 1 of 3 Build-Defining Class Uniques + "Crucible Champion" Title!',
+          });
+          this.emit({ type: 'floor_cleared', floorNumber: this.floor.floorNumber });
+        }
+        return;
+      }
+
+      if (this.pinnacleMode === 'cinder_labyrinth') {
+        this.bossDefeated = true;
+        this.pinnacleCleared = 'cinder_labyrinth';
+        this.bossEmbersEarned += 3;
+        const uniquePool = getClassUniqueIds();
+        const uniqueId = pickSmartBiasedRelic(uniquePool, p.vocationId, () => this.rng.next(), 0.75);
+        this.spawnLootDrop(m.x, m.y, uniqueId, 1, false);
+        this.emit({ type: 'loot_dropped', itemId: uniqueId, isRare: true, x: m.x, y: m.y });
+        spawnDescentShrine(this, m.x, m.y);
+        this.emit({
+          type: 'server_log',
+          tone: 'raid',
+          text: 'THE CINDER LABYRINTH CONQUERED! +3 Boss Embers, guaranteed Class Unique & "Labyrinth Conqueror" Title — enter the Sanctuary Portal!',
+        });
+        this.emit({ type: 'floor_cleared', floorNumber: this.floor.floorNumber });
+        return;
+      }
+
+      // Standard / Terrorized / Endless Abyssal Depths Boss kill
       this.bossDefeated = true;
       const baseEmbers = this.gauntletMeta ? 0 : getBossEmberDropCount(this.floor.floorNumber);
       const streakBonus =
@@ -3049,15 +3178,43 @@ export class GameSimulation {
       if (embers > 0) {
         this.bossEmbersEarned += embers;
       }
+
+      // Award Abyssal Seal Keys (Guaranteed on Floor -4 & Endless -5+; 45% Terrorized; +14%/Seal!)
+      let keysGained = 0;
+      if (!this.gauntletMeta) {
+        if (this.floor.floorNumber >= 4) {
+          keysGained += 1;
+        } else {
+          const keyChance = (this.isTerrorized ? 0.45 : 0.12) + sealMods.keyDropBonus;
+          if (this.rng.chance(Math.min(0.95, keyChance))) keysGained += 1;
+        }
+      }
+      if (keysGained > 0) {
+        this.abyssalKeysEarned += keysGained;
+      }
+
+      // On Endless Depth -5+ or Terrorized Boss kills, bonus guaranteed smart-biased Unique/Relic roll!
+      if (!this.gauntletMeta && (this.floor.floorNumber >= 5 || this.isTerrorized)) {
+        const uniquePool = getClassUniqueIds();
+        const bonusUniqueChance = this.floor.floorNumber >= 5
+          ? Math.min(0.9, 0.35 + (this.floor.floorNumber - 5) * 0.15)
+          : 0.32;
+        if (this.rng.chance(bonusUniqueChance)) {
+          const uid = pickSmartBiasedRelic(uniquePool, p.vocationId, () => this.rng.next(), 0.65);
+          this.spawnLootDrop(m.x + 18, m.y - 12, uid, 1, false);
+          this.emit({ type: 'loot_dropped', itemId: uid, isRare: true, x: m.x + 18, y: m.y - 12 });
+        }
+      }
+
+      // Spawn the unmistakable glowing Sanctuary Guide Portal right in the cleared chamber!
+      spawnDescentShrine(this, m.x, m.y);
+
       this.emit({
         type: 'server_log',
         tone: 'raid',
-        text:
-          embers > 0
-            ? `${def.name} has been slain! +${embers} Boss Ember${embers > 1 ? 's' : ''}${
-                streakBonus > 0 ? ' (incl. +1 Delve Streak Bonus!)' : ''
-              } claimed for the Temple Forge — collect your loot!`
-            : `${def.name} has been slain! The Sanctuary Shrine is open — collect your loot!`,
+        text: `${def.name} slain!${embers > 0 ? ` +${embers} Boss Ember${embers > 1 ? 's' : ''}` : ''}${
+          keysGained > 0 ? ` • +${keysGained} Abyssal Seal Key!` : ''
+        } Walk into the glowing Sanctuary Guide Portal to Extract, Ignite Greed Altar, or Descend!`,
       });
       this.emit({ type: 'floor_cleared', floorNumber: this.floor.floorNumber });
     }
@@ -3501,16 +3658,57 @@ export class GameSimulation {
       }
     }
 
-    // Spawn Blood Bell after 90s OR 35 floor kills (prevents 45s boss-rush skipping the entire floor's waves!)
-    if (!this.bossSpawned && !this.bossBellSpawned && (this.floorTime >= 90 || (this.player.killsThisFloor ?? 0) >= 35)) {
+    // Demon Crucible 6x6 Killbox has no regular wave spawns — pure 4-Lord fight!
+    if (this.pinnacleMode === 'demon_crucible') return;
+
+    // Spawn Blood Bell after 90s OR 35 floor kills (skipped in Cinder Labyrinth where 4 Blood Seals summon Uber Overlord!)
+    if (
+      !this.pinnacleMode &&
+      !this.bossSpawned &&
+      !this.bossBellSpawned &&
+      (this.floorTime >= 90 || (this.player.killsThisFloor ?? 0) >= 35)
+    ) {
       this.bossBellSpawned = true;
       spawnBossBell(this);
     }
 
-    // Spawn Cracked Waygate at 90s on normal runs (5s noisy early extraction valve!)
-    if (!this.gauntletMeta && !this.bossDefeated && !this.waygateSpawned && this.floorTime >= 90) {
+    // Spawn Cracked Waygate at 90s on normal runs (5s/9s noisy early extraction valve!)
+    if (!this.gauntletMeta && !this.pinnacleMode && !this.bossDefeated && !this.waygateSpawned && this.floorTime >= 90) {
       this.waygateSpawned = true;
       spawnCrackedWaygate(this);
+    }
+
+    // Seal of Backspawn & Cinder Labyrinth: ambush a flanking Punisher pack behind player's movement vector!
+    const sealModsBack = computeSealModifiers(this.activeSeals);
+    const backspawnPeriod =
+      this.pinnacleMode === 'cinder_labyrinth' ? 20 : sealModsBack.backspawnInterval;
+    if (!this.bossDefeated && backspawnPeriod > 0) {
+      this.backspawnTimer -= dt;
+      if (this.backspawnTimer <= 0 && this.monsters.length < 52) {
+        this.backspawnTimer = backspawnPeriod;
+        const moveAng =
+          Math.hypot(this.player.vx, this.player.vy) > 10
+            ? Math.atan2(this.player.vy, this.player.vx)
+            : this.player.aimAngle;
+        const behindAng = moveAng + Math.PI;
+        for (let k = 0; k < 2; k++) {
+          const ang = behindAng + (k === 0 ? -0.35 : 0.35);
+          const pt = this.map.snapToOpenPosition(
+            this.player.x + Math.cos(ang) * 165,
+            this.player.y + Math.sin(ang) * 165,
+            18,
+          );
+          const mId = this.rollWeightedMonster(wave.weights);
+          const spawned = this.spawnMonster(mId, pt.x, pt.y);
+          spawned.packRole = 'punisher';
+          spawned.flankAngleOffset = k === 0 ? 0.52 : -0.52;
+        }
+        this.emit({
+          type: 'server_log',
+          tone: 'danger',
+          text: 'BACKSPAWN AMBUSH! Flanking Punishers emerge right behind your corridor!',
+        });
+      }
     }
 
     // Spawn Raid Boss at floor climax
@@ -3650,21 +3848,164 @@ export class GameSimulation {
     }
   }
 
-  /** Veteran Threat Floor (M6.0A): prevents Lv.16–20 heroes from 5-second-melting Floors -1..-4 */
+  /** Veteran Threat Floor + Rotating Terrorized Biome + Endless Depth (-5+) Scaling */
   getVeteranHpScale(): number {
-    const floorMult = this.floor.floorNumber <= 4 ? 1.0 : 1 + (this.floor.floorNumber - 4) * 0.25;
+    const depthMult = this.floor.floorNumber <= 4 ? 1.0 : 1 + (this.floor.floorNumber - 4) * 0.28;
     const parLevel =
       this.floor.floorNumber === 1 ? 6 : this.floor.floorNumber === 2 ? 10 : this.floor.floorNumber === 3 ? 13 : 16;
     const overLevels = Math.max(0, this.player.level - parLevel);
-    return floorMult * (1 + overLevels * 0.04);
+    const terrorMult = this.isTerrorized ? 1.28 : 1.0;
+    return depthMult * terrorMult * (1 + overLevels * 0.06);
   }
 
   getVeteranDamageScale(): number {
-    const floorMult = this.floor.floorNumber <= 4 ? 1.0 : 1 + (this.floor.floorNumber - 4) * 0.15;
+    const depthMult = this.floor.floorNumber <= 4 ? 1.0 : 1 + (this.floor.floorNumber - 4) * 0.18;
     const parLevel =
       this.floor.floorNumber === 1 ? 6 : this.floor.floorNumber === 2 ? 10 : this.floor.floorNumber === 3 ? 13 : 16;
     const overLevels = Math.max(0, this.player.level - parLevel);
-    return floorMult * (1 + overLevels * 0.03);
+    const terrorMult = this.isTerrorized ? 1.2 : 1.0;
+    return depthMult * terrorMult * (1 + overLevels * 0.05);
+  }
+
+  /** Called by Cinder Labyrinth Blood Seals; lighting all 4 unleashes the Uber Overlord! */
+  handleLabyrinthSealLit(): void {
+    this.labyrinthSealsLit += 1;
+    const remaining = Math.max(0, 4 - this.labyrinthSealsLit);
+    if (remaining > 0) {
+      this.emit({
+        type: 'server_log',
+        tone: 'raid',
+        text: `BLOOD SEAL ${this.labyrinthSealsLit}/4 IGNITED! ${remaining} seal${remaining > 1 ? 's' : ''} remaining to awaken the Uber Overlord!`,
+      });
+      // Immediately ambush with an Elite Champion!
+      const pt = this.pickFarSpawnAnchor();
+      this.spawnEliteMonster('hellhound', pt.x, pt.y, 'hasted');
+    } else if (!this.bossSpawned) {
+      this.bossSpawned = true;
+      const center = this.map.getCenterPx();
+      const uber = this.spawnMonster('abyssal_overlord', center.x, center.y);
+      uber.maxHp = Math.round(uber.maxHp * 1.65);
+      uber.hp = uber.maxHp;
+      this.emit({
+        type: 'boss_spawned',
+        monsterId: 'abyssal_overlord',
+        name: 'UBER ABYSSAL OVERLORD',
+        announcement: 'ALL 4 BLOOD SEALS IGNITED — THE UBER ABYSSAL OVERLORD AWAKENS!',
+      });
+    }
+  }
+
+  /** Double-or-Nothing Ultimatum Extraction Greed Altar (35s shrinking crimson ring!) */
+  igniteGreedAltar(): boolean {
+    if (!this.bossDefeated || this.greedAltar.active || this.greedAltar.completed || this.gauntletMeta || this.pinnacleMode) {
+      return false;
+    }
+    const center = this.map.getCenterPx();
+    this.player.x = center.x;
+    this.player.y = center.y;
+    this.greedAltar = {
+      active: true,
+      completed: false,
+      centerX: center.x,
+      centerY: center.y,
+      radius: 260,
+      maxRadius: 260,
+      remaining: 35,
+      duration: 35,
+      waveTimer: 7.5,
+      burnTickTimer: 0.5,
+    };
+    this.phase = 'playing';
+    // Immediate Double-Elite ambush inside the crimson blood-ring!
+    const elitePool =
+      this.floor.floorNumber >= 4
+        ? ['hellhound', 'shadow_warlock']
+        : this.floor.floorNumber === 3
+          ? ['magma_elemental', 'venom_wyvern']
+          : this.floor.floorNumber === 2
+            ? ['vampire', 'banshee']
+            : ['dragon', 'giant_spider'];
+    const affixes: EliteAffix[] = ['hasted', 'vampiric', 'molten', 'arcane_ward'];
+    for (let i = 0; i < 2; i++) {
+      const a = (i * Math.PI) + this.rng.range(-0.4, 0.4);
+      const pt = this.map.snapToOpenPosition(center.x + Math.cos(a) * 165, center.y + Math.sin(a) * 165, 22);
+      this.spawnEliteMonster(elitePool[i % elitePool.length]!, pt.x, pt.y, this.rng.pick(affixes));
+    }
+    this.emit({
+      type: 'server_log',
+      tone: 'danger',
+      text: 'GREED ALTAR IGNITED (DOUBLE OR NOTHING)! Survive 35s inside the shrinking blood-ring for a Guaranteed Class Unique + Boss Key + 2× Gold!',
+    });
+    return true;
+  }
+
+  private updateGreedAltar(dt: number): void {
+    const ga = this.greedAltar;
+    if (!ga.active || this.phase !== 'playing') return;
+    ga.remaining = Math.max(0, ga.remaining - dt);
+    const frac = ga.remaining / Math.max(1, ga.duration);
+    ga.radius = Math.round(155 + (ga.maxRadius - 155) * frac);
+
+    // Punish stepping outside the crimson Ultimatum circle!
+    const dist = Math.hypot(this.player.x - ga.centerX, this.player.y - ga.centerY);
+    if (dist > ga.radius) {
+      ga.burnTickTimer -= dt;
+      if (ga.burnTickTimer <= 0) {
+        ga.burnTickTimer = 0.5;
+        applyDamageToPlayer(this, 24, 'fire', false, 'Greed Ring Boundary', undefined, true);
+      }
+    }
+
+    // Periodic Greed reinforcements every 8s
+    ga.waveTimer -= dt;
+    if (ga.waveTimer <= 0 && ga.remaining > 4 && this.monsters.length < 18) {
+      ga.waveTimer = 8.0;
+      const pool = this.floor.waves[Math.max(0, this.floor.waves.length - 2)]?.weights ?? [];
+      for (let i = 0; i < 3; i++) {
+        const a = this.rng.range(0, Math.PI * 2);
+        const pt = this.map.snapToOpenPosition(
+          ga.centerX + Math.cos(a) * Math.min(ga.radius - 16, 170),
+          ga.centerY + Math.sin(a) * Math.min(ga.radius - 16, 170),
+          18,
+        );
+        const mId = pool.length > 0 ? this.rollWeightedMonster(pool) : 'hellhound';
+        const m = this.spawnMonster(mId, pt.x, pt.y);
+        m.packRole = 'punisher';
+        m.flankAngleOffset = i % 2 === 0 ? 0.45 : -0.45;
+      }
+    }
+
+    // VICTORY! Survive all 35 seconds -> Double Gold + Guaranteed Class Unique + Abyssal Seal Key!
+    if (ga.remaining <= 0) {
+      ga.active = false;
+      ga.completed = true;
+      this.monsters = [];
+      this.projectiles = [];
+      const bonusGold = Math.max(250, this.player.gold);
+      this.player.gold += bonusGold;
+      this.abyssalKeysEarned += 1;
+      const uniquePool = getClassUniqueIds();
+      const uniqueId = pickSmartBiasedRelic(uniquePool, this.player.vocationId, () => this.rng.next(), 0.7);
+      addBackpackItem(this, uniqueId, 1);
+      this.runDiscoveredRelics.add(uniqueId);
+      const uDef = getItemDef(uniqueId);
+      this.emit({
+        type: 'server_log',
+        tone: 'loot',
+        text: `GREED ALTAR CONQUERED! +${bonusGold} Bonus Gold, +1 Abyssal Seal Key & Guaranteed Unique: ${uDef?.name ?? uniqueId}!`,
+      });
+      this.openShrine();
+    }
+  }
+
+  /** Claims 1 of 3 Build-Defining Class Uniques after conquering The Demon Crucible & extracts safely! */
+  claimPinnacleUnique(itemId: string): boolean {
+    if (this.phase !== 'pinnacle_reward' || !this.pinnacleRewardChoices.includes(itemId)) return false;
+    addBackpackItem(this, itemId, 1);
+    this.runDiscoveredRelics.add(itemId);
+    this.pinnacleRewardChoices = [];
+    this.phase = 'extracted';
+    return true;
   }
 
   private rollWeightedMonster(weights: Array<{ monsterId: string; weight: number }>): string {
@@ -3690,7 +4031,8 @@ export class GameSimulation {
     const def = getMonsterDef(defId);
     const pos = { x, y };
     this.map.resolveCircleCollision(pos, def.radius);
-    const hpScale = this.getVeteranHpScale();
+    const hpScale =
+      this.getVeteranHpScale() * (def.isBoss ? computeSealModifiers(this.activeSeals).bossHpMult : 1.0);
     const scaledMaxHp = Math.round(def.maxHp * hpScale);
     const entity: MonsterEntity = {
       id: this.nextEntityId++,
@@ -3818,17 +4160,10 @@ export class GameSimulation {
     }
     const sealMods = computeSealModifiers(this.activeSeals);
     const nextFloorNum = this.floor.floorNumber + 1;
-    const baseNext = getFloorDef(nextFloorNum);
-    this.floor =
-      nextFloorNum <= 4
-        ? { ...baseNext }
-        : {
-            ...baseNext,
-            floorNumber: nextFloorNum,
-            name: `Abyssal Depths -${nextFloorNum}`,
-            subtitle: `Floor -${nextFloorNum} — Endless Hardcore Descent`,
-            bossSpawnTime: 165,
-          };
+    this.floor = getFloorDef(nextFloorNum);
+    this.isTerrorized = false;
+    this.greedAltar.active = false;
+    this.greedAltar.completed = false;
     const mapSeed = this.rng.int(1, 0x7fffffff);
     this.map = new DungeonMap(this.floor, mapSeed);
     const center = this.map.getCenterPx();
@@ -3844,7 +4179,29 @@ export class GameSimulation {
     this.pendingTombstonePropId = null;
     this.corpses = [];
     this.lootDrops = [];
-    spawnFloorProps(this);
+    if (this.pinnacleMode === 'demon_crucible') {
+      // Handcrafted 6x6 Killbox: immediately awaken 4 Abyssal Demon Lords at the 4 corners!
+      this.bossSpawned = true;
+      const anchors = this.map.spawnAnchors;
+      for (let i = 0; i < 4; i++) {
+        const pt = anchors[i % anchors.length] ?? center;
+        const lord = this.spawnMonster('abyssal_overlord', pt.x, pt.y);
+        lord.maxHp = Math.round(lord.maxHp * 0.42);
+        lord.hp = lord.maxHp;
+        lord.phasePatternCooldown = 3.2 + i * 1.1;
+      }
+      this.emit({
+        type: 'boss_spawned',
+        monsterId: 'abyssal_overlord',
+        name: 'FOUR ABYSSAL DEMON LORDS',
+        announcement: 'THE DEMON CRUCIBLE SEALS SHUT! Slay all 4 Demon Lords inside the 6×6 iron killbox!',
+      });
+    } else if (this.pinnacleMode === 'cinder_labyrinth') {
+      spawnFloorProps(this);
+      spawnCinderLabyrinthSeals(this);
+    } else {
+      spawnFloorProps(this);
+    }
     this.delveStreak += 1;
     this.floorTime = 0;
     this.eliteSpawnTimer = (this.floor.floorNumber >= 3 ? 28 : 34) / sealMods.eliteRateMult;

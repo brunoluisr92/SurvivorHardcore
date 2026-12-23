@@ -49,7 +49,47 @@ export class DungeonMap {
     this.seed = (seed ?? floor.floorNumber * 2654435761) >>> 0;
     this.tiles = new Uint8Array(this.widthTiles * this.heightTiles);
     this.tempWallGrid = new Uint8Array(this.widthTiles * this.heightTiles);
-    this.generateBiomeLayout(floor.biome, this.seed);
+    if (floor.id === 'pinnacle_demon_crucible') {
+      this.generateDemonCrucibleLayout();
+    } else {
+      this.generateBiomeLayout(floor.biome, this.seed);
+    }
+  }
+
+  /**
+   * Handcrafted 6×6-tile no-kite iron chamber (The Demon Crucible — Classic Tibia Tribute).
+   * Thick solid perimeter walls leave an exact 6×6 inner killbox with zero kite corridors!
+   */
+  private generateDemonCrucibleLayout(): void {
+    const w = this.widthTiles;
+    const h = this.heightTiles;
+    const cx = Math.floor(w / 2);
+    const cy = Math.floor(h / 2);
+    // Fill entire map with solid obsidian walls, then carve an exact 6×6 open inner chamber!
+    this.tiles.fill(TILE_WALL);
+    for (let dy = -3; dy < 3; dy++) {
+      for (let dx = -3; dx < 3; dx++) {
+        const tx = cx + dx;
+        const ty = cy + dy;
+        this.tiles[this.idx(tx, ty)] = (dx + dy) % 2 === 0 ? TILE_FLOOR : TILE_GRATE;
+      }
+    }
+    const ts = this.tileSize;
+    const corners: Array<[number, number]> = [
+      [cx - 3, cy - 3],
+      [cx + 2, cy - 3],
+      [cx - 3, cy + 2],
+      [cx + 2, cy + 2],
+    ];
+    for (const [tx, ty] of corners) {
+      this.torches.push({
+        x: (tx + 0.5) * ts,
+        y: (ty + 0.5) * ts,
+        radius: 170,
+        flickerPhase: tx * 0.7 + ty * 1.1,
+      });
+      this.spawnAnchors.push({ x: (tx + 0.5) * ts, y: (ty + 0.5) * ts });
+    }
   }
 
   private idx(tx: number, ty: number): number {

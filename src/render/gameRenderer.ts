@@ -143,6 +143,8 @@ export class GameRenderer {
   private lightCtx: CanvasRenderingContext2D;
   private lightSprite: Sprite;
   private lightScale = 0.25;
+  private beaconGraphics = new Graphics();
+  private beaconLabel: Text;
 
   // Cached entity visuals to prevent per-frame allocations
   private playerSprite!: Sprite;
@@ -249,6 +251,20 @@ export class GameRenderer {
 
     this.app.stage.addChild(this.worldRoot);
     this.app.stage.addChild(this.lightSprite);
+    this.beaconLabel = new Text({
+      text: 'SANCTUARY GUIDE',
+      style: new TextStyle({
+        fontFamily: 'Cinzel, Georgia, serif',
+        fontSize: 10.5,
+        fontWeight: '700',
+        fill: '#FEF08A',
+        stroke: { color: '#09070c', width: 3.4 },
+      }),
+    });
+    this.beaconLabel.anchor.set(0.5);
+    this.beaconLabel.visible = false;
+    this.app.stage.addChild(this.beaconGraphics);
+    this.app.stage.addChild(this.beaconLabel);
   }
 
   private static createSoftGlowTexture(): Texture {
@@ -2233,6 +2249,9 @@ export class GameRenderer {
 
     // 5. Render Dynamic Dungeon Darkness + Flickering Torches + utevo lux
     this.renderLighting(sim);
+
+    // 6. Render Screen-Space Golden Sanctuary Guide / Blood Seal Edge Beacons (above darkness!)
+    this.renderObjectiveBeacons(sim);
   }
 
   private renderDecals(sim: GameSimulation): void {
@@ -2423,6 +2442,25 @@ export class GameRenderer {
   private renderTelegraphsAndCastCircles(sim: GameSimulation, dt: number): void {
     const g = this.telegraphGraphics;
     g.clear();
+
+    // Double-or-Nothing Extraction Greed Altar: Shrinking Crimson Blood Ring!
+    if (sim.greedAltar.active) {
+      const ga = sim.greedAltar;
+      const pulse = this.reducedMotion ? 0.9 : 0.72 + Math.sin(sim.elapsedTime * 14) * 0.28;
+      const dist = Math.hypot(sim.player.x - ga.centerX, sim.player.y - ga.centerY);
+      const outside = dist > ga.radius;
+
+      // Translucent crimson aura band just outside the safe ring so boundary is unmistakable
+      g.circle(ga.centerX, ga.centerY, ga.radius + 26);
+      g.stroke({ color: 0x991b1b, width: 48, alpha: outside ? 0.34 : 0.16 });
+
+      // Crisp inner safe zone fill + glowing crimson-gold perimeter
+      g.circle(ga.centerX, ga.centerY, ga.radius);
+      g.fill({ color: outside ? 0x7f1d1d : 0xd4a857, alpha: outside ? 0.12 : 0.05 });
+      g.stroke({ color: outside ? 0xef4444 : 0xfbbf24, width: 3.4, alpha: 0.95 * pulse });
+      g.circle(ga.centerX, ga.centerY, Math.max(12, ga.radius - 6));
+      g.stroke({ color: 0xdc2626, width: 1.6, alpha: 0.85 * pulse });
+    }
 
     // Delayed Boss Phase II Arena Telegraphs & Molten Death Novas (exact-edge timing fills!)
     for (const h of sim.delayedHazards) {
@@ -3002,23 +3040,27 @@ export class GameRenderer {
               ? (this.sprites.propOilCask ?? this.sprites.propBarrel ?? this.sprites.tileFloor)
               : prop.kind === 'crypt_brazier'
                 ? (this.sprites.propCryptBrazierUnlit ?? this.sprites.tileBrazierHd ?? this.sprites.tileFloor)
-                : prop.kind === 'boss_bell'
-                  ? (this.sprites.propBossBell ?? this.sprites.propShrineFury ?? this.sprites.tileFloor)
-                  : prop.kind === 'waygate'
-                    ? (this.sprites.propWaygate ?? this.sprites.propShrineMana ?? this.sprites.tileFloor)
-                    : prop.kind === 'abyssal_sigil'
-                      ? (this.sprites.propAbyssalSigil ?? this.sprites.vfxCastSigil ?? this.sprites.tileFloor)
-                      : prop.kind === 'cursed_chest'
-                        ? (this.sprites.propCursedChest ?? this.sprites.lootBag ?? this.sprites.tileFloor)
-                        : prop.kind === 'tombstone'
-                          ? (this.sprites.propTombstone ?? this.sprites.tileBlessingShrine ?? this.sprites.tileFloor)
-                          : prop.kind === 'shrine_fury'
-                            ? (this.sprites.propShrineFury ?? this.sprites.tileBlessingShrine ?? this.sprites.tileFloor)
-                            : prop.kind === 'shrine_mana'
-                              ? (this.sprites.propShrineMana ?? this.sprites.propShrineHeal ?? this.sprites.tileFloor)
-                              : (this.sprites.propShrineHeal ?? this.sprites.tileBlessingShrine ?? this.sprites.tileFloor);
+                : prop.kind === 'descent_shrine'
+                  ? (this.sprites.priestess_lyssa ?? this.sprites.propWaygate ?? this.sprites.tileBlessingShrine ?? this.sprites.tileFloor)
+                  : prop.kind === 'blood_seal'
+                    ? (this.sprites.propAbyssalSigil ?? this.sprites.propBossBell ?? this.sprites.tileBrazierHd ?? this.sprites.tileFloor)
+                    : prop.kind === 'boss_bell'
+                      ? (this.sprites.propBossBell ?? this.sprites.propShrineFury ?? this.sprites.tileFloor)
+                      : prop.kind === 'waygate'
+                        ? (this.sprites.propWaygate ?? this.sprites.propShrineMana ?? this.sprites.tileFloor)
+                        : prop.kind === 'abyssal_sigil'
+                          ? (this.sprites.propAbyssalSigil ?? this.sprites.vfxCastSigil ?? this.sprites.tileFloor)
+                          : prop.kind === 'cursed_chest'
+                            ? (this.sprites.propCursedChest ?? this.sprites.lootBag ?? this.sprites.tileFloor)
+                            : prop.kind === 'tombstone'
+                              ? (this.sprites.propTombstone ?? this.sprites.tileBlessingShrine ?? this.sprites.tileFloor)
+                              : prop.kind === 'shrine_fury'
+                                ? (this.sprites.propShrineFury ?? this.sprites.tileBlessingShrine ?? this.sprites.tileFloor)
+                                : prop.kind === 'shrine_mana'
+                                  ? (this.sprites.propShrineMana ?? this.sprites.propShrineHeal ?? this.sprites.tileFloor)
+                                  : (this.sprites.propShrineHeal ?? this.sprites.tileBlessingShrine ?? this.sprites.tileFloor);
         const sprite = new Sprite(propTex);
-        sprite.anchor.set(0.5, prop.kind === 'abyssal_sigil' ? 0.5 : 0.78);
+        sprite.anchor.set(0.5, prop.kind === 'abyssal_sigil' || prop.kind === 'blood_seal' ? 0.5 : 0.78);
         const flameGfx = new Graphics();
         container.addChild(aura);
         container.addChild(sprite);
@@ -3027,38 +3069,44 @@ export class GameRenderer {
         if (prop.kind !== 'barrel') {
           promptText = new Text({
             text:
-              prop.kind === 'cursed_chest'
-                ? 'STAND OR [T] • UNSEAL'
-                : prop.kind === 'tombstone'
-                  ? 'STAND OR [T] • HONOR GRAVE'
-                  : prop.kind === 'oil_cask'
-                    ? 'STRIKE TO DETONATE'
-                    : prop.kind === 'boss_bell'
-                      ? 'STAND OR [T] • SUMMON BOSS'
-                      : prop.kind === 'waygate'
-                        ? 'HOLD 5s • EARLY ESCAPE'
-                        : prop.kind === 'crypt_brazier'
-                          ? 'WALK ON • IGNITE SANCTUARY'
-                          : prop.kind === 'abyssal_sigil'
-                            ? 'POWER SIGIL (+30% DMG / +15% TAKEN)'
-                            : 'WALK ON OR [T]',
+              prop.kind === 'descent_shrine'
+                ? 'PRIESTESS LYSSA • WALK IN OR [T] TO DESCEND'
+                : prop.kind === 'blood_seal'
+                  ? 'BLOOD SEAL • STAND OR [T] TO IGNITE'
+                  : prop.kind === 'cursed_chest'
+                    ? 'STAND OR [T] • UNSEAL'
+                    : prop.kind === 'tombstone'
+                      ? 'STAND OR [T] • HONOR GRAVE'
+                      : prop.kind === 'oil_cask'
+                        ? 'STRIKE TO DETONATE'
+                        : prop.kind === 'boss_bell'
+                          ? 'STAND OR [T] • SUMMON BOSS'
+                          : prop.kind === 'waygate'
+                            ? 'HOLD • EARLY ESCAPE'
+                            : prop.kind === 'crypt_brazier'
+                              ? 'WALK ON • IGNITE SANCTUARY'
+                              : prop.kind === 'abyssal_sigil'
+                                ? 'POWER SIGIL (+30% DMG / +15% TAKEN)'
+                                : 'WALK ON OR [T]',
             style: new TextStyle({
               fontFamily: 'Cinzel, Georgia, serif',
-              fontSize: 9.5,
+              fontSize: prop.kind === 'descent_shrine' ? 10.5 : 9.5,
               fontWeight: '700',
               fill:
-                prop.kind === 'cursed_chest' || prop.kind === 'boss_bell' || prop.kind === 'oil_cask'
-                  ? '#FCA5A5'
-                  : prop.kind === 'tombstone' || prop.kind === 'waygate'
-                    ? '#7DD3FC'
-                    : prop.kind === 'abyssal_sigil'
-                      ? '#E9D5FF'
-                      : '#E4D5BC',
+                prop.kind === 'descent_shrine'
+                  ? '#FEF08A'
+                  : prop.kind === 'blood_seal' || prop.kind === 'cursed_chest' || prop.kind === 'boss_bell' || prop.kind === 'oil_cask'
+                    ? '#FCA5A5'
+                    : prop.kind === 'tombstone' || prop.kind === 'waygate'
+                      ? '#7DD3FC'
+                      : prop.kind === 'abyssal_sigil'
+                        ? '#E9D5FF'
+                        : '#E4D5BC',
               stroke: { color: '#090807', width: 3.2 },
             }),
           });
           promptText.anchor.set(0.5);
-          promptText.y = -48;
+          promptText.y = prop.kind === 'descent_shrine' ? -66 : -48;
           promptText.visible = false;
           container.addChild(promptText);
         }
@@ -3089,26 +3137,34 @@ export class GameRenderer {
           ? 38
           : prop.kind === 'oil_cask'
             ? 44
-            : prop.kind === 'boss_bell'
+            : prop.kind === 'descent_shrine'
               ? 64
-              : prop.kind === 'abyssal_sigil'
-                ? 76
-                : prop.kind === 'waygate'
-                  ? 68
-                  : prop.kind === 'crypt_brazier'
-                    ? 50
-                    : prop.kind === 'cursed_chest'
-                      ? 46
-                      : prop.kind === 'tombstone'
-                        ? 60
-                        : 56;
+              : prop.kind === 'blood_seal'
+                ? 62
+                : prop.kind === 'boss_bell'
+                  ? 64
+                  : prop.kind === 'abyssal_sigil'
+                    ? 76
+                    : prop.kind === 'waygate'
+                      ? 68
+                      : prop.kind === 'crypt_brazier'
+                        ? 50
+                        : prop.kind === 'cursed_chest'
+                          ? 46
+                          : prop.kind === 'tombstone'
+                            ? 60
+                            : 56;
       const sc = targetH / Math.max(1, entry.sprite.texture.height);
       const flipX = prop.kind === 'barrel' && prop.id % 2 === 1 ? -1 : 1;
       entry.sprite.scale.set(sc * flipX, sc);
       entry.container.x = prop.x;
       entry.container.y = prop.y;
-      entry.container.zIndex = prop.kind === 'abyssal_sigil' ? prop.y - 120 : prop.y;
-      const keepFullBright = Boolean(prop.consecrated) || prop.kind === 'crypt_brazier';
+      entry.container.zIndex = prop.kind === 'abyssal_sigil' || prop.kind === 'blood_seal' ? prop.y - 120 : prop.y;
+      const keepFullBright =
+        Boolean(prop.consecrated) ||
+        prop.kind === 'crypt_brazier' ||
+        prop.kind === 'descent_shrine' ||
+        prop.kind === 'blood_seal';
       entry.sprite.alpha =
         prop.kind === 'abyssal_sigil'
           ? 0.92
@@ -3116,23 +3172,27 @@ export class GameRenderer {
             ? 0.45
             : 1;
       entry.sprite.tint =
-        prop.kind === 'oil_cask' && !this.sprites.propOilCask
-          ? 0xff7b47
-          : prop.kind === 'boss_bell' && !this.sprites.propBossBell
-            ? 0xfca5a5
-            : prop.kind === 'waygate' && !this.sprites.propWaygate
-              ? 0x7dd3fc
-              : prop.kind === 'abyssal_sigil' && !this.sprites.propAbyssalSigil
-                ? 0xc084fc
-                : prop.kind === 'crypt_brazier' && !this.sprites.propCryptBrazierUnlit
-                  ? prop.state === 'used'
-                    ? 0xfef08a
-                    : 0x8b857e
-                  : prop.state === 'used' && !prop.consecrated && prop.kind !== 'crypt_brazier'
-                    ? 0x6b635a
-                    : prop.kind === 'shrine_mana' && !this.sprites.propShrineMana
-                      ? 0x93c5fd
-                      : 0xffffff;
+        prop.kind === 'blood_seal'
+          ? prop.state === 'used'
+            ? 0x86efac
+            : 0xf87171
+          : prop.kind === 'oil_cask' && !this.sprites.propOilCask
+            ? 0xff7b47
+            : prop.kind === 'boss_bell' && !this.sprites.propBossBell
+              ? 0xfca5a5
+              : prop.kind === 'waygate' && !this.sprites.propWaygate
+                ? 0x7dd3fc
+                : prop.kind === 'abyssal_sigil' && !this.sprites.propAbyssalSigil
+                  ? 0xc084fc
+                  : prop.kind === 'crypt_brazier' && !this.sprites.propCryptBrazierUnlit
+                    ? prop.state === 'used'
+                      ? 0xfef08a
+                      : 0x8b857e
+                    : prop.state === 'used' && !prop.consecrated && prop.kind !== 'crypt_brazier' && prop.kind !== 'descent_shrine'
+                      ? 0x6b635a
+                      : prop.kind === 'shrine_mana' && !this.sprites.propShrineMana
+                        ? 0x93c5fd
+                        : 0xffffff;
 
       const ag = entry.aura;
       ag.clear();
@@ -3151,6 +3211,29 @@ export class GameRenderer {
         entry.flameGfx.fill({ color: 0xe87b24, alpha: 0.36 * pulse });
         entry.flameGfx.circle(Math.sin(sim.elapsedTime * 12 + prop.id) * 1.4, -30, 7 * pulse);
         entry.flameGfx.fill({ color: 0xfef08a, alpha: 0.72 * pulse });
+      }
+
+      // Radiant Golden Post-Boss Sanctuary Guide Portal beneath Priestess Lyssa!
+      if (prop.kind === 'descent_shrine') {
+        const pulse = 0.78 + Math.sin(sim.elapsedTime * 4.6) * 0.22;
+        ag.circle(0, 2, 48 * pulse);
+        ag.fill({ color: 0xd4a857, alpha: 0.16 * pulse });
+        ag.stroke({ color: 0xfef08a, width: 2.6, alpha: 0.92 * pulse });
+        ag.circle(0, 2, 32);
+        ag.stroke({ color: 0x4ade80, width: 1.6, alpha: 0.78 * pulse });
+        // Soft rising sanctuary beacon pillar behind Priestess Lyssa
+        ag.rect(-14, -96, 28, 98);
+        ag.fill({ color: 0xfef08a, alpha: 0.1 * pulse });
+        ag.rect(-5, -108, 10, 110);
+        ag.fill({ color: 0xfef9c3, alpha: 0.18 * pulse });
+      }
+
+      if (prop.kind === 'blood_seal') {
+        const pulse = 0.72 + Math.sin(sim.elapsedTime * 5.6 + prop.id) * 0.25;
+        const lit = prop.state === 'used';
+        ag.circle(0, 0, lit ? 44 : 50);
+        ag.fill({ color: lit ? 0x16a34a : 0x991b1b, alpha: (lit ? 0.18 : 0.22) * pulse });
+        ag.stroke({ color: lit ? 0x86efac : 0xf87171, width: 2.5, alpha: 0.92 * pulse });
       }
 
       if (prop.kind === 'abyssal_sigil') {
@@ -3172,38 +3255,42 @@ export class GameRenderer {
         const dist = Math.hypot(prop.x - p.x, prop.y - p.y);
         const near = dist <= 115;
         const col =
-          prop.kind === 'cursed_chest' || prop.kind === 'boss_bell'
-            ? 0xef4444
-            : prop.kind === 'oil_cask'
-              ? 0xf97316
-              : prop.kind === 'tombstone' || prop.kind === 'waygate'
-                ? 0x38bdf8
-                : prop.kind === 'abyssal_sigil'
-                  ? 0xc084fc
-                  : prop.kind === 'crypt_brazier'
-                    ? 0xfacc15
-                    : prop.kind === 'shrine_heal'
-                      ? 0x4ade80
-                      : prop.kind === 'shrine_mana'
-                        ? 0x38bdf8
-                        : 0xf97316;
-        if (prop.kind !== 'abyssal_sigil') {
+          prop.kind === 'descent_shrine'
+            ? 0xfacc15
+            : prop.kind === 'blood_seal' || prop.kind === 'cursed_chest' || prop.kind === 'boss_bell'
+              ? 0xef4444
+              : prop.kind === 'oil_cask'
+                ? 0xf97316
+                : prop.kind === 'tombstone' || prop.kind === 'waygate'
+                  ? 0x38bdf8
+                  : prop.kind === 'abyssal_sigil'
+                    ? 0xc084fc
+                    : prop.kind === 'crypt_brazier'
+                      ? 0xfacc15
+                      : prop.kind === 'shrine_heal'
+                        ? 0x4ade80
+                        : prop.kind === 'shrine_mana'
+                          ? 0x38bdf8
+                          : 0xf97316;
+        if (prop.kind !== 'abyssal_sigil' && prop.kind !== 'descent_shrine' && prop.kind !== 'blood_seal') {
           ag.ellipse(0, 5, near ? 28 : 22, near ? 12 : 9);
           ag.fill({ color: col, alpha: (near ? 0.24 : 0.12) * pulse });
           ag.stroke({ color: col, width: near ? 2.2 : 1.4, alpha: (near ? 0.95 : 0.6) * pulse });
         }
 
-        // Circular stand-channel progress ring (Strongboxes, Tombstones, Blood Bell, 5s Cracked Waygate!)
+        // Circular stand-channel progress ring (Strongboxes, Tombstones, Blood Bell, Waygate, Descent Shrine, Blood Seals!)
         const ch = prop.channelProgress ?? 0;
         if (
           (prop.kind === 'cursed_chest' ||
             prop.kind === 'tombstone' ||
             prop.kind === 'boss_bell' ||
-            prop.kind === 'waygate') &&
+            prop.kind === 'waygate' ||
+            prop.kind === 'descent_shrine' ||
+            prop.kind === 'blood_seal') &&
           prop.state === 'intact' &&
           ch > 0.01
         ) {
-          const r = prop.kind === 'waygate' ? 44 : 34;
+          const r = prop.kind === 'waygate' || prop.kind === 'descent_shrine' ? 46 : 36;
           const startA = -Math.PI / 2;
           const endA = startA + Math.PI * 2 * ch;
           ag.circle(0, -10, r);
@@ -3211,8 +3298,17 @@ export class GameRenderer {
           ag.moveTo(Math.cos(startA) * r, -10 + Math.sin(startA) * r);
           ag.arc(0, -10, r, startA, endA);
           ag.stroke({
-            color: prop.kind === 'waygate' ? 0x38bdf8 : prop.kind === 'tombstone' ? 0x93c5fd : 0xfef08a,
-            width: 3.4,
+            color:
+              prop.kind === 'descent_shrine'
+                ? 0x4ade80
+                : prop.kind === 'blood_seal'
+                  ? 0xf87171
+                  : prop.kind === 'waygate'
+                    ? 0x38bdf8
+                    : prop.kind === 'tombstone'
+                      ? 0x93c5fd
+                      : 0xfef08a,
+            width: 3.6,
             alpha: 0.98,
           });
         }
@@ -3225,8 +3321,23 @@ export class GameRenderer {
                 ? 'SLAY ENRAGED KILLER!'
                 : `SLAY GUARDIANS (${prop.guardiansRemaining})`;
           } else {
-            entry.promptText.visible = near || prop.kind === 'waygate' || prop.kind === 'boss_bell';
-            if (prop.kind === 'cursed_chest') {
+            entry.promptText.visible =
+              near ||
+              prop.kind === 'descent_shrine' ||
+              prop.kind === 'blood_seal' ||
+              prop.kind === 'waygate' ||
+              prop.kind === 'boss_bell';
+            if (prop.kind === 'descent_shrine') {
+              entry.promptText.text =
+                ch > 0.05
+                  ? `ENTERING SHRINE... ${Math.round(ch * 100)}%`
+                  : 'PRIESTESS LYSSA • WALK IN OR [T] TO DESCEND';
+            } else if (prop.kind === 'blood_seal') {
+              entry.promptText.text =
+                ch > 0.05
+                  ? `IGNITING BLOOD SEAL... ${Math.round(ch * 100)}%`
+                  : 'BLOOD SEAL • STAND OR [T] TO IGNITE';
+            } else if (prop.kind === 'cursed_chest') {
               entry.promptText.text =
                 ch > 0.05 ? `UNSEALING... ${Math.round(ch * 100)}%` : 'STAND OR [T] • UNSEAL';
             } else if (prop.kind === 'tombstone' && prop.grave) {
@@ -3235,8 +3346,11 @@ export class GameRenderer {
                   ? `WAKING KILLER... ${Math.round(ch * 100)}%`
                   : `HERE FELL ${prop.grave.heroName.toUpperCase()} • [T]`;
             } else if (prop.kind === 'waygate') {
+              const wgSec = computeSealModifiers(sim.activeSeals).waygateDuration;
               entry.promptText.text =
-                ch > 0.02 ? `EXTRACTING... ${Math.ceil((1 - ch) * 5)}s` : 'CRACKED WAYGATE • HOLD 5s TO ESCAPE';
+                ch > 0.02
+                  ? `EXTRACTING... ${Math.ceil((1 - ch) * wgSec)}s`
+                  : `CRACKED WAYGATE • HOLD ${wgSec}s TO ESCAPE`;
             } else if (prop.kind === 'boss_bell') {
               entry.promptText.text =
                 ch > 0.05 ? `RINGING BELL... ${Math.round(ch * 100)}%` : 'BLOOD BELL • [T] SUMMON BOSS';
@@ -3250,7 +3364,7 @@ export class GameRenderer {
               entry.promptText.text = `WALK ON OR [T] • ${prop.label.toUpperCase()}`;
             }
           }
-          entry.promptText.y = -50 + Math.sin(sim.elapsedTime * 4 + prop.id) * 2;
+          entry.promptText.y = (prop.kind === 'descent_shrine' ? -66 : -50) + Math.sin(sim.elapsedTime * 4 + prop.id) * 2;
         }
       } else if (entry.promptText) {
         entry.promptText.visible = false;
@@ -4369,10 +4483,14 @@ export class GameRenderer {
       ctx.fill();
     }
 
-    // Dynamic light pools for lit Floor -2 Crypt Braziers, Cracked Waygates & Abyssal Sigils!
+    // Dynamic light pools for lit Floor -2 Crypt Braziers, Descent Shrine, Blood Seals, Waygates & Sigils!
     for (const pr of sim.props) {
       let worldRad = 0;
-      if (pr.kind === 'crypt_brazier' && pr.state === 'used') {
+      if (pr.kind === 'descent_shrine' && pr.state === 'intact') {
+        worldRad = 195 * (1 + Math.sin(sim.elapsedTime * 4.5) * 0.06);
+      } else if (pr.kind === 'blood_seal') {
+        worldRad = pr.state === 'used' ? 145 : 120;
+      } else if (pr.kind === 'crypt_brazier' && pr.state === 'used') {
         worldRad = 215 * (1 + Math.sin(sim.elapsedTime * 7 + pr.id) * 0.05);
       } else if (pr.kind === 'waygate' && pr.state === 'intact') {
         worldRad = 128;
@@ -4406,6 +4524,85 @@ export class GameRenderer {
     this.lightSprite.y = -2;
     this.lightSprite.width = sw + 4;
     this.lightSprite.height = sh + 4;
+  }
+
+  private renderObjectiveBeacons(sim: GameSimulation): void {
+    const g = this.beaconGraphics;
+    g.clear();
+    this.beaconLabel.visible = false;
+
+    // Priority 1: Post-boss Priestess Lyssa Sanctuary Guide portal beacon
+    let targetProp = sim.bossDefeated && !sim.greedAltar.active
+      ? sim.props.find((pr) => pr.kind === 'descent_shrine' && pr.state === 'intact')
+      : undefined;
+    let labelText = 'PRIESTESS LYSSA • NEXT FLOOR';
+    let mainColor = 0xfef08a;
+    let fillColor = 0xd4a857;
+
+    // Priority 2: Nearest unlit Cinder Labyrinth Blood Seal
+    if (!targetProp && sim.pinnacleMode === 'cinder_labyrinth' && !sim.bossSpawned) {
+      let bestDist = Infinity;
+      for (const pr of sim.props) {
+        if (pr.kind === 'blood_seal' && pr.state === 'intact') {
+          const d = Math.hypot(pr.x - sim.player.x, pr.y - sim.player.y);
+          if (d < bestDist) {
+            bestDist = d;
+            targetProp = pr;
+          }
+        }
+      }
+      labelText = `BLOOD SEAL (${sim.labyrinthSealsLit}/4)`;
+      mainColor = 0xfca5a5;
+      fillColor = 0xdc2626;
+    }
+
+    if (!targetProp) return;
+
+    const sw = this.app.screen.width;
+    const sh = this.app.screen.height;
+    const sx = sw * 0.5 + (targetProp.x - this.cameraX) * this.zoom;
+    const sy = sh * 0.5 + (targetProp.y - this.cameraY) * this.zoom;
+    const padX = 88;
+    const padTop = 98;
+    const padBottom = 112;
+    const onScreen = sx >= padX && sx <= sw - padX && sy >= padTop && sy <= sh - padBottom;
+    if (onScreen) return;
+
+    const cx = sw * 0.5;
+    const cy = sh * 0.5;
+    const ang = Math.atan2(sy - cy, sx - cx);
+    const cos = Math.cos(ang);
+    const sin = Math.sin(ang);
+    const maxDx = sw * 0.5 - padX;
+    const maxDy = sh * 0.5 - Math.max(padTop, padBottom);
+    const tX = Math.abs(cos) > 0.001 ? maxDx / Math.abs(cos) : 1e9;
+    const tY = Math.abs(sin) > 0.001 ? maxDy / Math.abs(sin) : 1e9;
+    const t = Math.min(tX, tY);
+    const bx = Math.max(padX, Math.min(sw - padX, cx + cos * t));
+    const by = Math.max(padTop, Math.min(sh - padBottom, cy + sin * t));
+
+    const pulse = 0.78 + Math.sin(sim.elapsedTime * 7) * 0.22;
+    const tipX = bx + cos * 16;
+    const tipY = by + sin * 16;
+    const baseL_X = bx - cos * 10 - sin * 11;
+    const baseL_Y = by - sin * 10 + cos * 11;
+    const baseR_X = bx - cos * 10 + sin * 11;
+    const baseR_Y = by - sin * 10 - cos * 11;
+
+    g.circle(bx, by, 18 * pulse);
+    g.fill({ color: fillColor, alpha: 0.26 * pulse });
+    g.moveTo(tipX, tipY);
+    g.lineTo(baseL_X, baseL_Y);
+    g.lineTo(baseR_X, baseR_Y);
+    g.closePath();
+    g.fill({ color: mainColor, alpha: 0.95 });
+    g.stroke({ color: 0x09070c, width: 2.2, alpha: 0.95 });
+
+    this.beaconLabel.text = labelText;
+    this.beaconLabel.style.fill = mainColor === 0xfef08a ? '#FEF08A' : '#FCA5A5';
+    this.beaconLabel.x = Math.max(120, Math.min(sw - 120, bx));
+    this.beaconLabel.y = by + (by < sh * 0.5 ? 24 : -24);
+    this.beaconLabel.visible = true;
   }
 
   destroy(): void {

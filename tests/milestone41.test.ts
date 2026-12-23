@@ -182,35 +182,45 @@ describe('Milestone 4.1 — 2-Piece Relic Sets & Abyssal Seal Contracts', () => 
     expect(stats.weaponRangeMult).toBeCloseTo(1.2, 2);
   });
 
-  it('enforces Tight Box (1-attacker shield break), Arcane Drought (+12 MP on kill), and Pitch Black (+25% Lantern Crit)', () => {
+  it('migrates legacy seal IDs cleanly into the 5 Lethal Cursed Seals with zero hidden player buffs', () => {
+    // Legacy saved IDs migrate cleanly to the 5 Milestone 6.0B Lethal Cursed Seals
+    const migrated = sanitizeSeals(['tight_box', 'arcane_drought', 'pitch_black', 'blood_moon']);
+    expect(migrated).toEqual([
+      'seal_hunter',
+      'seal_siphoned_blood',
+      'seal_closing_dark',
+      'seal_backspawn',
+    ]);
+
     const sim = new GameSimulation({
       vocationId: 'knight',
-      activeSeals: ['tight_box', 'arcane_drought', 'pitch_black'],
+      activeSeals: ['seal_hunter', 'seal_siphoned_blood', 'seal_closing_dark'],
       seed: 88,
     });
-    expect(computePlayerStats(sim.player).maxShieldTargets).toBe(1);
-
-    // 2nd melee attacker breaks shield immediately under Tight Box!
-    applyDamageToPlayer(sim, 30, 'physical', true, 'Orc');
-    applyDamageToPlayer(sim, 30, 'physical', true, 'Orc');
-    const evs = sim.drainEvents();
-    expect(evs.some((e) => e.type === 'shield_broken')).toBe(true);
-
-    // Pitch Black boosts Radiant Lantern crit chance by +12% (0.08 base + 0.12 seal = 0.20)
+    // Zero hidden player buffs: Radiant Lantern gives its normal +8% crit (not hidden +12% seal buff)
     applyStatus(sim.player.statuses, 'light', 20, 1);
-    expect(computePlayerStats(sim.player).critChance).toBeCloseTo(0.2, 2);
+    expect(computePlayerStats(sim.player).critChance).toBeCloseTo(0.08, 2);
 
-    // Arcane Drought restores +12 MP on kill
+    // Zero hidden MP-on-kill handout under Seal of Siphoned Blood
     sim.player.mana = 20;
     const rat = sim.spawnMonster('rat', sim.player.x + 40, sim.player.y);
     applyDamageToMonster(sim, rat, 999, 'physical', 0, 0, false);
-    expect(sim.player.mana).toBeGreaterThanOrEqual(32);
+    expect(sim.player.mana).toBeLessThan(25);
 
-    // Seal sanitizer enforces max 3 seals & stacks reward multipliers cleanly
-    expect(sanitizeSeals(['tight_box', 'arcane_drought', 'pitch_black', 'blood_moon'])).toHaveLength(3);
-    const mods = computeSealModifiers(['tight_box', 'arcane_drought', 'blood_moon']);
-    expect(mods.goldMult).toBeCloseTo(2.5, 2);
-    expect(mods.xpMult).toBeCloseTo(1.8, 2);
-    expect(mods.eliteRateMult).toBe(2.0);
+    // Seal sanitizer supports up to 5 stacked Lethal Cursed Seals & stacks multipliers cleanly
+    expect(
+      sanitizeSeals([
+        'seal_hunter',
+        'seal_backspawn',
+        'seal_siphoned_blood',
+        'seal_enraged_sovereign',
+        'seal_closing_dark',
+      ]),
+    ).toHaveLength(5);
+    const mods = computeSealModifiers(['seal_hunter', 'seal_siphoned_blood', 'seal_enraged_sovereign']);
+    expect(mods.goldMult).toBeGreaterThan(2.0);
+    expect(mods.xpMult).toBeGreaterThan(1.5);
+    expect(mods.healAndBarrierMult).toBeCloseTo(0.55, 2);
+    expect(mods.bossHpMult).toBeCloseTo(1.4, 2);
   });
 });

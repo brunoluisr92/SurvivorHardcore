@@ -38,17 +38,17 @@ describe('Milestone 4.5A — Audit Hardening, Fair Boss Geometry & Vocation Pari
     expect(sim2.projectiles.filter((pr) => pr.owner === 'monster')).toHaveLength(6);
   });
 
-  it('tracks distinct melee attackers per 1.0s cycle (no 1v1 boss false Shield Break) & preserves Iron Bulwark under Tight Box', () => {
+  it('tracks distinct melee attackers per 1.0s cycle (no 1v1 boss false Shield Break) & stacks Iron Bulwark III cleanly', () => {
     const sim = new GameSimulation({
       vocationId: 'knight',
       seed: 4503,
       floorNumber: 1,
       startingLevel: 12,
-      activeSeals: ['tight_box'],
+      activeSeals: ['seal_hunter'],
       activeImbuements: { offhand: { id: 'iron_bulwark', tier: 3 } },
     });
-    // Base 2 + Iron Bulwark III (+1) - Tight Box (-1) = 2 shield targets!
-    expect(computePlayerStats(sim.player).maxShieldTargets).toBe(2);
+    // Base 2 + Iron Bulwark III (+1) = 3 shield targets!
+    expect(computePlayerStats(sim.player).maxShieldTargets).toBe(3);
 
     sim.drainEvents();
     // Same boss ID (999) swinging 3 times inside 1.0s NEVER breaks shield!
@@ -58,10 +58,11 @@ describe('Milestone 4.5A — Audit Hardening, Fair Boss Geometry & Vocation Pari
     expect(sim.player.shieldedHitsThisCycle).toBe(1);
     expect(sim.drainEvents().some((e) => e.type === 'shield_broken')).toBe(false);
 
-    // 3rd DISTINCT attacker breaks shield cleanly!
+    // 4th DISTINCT attacker breaks shield cleanly!
     applyDamageToPlayer(sim, 30, 'physical', true, 'Hellhound A', 1001);
     applyDamageToPlayer(sim, 30, 'physical', true, 'Hellhound B', 1002);
-    expect(sim.player.shieldedHitsThisCycle).toBe(3);
+    applyDamageToPlayer(sim, 30, 'physical', true, 'Hellhound C', 1003);
+    expect(sim.player.shieldedHitsThisCycle).toBe(4);
     expect(sim.drainEvents().some((e) => e.type === 'shield_broken')).toBe(true);
   });
 

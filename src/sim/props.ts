@@ -315,9 +315,71 @@ export function spawnCrackedWaygate(sim: GameSimulation): DungeonPropEntity | nu
   sim.emit({
     type: 'server_log',
     tone: 'system',
-    text: 'CRACKED WAYGATE OPENED! Stand inside for 5s to extract early — channeling draws nearby foes!',
+    text: 'CRACKED WAYGATE OPENED! Stand inside to extract early — channeling draws nearby foes!',
   });
   return prop;
+}
+
+/**
+ * Spawns an unmistakable glowing Sanctuary Descent Shrine & Guide Portal right in the cleared
+ * boss chamber (offset ~120px from hero so you can loot first, then walk right in or click it!).
+ */
+export function spawnDescentShrine(sim: GameSimulation, anchorX?: number, anchorY?: number): DungeonPropEntity {
+  const existing = sim.props.find((pr) => pr.kind === 'descent_shrine');
+  if (existing) {
+    existing.state = 'intact';
+    existing.channelProgress = 0;
+    return existing;
+  }
+  const p = sim.player;
+  const center = sim.map.getCenterPx();
+  const baseX = anchorX ?? center.x;
+  const baseY = anchorY ?? center.y;
+  let pos = sim.map.snapToOpenPosition(baseX, baseY, 22);
+  if (Math.hypot(pos.x - p.x, pos.y - p.y) < 95) {
+    const dirAng = Math.atan2(center.y - p.y, center.x - p.x) || 0;
+    pos = sim.map.snapToOpenPosition(p.x + Math.cos(dirAng) * 125, p.y + Math.sin(dirAng) * 125, 22);
+  }
+  const prop: DungeonPropEntity = {
+    id: sim.allocateEntityId(),
+    kind: 'descent_shrine',
+    x: pos.x,
+    y: pos.y,
+    radius: 22,
+    state: 'intact',
+    guardiansRemaining: 0,
+    label: 'Sanctuary Guide Portal',
+  };
+  sim.props.push(prop);
+  return prop;
+}
+
+/**
+ * Spawns 4 quadrant Blood Seals for The Cinder Labyrinth Pinnacle Portal.
+ * Lighting all 4 seals unleashes the Uber Overlord!
+ */
+export function spawnCinderLabyrinthSeals(sim: GameSimulation): void {
+  const map = sim.map;
+  const ts = map.tileSize;
+  const quadrants: Array<[number, number, string]> = [
+    [Math.round(map.widthTiles * 0.2), Math.round(map.heightTiles * 0.22), 'North-West Blood Seal'],
+    [Math.round(map.widthTiles * 0.8), Math.round(map.heightTiles * 0.22), 'North-East Blood Seal'],
+    [Math.round(map.widthTiles * 0.2), Math.round(map.heightTiles * 0.78), 'South-West Blood Seal'],
+    [Math.round(map.widthTiles * 0.8), Math.round(map.heightTiles * 0.78), 'South-East Blood Seal'],
+  ];
+  for (const [tx, ty, label] of quadrants) {
+    const pt = map.snapToOpenPosition(tx * ts + ts * 0.5, ty * ts + ts * 0.5, 20);
+    sim.props.push({
+      id: sim.allocateEntityId(),
+      kind: 'blood_seal',
+      x: pt.x,
+      y: pt.y,
+      radius: 20,
+      state: 'intact',
+      guardiansRemaining: 0,
+      label,
+    });
+  }
 }
 
 export function tryBreakBarrelsInArea(
@@ -477,17 +539,18 @@ export function updatePropProximityInteractions(sim: GameSimulation, dt: number)
       continue;
     }
 
-    // Cracked Waygate (90s early extraction): 5.0s noisy channel — pulls nearby monsters!
+    // Cracked Waygate (90s early extraction): 5.0s noisy channel (9.0s under Seal of the Closing Dark!)
     if (prop.kind === 'waygate') {
+      const wgDur = computeSealModifiers(sim.activeSeals).waygateDuration;
       if (dist <= 58) {
         const prev = prop.channelProgress ?? 0;
-        const next = Math.min(1, prev + dt / 5.0);
+        const next = Math.min(1, prev + dt / wgDur);
         prop.channelProgress = next;
         if (prev === 0 && next > 0) {
           sim.emit({
             type: 'server_log',
             tone: 'raid',
-            text: 'Waygate humming loudly! Hold position for 5s to extract — monsters are converging!',
+            text: `Waygate humming loudly! Hold position for ${Math.round(wgDur)}s to extract — monsters are converging!`,
           });
         }
         // Pull nearby monsters slightly faster toward the channeling hero
@@ -522,7 +585,41 @@ export function updatePropProximityInteractions(sim: GameSimulation, dt: number)
       continue;
     }
 
-    // Blood Bell (45s early boss summon): 0.8s stand-channel or instant [T]
+    // Post-Boss Sanctuary Descent Portal: walk right in (0.45s channel) OR press [T] / click to open Shrine!
+    if (prop.kind === 'descent_shrine') {
+      if (!sim.bossDefeated || sim.greedAltar.active) {
+        prop.channelProgress = 0;
+        continue;
+      }
+      if (dist <= 56) {
+        const next = Math.min(1, (prop.channelProgress ?? 0) + dt / 0.45);
+        prop.channelProgress = next;
+        if (next >= 1) {
+          prop.channelProgress = 0;
+          sim.openShrine();
+        }
+      } else if ((prop.channelProgress ?? 0) > 0) {
+        prop.channelProgress = Math.max(0, prop.channelProgress! - dt * 2.5);
+      }
+      continue;
+    }
+
+    // The Cinder Labyrinth: 4 timed Blood Seals (1.2s channel or [T])
+    if (prop.kind === 'blood_seal') {
+      if (dist <= 54) {
+        const next = Math.min(1, (prop.channelProgress ?? 0) + dt / 1.2);
+        prop.channelProgress = next;
+        if (next >= 1) {
+          prop.channelProgress = 0;
+          activateProp(sim, prop);
+        }
+      } else if ((prop.channelProgress ?? 0) > 0) {
+        prop.channelProgress = Math.max(0, prop.channelProgress! - dt * 2.0);
+      }
+      continue;
+    }
+
+    // Blood Bell (90s/35-kill early boss summon): 0.8s stand-channel or instant [T]
     if (prop.kind === 'boss_bell') {
       if (sim.bossSpawned) {
         prop.state = 'used';
@@ -587,6 +684,27 @@ export function updatePropProximityInteractions(sim: GameSimulation, dt: number)
 export function activateProp(sim: GameSimulation, prop: DungeonPropEntity): boolean {
   if (prop.state !== 'intact' || prop.kind === 'barrel' || prop.kind === 'oil_cask') return false;
   const p = sim.player;
+
+  if (prop.kind === 'descent_shrine') {
+    if (sim.bossDefeated && !sim.greedAltar.active) {
+      sim.openShrine();
+      return true;
+    }
+    return false;
+  }
+
+  if (prop.kind === 'blood_seal') {
+    prop.state = 'used';
+    sim.emit({
+      type: 'prop_activated',
+      kind: 'blood_seal',
+      x: prop.x,
+      y: prop.y,
+      label: 'BLOOD SEAL IGNITED!',
+    });
+    sim.handleLabyrinthSealLit();
+    return true;
+  }
 
   if (prop.kind === 'crypt_brazier') {
     prop.state = 'used';

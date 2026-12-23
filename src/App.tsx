@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { DarkMedievalMusicEngine, type MusicTheme } from './audio/music';
 import { RetroSfxEngine } from './audio/sfx';
+import { buildPinnacleFloorDef } from './data/endgame';
 import { getFloorDef } from './data/floors';
 import type { ActiveImbuement, ImbuementSlot } from './data/forge';
 import {
@@ -11,7 +12,7 @@ import {
 } from './data/gauntlet';
 import type { FallenHeroGrave } from './data/graves';
 import type { MasteryTierLevel } from './data/masteries';
-import type { AbyssalSealId, BlessingId, EquipmentSlot, VocationId } from './data/types';
+import type { AbyssalSealId, BlessingId, EquipmentSlot, PinnacleMode, VocationId } from './data/types';
 import { InputManager } from './input/inputManager';
 import { GameRenderer } from './render/gameRenderer';
 import { reportVerifiedHeraldMilestone, reportWeeklyOathProgress } from './sanctuary/bountyService';
@@ -40,6 +41,7 @@ import { LandingScreen } from './ui/LandingScreen';
 import {
   LevelUpModal,
   PauseModal,
+  PinnacleRewardModal,
   RunEndModal,
   ShrineModal,
   TombstoneChoiceModal,
@@ -67,6 +69,8 @@ interface ActiveRunConfig {
   isPromoted: boolean;
   activeBlessings: BlessingId[];
   activeSeals: AbyssalSealId[];
+  terrorized?: boolean;
+  pinnacleMode?: PinnacleMode;
   activeImbuements?: Partial<Record<ImbuementSlot, ActiveImbuement>>;
   masteries?: Partial<Record<MasteryTierLevel, string>>;
   rerollTokens?: number;
@@ -227,6 +231,8 @@ export function App() {
             runDiscoveredRelics: [...sim.runDiscoveredRelics],
             consecratedCount: sim.consecratedThisRun,
             bossEmbersEarned: sim.bossEmbersEarned,
+            abyssalKeysEarned: sim.abyssalKeysEarned,
+            pinnacleCleared: sim.pinnacleCleared,
             heroName: runCfg.heroName,
             characterProgress: {
               level: sim.player.level,
@@ -382,6 +388,8 @@ export function App() {
       isPromoted: activeRun.isPromoted,
       activeBlessings: activeRun.activeBlessings,
       activeSeals: activeRun.activeSeals,
+      terrorized: activeRun.terrorized,
+      pinnacleMode: activeRun.pinnacleMode,
       activeImbuements: activeRun.activeImbuements,
       masteries: activeRun.masteries,
       rerollTokens: activeRun.rerollTokens,
@@ -396,17 +404,27 @@ export function App() {
     inputRef.current.setVocation(sim.player.vocationId);
     inputRef.current.setUnlockedSpells(sim.player.unlockedSpells);
 
-    const startFloorDef = getFloorDef(activeRun.floorNumber);
+    const startFloorDef = activeRun.pinnacleMode
+      ? buildPinnacleFloorDef(activeRun.pinnacleMode)
+      : getFloorDef(activeRun.floorNumber);
     const floorTip =
-      activeRun.vocationId === 'adventurer'
-        ? 'Ashgate Novice Trial: Reach Level 8 to awaken your permanent Vocation at the Oracle!'
-        : activeRun.floorNumber >= 4
-          ? 'Reveal Shadow Warlocks with AoE and dodge the Abyssal Overlord!'
-          : activeRun.floorNumber === 3
-            ? 'Use Frost Nova Runes against Fire-immunes and dodge Pyre Wyrm Ignis!'
-            : activeRun.floorNumber === 2
-              ? 'Swap Dwarven Ring [R] vs Drunk Banshees and watch Arch-Lich Malakor!'
-              : 'Stand diagonally against Dragons — and never let 3+ enemies surround you and shatter your shield!';
+      activeRun.pinnacleMode === 'demon_crucible'
+        ? '6×6 No-Kite Iron Killbox! Slay all 4 Abyssal Demon Lords to claim 1 of 3 Build-Defining Class Uniques!'
+        : activeRun.pinnacleMode === 'cinder_labyrinth'
+          ? 'Ignite all 4 Blood Seals (follow the red beacon!) while surviving rear ambushes to face the Uber Overlord!'
+          : activeRun.terrorized
+            ? 'TERRORIZED BIOME: Enemies scale to your level +2 for +45% Class Unique & Abyssal Seal Key odds!'
+            : activeRun.vocationId === 'adventurer'
+              ? 'Ashgate Novice Trial: Reach Level 8 to awaken your permanent Vocation at the Oracle!'
+              : activeRun.floorNumber >= 5
+                ? `Endless Abyssal Depth -${activeRun.floorNumber}: Every Boss kill guarantees an Abyssal Seal Key and unlocks Depth -${activeRun.floorNumber + 1}!`
+                : activeRun.floorNumber >= 4
+                  ? 'Reveal Shadow Warlocks with AoE and dodge the Abyssal Overlord!'
+                  : activeRun.floorNumber === 3
+                    ? 'Use Frost Nova Runes against Fire-immunes and dodge Pyre Wyrm Ignis!'
+                    : activeRun.floorNumber === 2
+                      ? 'Swap Dwarven Ring [R] vs Drunk Banshees and watch Arch-Lich Malakor!'
+                      : 'Stand diagonally against Dragons — and never let 3+ enemies surround you and shatter your shield!';
     setServerLog([
       {
         id: logIdRef.current++,
@@ -534,6 +552,7 @@ export function App() {
     carriedBackpack: InventoryStack[],
     floorNumber: number,
     activeSeals: AbyssalSealId[] = [],
+    extra?: { terrorized?: boolean; pinnacleMode?: PinnacleMode },
   ) => {
     setGauntletReward(null);
     const ch = getActiveCharacter(depot);
@@ -558,6 +577,8 @@ export function App() {
       isPromoted: vocToUse !== 'adventurer' && depot.promotedVocations.includes(vocToUse),
       activeBlessings: [...depot.activeBlessings],
       activeSeals,
+      terrorized: extra?.terrorized,
+      pinnacleMode: extra?.pinnacleMode,
       activeImbuements: { ...depot.forge.activeImbuements },
       masteries: ch?.masteries ? { ...ch.masteries } : {},
       rerollTokens: ch?.rerollTokens ?? 0,
@@ -706,8 +727,8 @@ export function App() {
         }}
         onOpenHeroes={() => setScreen('characters')}
         onUpdateDepot={setDepot}
-        onStartRun={(vocationId, carriedEquipment, carriedBackpack, floorNumber, activeSeals) =>
-          launchActiveRun(vocationId, carriedEquipment, carriedBackpack, floorNumber, activeSeals)
+        onStartRun={(vocationId, carriedEquipment, carriedBackpack, floorNumber, activeSeals, extra) =>
+          launchActiveRun(vocationId, carriedEquipment, carriedBackpack, floorNumber, activeSeals, extra)
         }
         onStartGauntlet={(isOfficial, entries) => launchGauntletRun(isOfficial, entries)}
       />
@@ -849,6 +870,24 @@ export function App() {
             if (simRef.current) {
               simRef.current.descendDeeper(extraSeals);
               setHud(buildHudSnapshot(simRef.current));
+            }
+          }}
+          onIgniteGreed={() => {
+            if (simRef.current?.igniteGreedAltar()) {
+              simRef.current.clearActionBuffer();
+              inputRef.current.clearInputs();
+              setHud(buildHudSnapshot(simRef.current));
+            }
+          }}
+        />
+      )}
+
+      {hud && hud.phase === 'pinnacle_reward' && hud.pinnacleRewardChoices.length > 0 && (
+        <PinnacleRewardModal
+          hud={hud}
+          onClaim={(itemId) => {
+            if (simRef.current && !bankedRef.current && simRef.current.claimPinnacleUnique(itemId)) {
+              finalizeRun(simRef.current, 'extracted', activeRun);
             }
           }}
         />

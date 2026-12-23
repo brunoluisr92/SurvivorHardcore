@@ -11,6 +11,7 @@ import type {
   AbyssalSealId,
   BlessingId,
   EquipmentSlot,
+  PinnacleMode,
   RelicSetId,
   StatusEffectType,
   UpgradeDef,
@@ -19,7 +20,7 @@ import type {
 import { computePlayerStats, type DerivedPlayerStats } from '../sim/combat';
 import type { GameSimulation } from '../sim/engine';
 import { findNearestInteractableProp } from '../sim/props';
-import type { DungeonPropKind, InventoryStack, RunPhase } from '../sim/types';
+import type { DungeonPropKind, GreedAltarState, InventoryStack, RunPhase } from '../sim/types';
 
 export interface ServerLogLine {
   id: number;
@@ -116,6 +117,13 @@ export interface HudSnapshot {
   };
   nearestPropLabel?: string;
   nearestPropKind?: DungeonPropKind;
+  isTerrorized: boolean;
+  pinnacleMode?: PinnacleMode;
+  pinnacleCleared?: PinnacleMode;
+  abyssalKeysEarned: number;
+  labyrinthSealsLit: number;
+  pinnacleRewardChoices: string[];
+  greedAltar: GreedAltarState;
 }
 
 export function buildHudSnapshot(sim: GameSimulation): HudSnapshot {
@@ -218,5 +226,12 @@ export function buildHudSnapshot(sim: GameSimulation): HudSnapshot {
       : undefined,
     nearestPropLabel: nearestProp?.label,
     nearestPropKind: nearestProp?.kind,
+    isTerrorized: sim.isTerrorized,
+    pinnacleMode: sim.pinnacleMode,
+    pinnacleCleared: sim.pinnacleCleared,
+    abyssalKeysEarned: sim.abyssalKeysEarned,
+    labyrinthSealsLit: sim.labyrinthSealsLit,
+    pinnacleRewardChoices: [...sim.pinnacleRewardChoices],
+    greedAltar: { ...sim.greedAltar },
   };
 }

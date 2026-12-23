@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { BLESSINGS } from '../data/blessings';
+import { PINNACLE_PORTALS } from '../data/endgame';
 import { getFloorDef } from '../data/floors';
 import { getKarmaTier, type FallenHeroGrave } from '../data/graves';
 import { getItemDef } from '../data/items';
@@ -702,12 +703,14 @@ export function ShrineModal({
   onBuy,
   onExtract,
   onDescend,
+  onIgniteGreed,
 }: {
   hud: HudSnapshot;
   onClose: () => void;
   onBuy: (itemId: string) => void;
   onExtract: () => void;
   onDescend: (extraSeals?: AbyssalSealId[]) => void;
+  onIgniteGreed?: () => void;
 }) {
   const [extraSeals, setExtraSeals] = useState<AbyssalSealId[]>([]);
   const totalSelectedSeals = hud.activeSeals.length + extraSeals.length;
@@ -825,16 +828,16 @@ export function ShrineModal({
           Sanctuary Shrines stock potions, runes, food &amp; Amulet of Loss only — chase Relics drop from Raid Bosses, Elites &amp; Cursed Strongboxes.
         </div>
 
-        {/* Optional Mid-Run Seal Cracking before Descending Deeper (disabled in Daily Gauntlet for fair mirror parity!) */}
-        {!hud.gauntlet && (
+        {/* Optional Mid-Run Seal Cracking before Descending Deeper (disabled in Daily Gauntlet & Pinnacle encounters!) */}
+        {!hud.gauntlet && !hud.pinnacleMode && (
         <div className="rpg-well" style={{ padding: '8px 10px', marginTop: '10px', borderColor: 'rgba(239, 68, 68, 0.45)' }}>
-          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '6px' }}>
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '6px', flexWrap: 'wrap', gap: '6px' }}>
             <span style={{ fontSize: '10px', fontWeight: 700, color: '#fca5a5', letterSpacing: '0.8px' }}>
-              CRACK ABYSSAL SEALS FOR FLOOR -{hud.floorNumber + 1} ({totalSelectedSeals}/{MAX_ACTIVE_SEALS})
+              CRACK LETHAL CURSED SEALS FOR FLOOR -{hud.floorNumber + 1} ({totalSelectedSeals}/{MAX_ACTIVE_SEALS})
             </span>
-            <span style={{ fontSize: '10px', color: '#f0c75e' }}>Optional +Gold / +XP / +Relic Odds</span>
+            <span style={{ fontSize: '10px', color: '#f0c75e' }}>Zero Hidden Buffs • Pure Risk for +GP / +XP / +Uniques</span>
           </div>
-          <div className="rpg-grid-4" style={{ gap: '6px' }}>
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(134px, 1fr))', gap: '6px' }}>
             {ABYSSAL_SEAL_LIST.map((seal) => {
               const alreadyActive = hud.activeSeals.includes(seal.id);
               const pending = extraSeals.includes(seal.id);
@@ -845,7 +848,7 @@ export function ShrineModal({
                   type="button"
                   disabled={alreadyActive || maxed}
                   onClick={() => toggleExtraSeal(seal.id)}
-                  title={`${seal.name}: ${seal.penalty} | Twist: ${seal.twist}`}
+                  title={`${seal.name}: ${seal.penalty} | ${seal.twist}`}
                   className={alreadyActive || pending ? 'rpg-gold-frame' : 'rpg-frame'}
                   style={{
                     padding: '6px 7px',
@@ -875,12 +878,57 @@ export function ShrineModal({
         </div>
         )}
 
-        <div className="rpg-grid-2" style={{ gap: '12px', marginTop: '12px' }}>
+        {/* Double-or-Nothing Extraction Greed Altar (35s Shrinking Crimson Ring!) */}
+        {!hud.gauntlet && !hud.pinnacleMode && !hud.greedAltar.completed && onIgniteGreed && (
+          <div
+            className="rpg-well"
+            style={{
+              padding: '10px 12px',
+              marginTop: '10px',
+              borderColor: 'rgba(220, 38, 38, 0.72)',
+              background:
+                'linear-gradient(90deg, rgba(127, 29, 29, 0.36) 0%, rgba(18, 12, 12, 0.96) 55%, rgba(120, 53, 15, 0.32) 100%)',
+              display: 'flex',
+              justifyContent: 'space-between',
+              alignItems: 'center',
+              gap: '12px',
+              flexWrap: 'wrap',
+            }}
+          >
+            <div style={{ flex: '1 1 320px' }}>
+              <div style={{ fontFamily: 'var(--font-title)', fontSize: '12.5px', fontWeight: 700, color: '#fca5a5', letterSpacing: '0.8px' }}>
+                DOUBLE-OR-NOTHING GREED ALTAR (35s BLOOD RING)
+              </div>
+              <div style={{ fontFamily: 'var(--font-log)', fontSize: '14px', color: '#e6dcc8', marginTop: '2px', lineHeight: 1.22 }}>
+                Ignite a shrinking crimson arena for 35s against nonstop Elites. Survive for{' '}
+                <strong style={{ color: '#fef08a' }}>2× Run Gold + Guaranteed Class Unique + 1 Abyssal Seal Key</strong> — or fall and lose everything!
+              </div>
+            </div>
+            <button
+              type="button"
+              onClick={onIgniteGreed}
+              className="rpg-btn-crimson rpg-cta"
+              style={{
+                padding: '9px 14px',
+                fontFamily: 'var(--font-title)',
+                fontSize: '11px',
+                fontWeight: 700,
+                letterSpacing: '0.8px',
+                whiteSpace: 'nowrap',
+              }}
+            >
+              IGNITE GREED ALTAR →
+            </button>
+          </div>
+        )}
+
+        <div className={hud.pinnacleMode ? '' : 'rpg-grid-2'} style={{ gap: '12px', marginTop: '12px' }}>
           <button
             type="button"
             onClick={onExtract}
             className="rpg-btn-brass rpg-cta"
             style={{
+              width: hud.pinnacleMode ? '100%' : undefined,
               padding: '14px',
               background: 'linear-gradient(180deg, #24573a 0%, #163b26 100%)',
               borderColor: '#5b9a72',
@@ -890,34 +938,36 @@ export function ShrineModal({
           >
             <span style={{ display: 'inline-flex', alignItems: 'center', gap: '7px' }}>
               <StarIcon size={13} color="#72b586" />
-              EXTRACT TO TEMPLE DEPOT
+              {hud.pinnacleMode ? 'CLAIM PINNACLE VICTORY & EXTRACT TO TEMPLE' : 'EXTRACT TO TEMPLE DEPOT'}
             </span>
             <div style={{ fontFamily: 'var(--font-log)', fontSize: '14px', marginTop: '4px', color: '#c4e6cd' }}>
-              Bank all Gold, rare gear &amp; supplies safely.
+              Bank all Gold, Class Uniques, Boss Embers &amp; Abyssal Keys safely.
             </div>
           </button>
 
-          <button
-            type="button"
-            onClick={() => onDescend(extraSeals.length > 0 ? extraSeals : undefined)}
-            className="rpg-btn-crimson rpg-cta"
-            style={{
-              padding: '14px',
-              fontSize: '12px',
-            }}
-          >
-            <span style={{ display: 'inline-flex', alignItems: 'center', gap: '7px' }}>
-              <SkullIcon size={13} color="#f0d794" />
-              DESCEND TO FLOOR -{hud.floorNumber + 1}:{' '}
-              {hud.floorNumber < 4
-                ? getFloorDef(hud.floorNumber + 1).name.toUpperCase()
-                : `ABYSSAL DEPTHS`}
-            </span>
-            <div style={{ fontFamily: 'var(--font-log)', fontSize: '14px', marginTop: '4px', color: '#f2ccc4' }}>
-              Ironman Delve Streak ×{hud.delveStreak + 1}: +{(hud.delveStreak + 1) * 25}% Gold, +{(hud.delveStreak + 1) * 20}% Rare Relics
-              {hud.floorNumber + 1 >= 3 ? ' & +1 Bonus Boss Ember' : ''}
-            </div>
-          </button>
+          {!hud.pinnacleMode && (
+            <button
+              type="button"
+              onClick={() => onDescend(extraSeals.length > 0 ? extraSeals : undefined)}
+              className="rpg-btn-crimson rpg-cta"
+              style={{
+                padding: '14px',
+                fontSize: '12px',
+              }}
+            >
+              <span style={{ display: 'inline-flex', alignItems: 'center', gap: '7px' }}>
+                <SkullIcon size={13} color="#f0d794" />
+                DESCEND TO FLOOR -{hud.floorNumber + 1}:{' '}
+                {hud.floorNumber < 4
+                  ? getFloorDef(hud.floorNumber + 1).name.toUpperCase()
+                  : `ABYSSAL DEPTHS`}
+              </span>
+              <div style={{ fontFamily: 'var(--font-log)', fontSize: '14px', marginTop: '4px', color: '#f2ccc4' }}>
+                Ironman Delve Streak ×{hud.delveStreak + 1}: +{(hud.delveStreak + 1) * 25}% Gold, +{(hud.delveStreak + 1) * 20}% Rare Relics
+                {hud.floorNumber + 1 >= 3 ? ' & +1 Bonus Boss Ember' : ''}
+              </div>
+            </button>
+          )}
         </div>
         </div>
       </div>
@@ -1608,6 +1658,141 @@ export function TombstoneChoiceModal({
   );
 }
 
+export function PinnacleRewardModal({
+  hud,
+  onClaim,
+}: {
+  hud: HudSnapshot;
+  onClaim: (itemId: string) => void;
+}) {
+  return (
+    <div style={tarotBackdropStyle}>
+      <div
+        className="rpg-baroque-console"
+        style={{
+          position: 'relative',
+          width: '880px',
+          maxWidth: '95vw',
+          maxHeight: '93dvh',
+          overflow: 'hidden',
+          display: 'flex',
+          flexDirection: 'column',
+          boxShadow: '0 0 80px rgba(251, 191, 36, 0.28), 0 26px 64px rgba(0,0,0,0.96)',
+        }}
+      >
+        <BaroqueCorners size={16} />
+        <div style={{ overflowY: 'auto', padding: '24px 26px', flex: 1 }}>
+          <div style={{ textAlign: 'center', marginBottom: '18px' }}>
+            <div style={{ fontSize: '11px', fontWeight: 700, letterSpacing: '2.6px', color: '#fbbf24' }}>
+              PINNACLE VICTORY • THE DEMON CRUCIBLE CONQUERED
+            </div>
+            <h2
+              style={{
+                fontFamily: 'var(--font-title)',
+                fontSize: '28px',
+                color: '#fef08a',
+                margin: '4px 0 6px',
+                letterSpacing: '1.8px',
+                textShadow: '0 3px 12px rgba(0,0,0,0.92)',
+              }}
+            >
+              CLAIM YOUR BUILD-DEFINING CLASS UNIQUE
+            </h2>
+            <p style={{ fontFamily: 'var(--font-log)', fontSize: '16px', color: '#d8d0e4', margin: 0 }}>
+              Choose 1 of 3 mythic relics forged for the <strong style={{ color: '#fef08a' }}>{VOCATIONS[hud.vocationId].name}</strong> — plus{' '}
+              <strong style={{ color: '#fb923c' }}>+2 Boss Embers</strong> and the{' '}
+              <strong style={{ color: '#86efac' }}>&lt;Crucible Champion&gt;</strong> title!
+            </p>
+          </div>
+
+          <div className="rpg-grid-3" style={{ gap: '14px' }}>
+            {hud.pinnacleRewardChoices.map((itemId) => {
+              const def = getItemDef(itemId);
+              if (!def) return null;
+              return (
+                <button
+                  key={itemId}
+                  type="button"
+                  onClick={() => onClaim(itemId)}
+                  className="rpg-tarot-card"
+                  style={{
+                    padding: '18px 15px 16px',
+                    textAlign: 'left',
+                    cursor: 'pointer',
+                    display: 'flex',
+                    flexDirection: 'column',
+                    gap: '10px',
+                    borderColor: '#fbbf24',
+                    background:
+                      'radial-gradient(ellipse at 50% 0%, rgba(251, 191, 36, 0.2) 0%, rgba(24, 18, 12, 0.97) 58%, rgba(12, 10, 8, 0.99) 100%)',
+                    boxShadow: '0 0 26px rgba(251, 191, 36, 0.22)',
+                  }}
+                >
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
+                    <div
+                      className="rpg-slot"
+                      style={{
+                        width: '54px',
+                        height: '54px',
+                        flexShrink: 0,
+                        display: 'grid',
+                        placeItems: 'center',
+                        borderColor: '#fbbf24',
+                        background: 'radial-gradient(circle, rgba(251,191,36,0.22) 0%, #0d0a08 82%)',
+                      }}
+                    >
+                      <img
+                        src={getItemIconUrl(def.id)}
+                        alt={def.name}
+                        style={{ width: '44px', height: '44px', objectFit: 'contain' }}
+                      />
+                    </div>
+                    <div style={{ minWidth: 0 }}>
+                      <div style={{ fontSize: '9px', fontWeight: 700, letterSpacing: '1.2px', color: '#fbbf24' }}>
+                        CLASS UNIQUE • {def.slot?.toUpperCase()}
+                      </div>
+                      <div style={{ fontFamily: 'var(--font-title)', fontSize: '15px', fontWeight: 700, color: '#fef08a', lineHeight: 1.15 }}>
+                        {def.name}
+                      </div>
+                    </div>
+                  </div>
+
+                  {def.uniqueSummary && (
+                    <div style={{ fontFamily: 'var(--font-log)', fontSize: '15px', color: '#fde68a', lineHeight: 1.32 }}>
+                      ✦ {def.uniqueSummary}
+                    </div>
+                  )}
+                  {def.uniqueTradeoff && (
+                    <div style={{ fontFamily: 'var(--font-log)', fontSize: '14px', color: '#fca5a5', lineHeight: 1.28 }}>
+                      ☠ {def.uniqueTradeoff}
+                    </div>
+                  )}
+
+                  <div
+                    style={{
+                      marginTop: 'auto',
+                      paddingTop: '10px',
+                      borderTop: '1px solid rgba(251, 191, 36, 0.28)',
+                      textAlign: 'center',
+                      fontFamily: 'var(--font-title)',
+                      fontSize: '11.5px',
+                      fontWeight: 700,
+                      color: '#86efac',
+                      letterSpacing: '1px',
+                    }}
+                  >
+                    CLAIM &amp; EXTRACT TO VAULT →
+                  </div>
+                </button>
+              );
+            })}
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}
+
 export function RunEndModal({
   hud,
   heroName,
@@ -1779,6 +1964,40 @@ export function RunEndModal({
                   </span>
                 )}
               </div>
+            </div>
+          )}
+
+          {(hud.pinnacleCleared || hud.abyssalKeysEarned > 0 || (extracted && hud.floorNumber >= 4 && !hud.gauntlet && !hud.pinnacleMode)) && (
+            <div
+              className="rpg-gold-frame"
+              style={{
+                padding: '9px 14px',
+                marginBottom: '12px',
+                background: 'linear-gradient(90deg, rgba(120,53,15,0.42), rgba(20,14,22,0.95), rgba(120,53,15,0.42))',
+                display: 'flex',
+                justifyContent: 'center',
+                alignItems: 'center',
+                gap: '10px',
+                flexWrap: 'wrap',
+                fontSize: '11px',
+                fontWeight: 700,
+              }}
+            >
+              {hud.pinnacleCleared && (
+                <span style={{ color: '#fef08a' }}>
+                  ★ PINNACLE CONQUERED: {PINNACLE_PORTALS[hud.pinnacleCleared].name.toUpperCase()} — &lt;{PINNACLE_PORTALS[hud.pinnacleCleared].rewardTitle}&gt; TITLE UNLOCKED!
+                </span>
+              )}
+              {hud.abyssalKeysEarned > 0 && extracted && (
+                <span style={{ color: '#fbbf24' }}>
+                  +{hud.abyssalKeysEarned} ABYSSAL SEAL KEY{hud.abyssalKeysEarned > 1 ? 'S' : ''} BANKED
+                </span>
+              )}
+              {extracted && hud.floorNumber >= 4 && !hud.gauntlet && !hud.pinnacleMode && (
+                <span style={{ color: '#86efac' }}>
+                  ENDLESS ABYSSAL DEPTH -{hud.floorNumber + 1} UNLOCKED AT ASHGATE STAIRS!
+                </span>
+              )}
             </div>
           )}
 

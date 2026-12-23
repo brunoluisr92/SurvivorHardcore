@@ -1,3 +1,4 @@
+import { buildEndlessFloorDef } from './endgame';
 import type { FloorDef } from './types';
 
 export const FLOORS: FloorDef[] = [
@@ -292,5 +293,7 @@ export const FLOORS: FloorDef[] = [
 ];
 
 export function getFloorDef(floorNumber: number): FloorDef {
-  return FLOORS[Math.min(Math.max(1, floorNumber) - 1, FLOORS.length - 1)]!;
+  const safe = Math.max(1, Math.floor(floorNumber));
+  if (safe >= 5) return buildEndlessFloorDef(safe);
+  return FLOORS[safe - 1]!;
 }

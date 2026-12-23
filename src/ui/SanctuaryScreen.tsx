@@ -6,7 +6,13 @@ import {
   PROMOTION_PASSIVES,
 } from '../data/blessings';
 import { TEMPLE_EMOTES, type TempleEmoteId } from '../data/bounties';
-import { FLOORS } from '../data/floors';
+import {
+  buildEndlessFloorDef,
+  getActiveTerrorizedBiome,
+  PINNACLE_PORTAL_LIST,
+  PINNACLE_PORTALS,
+} from '../data/endgame';
+import { FLOORS, getFloorDef } from '../data/floors';
 import { getDailyGauntletSpec, type GauntletLeaderboardEntry } from '../data/gauntlet';
 import { getKarmaTier } from '../data/graves';
 import { canVocationEquip, formatVocationReqLabel, getItemDef } from '../data/items';
@@ -34,6 +40,7 @@ import type {
   BlessingId,
   EquipmentSlot,
   ItemDef,
+  PinnacleMode,
   SpellDef,
   VocationId,
 } from '../data/types';
@@ -68,6 +75,7 @@ import {
   saveDepot,
   setActiveCharacterBlessings,
   setCharacterMasteryChoice,
+  spendAbyssalKeys,
   type DepotState,
 } from '../storage/persistence';
 import { BaroqueCorners } from './BaroqueFrame';
@@ -94,6 +102,7 @@ export interface SanctuaryScreenProps {
     carriedBackpack: InventoryStack[],
     floorNumber: number,
     activeSeals: AbyssalSealId[],
+    extra?: { terrorized?: boolean; pinnacleMode?: PinnacleMode },
   ) => void;
   onStartGauntlet: (isOfficial: boolean, onlineEntries: GauntletLeaderboardEntry[]) => void;
 }
@@ -177,6 +186,14 @@ export function SanctuaryScreen({
   const [activeDrawer, setActiveDrawer] = useState<DrawerId>(initialDrawer);
   const [bestiaryTab, setBestiaryTab] = useState<'monsters' | 'codex'>('monsters');
   const [merchantTab, setMerchantTab] = useState<'apothecary' | 'smuggler'>('apothecary');
+  const [stairsTab, setStairsTab] = useState<'depths' | 'pinnacles'>('depths');
+  const [endlessDepth, setEndlessDepth] = useState<number>(() => Math.max(5, depot.unlockedMaxFloor));
+  const [terrorTick, setTerrorTick] = useState<number>(() => Date.now());
+  useEffect(() => {
+    const id = window.setInterval(() => setTerrorTick(Date.now()), 15000);
+    return () => window.clearInterval(id);
+  }, []);
+  const activeTerror = useMemo(() => getActiveTerrorizedBiome(terrorTick), [terrorTick]);
   const [drawerNotice, setDrawerNotice] = useState('');
   useEffect(() => {
     setDrawerNotice('');
@@ -239,8 +256,20 @@ export function SanctuaryScreen({
 
   // Commit safe vault deductions ONLY when descending into the Catacombs — and strictly reconcile against real stash!
   const handleLaunch = useCallback(
-    (floorOverride?: number) => {
-      const targetFloor = Math.max(1, Math.min(depot.unlockedMaxFloor, floorOverride ?? selectedFloor));
+    (floorOverride?: number, extra?: { terrorized?: boolean; pinnacleMode?: PinnacleMode }) => {
+      const pinnacleMode = extra?.pinnacleMode;
+      if (pinnacleMode) {
+        const portal = PINNACLE_PORTALS[pinnacleMode];
+        if ((depot.abyssalKeys ?? 0) < portal.keyCost) {
+          setDrawerNotice(`Requires ${portal.keyCost} Abyssal Seal Key${portal.keyCost > 1 ? 's' : ''} (Held: ${depot.abyssalKeys ?? 0}).`);
+          return;
+        }
+      }
+      const targetFloor = pinnacleMode
+        ? 5
+        : Math.max(1, Math.min(depot.unlockedMaxFloor, floorOverride ?? selectedFloor));
+      const isTerrorizedRun =
+        !pinnacleMode && (extra?.terrorized ?? targetFloor === activeTerror.floorNumber);
       let remaining = depot.stash.map((s) => ({ ...s }));
       const verifiedEquip: Partial<Record<EquipmentSlot, string>> = {};
       for (const [slot, itemId] of Object.entries(stagedEquipment) as Array<[EquipmentSlot, string | undefined]>) {
@@ -260,20 +289,32 @@ export function SanctuaryScreen({
           verifiedPack.push({ itemId: stack.itemId, count: take });
         }
       }
-      const nextDepot: DepotState = {
+      let nextDepot: DepotState = {
         ...depot,
         stash: remaining,
         lastVocation: vocationId,
       };
+      if (pinnacleMode) {
+        const spent = spendAbyssalKeys(nextDepot, PINNACLE_PORTALS[pinnacleMode].keyCost);
+        if (!spent.ok) {
+          setDrawerNotice(spent.reason ?? 'Not enough Abyssal Seal Keys.');
+          return;
+        }
+        nextDepot = spent.nextDepot;
+      }
       saveDepot(nextDepot);
       onUpdateDepot(nextDepot);
-      onStartRun(vocationId, verifiedEquip, verifiedPack, targetFloor, selectedSeals);
+      onStartRun(vocationId, verifiedEquip, verifiedPack, targetFloor, pinnacleMode ? [] : selectedSeals, {
+        terrorized: isTerrorizedRun,
+        pinnacleMode,
+      });
     },
     [
       depot,
       vocationId,
       selectedFloor,
       selectedSeals,
+      activeTerror.floorNumber,
       onUpdateDepot,
       onStartRun,
       stagedEquipment,
@@ -2668,147 +2709,361 @@ export function SanctuaryScreen({
               </div>
             )}
 
-            {/* CATACOMBS STAIRS — UNLOCKED DEEP-FLOOR WAYPOINT & ABYSSAL SEAL CONTRACTS */}
+            {/* CATACOMBS STAIRS — CAMPAIGN, TERRORIZED BIOMES, ENDLESS ABYSSAL DEPTHS & PINNACLE PORTALS */}
             {activeDrawer === 'stairs' && (() => {
               const sealMods = computeSealModifiers(selectedSeals);
               const goldPct = Math.round((sealMods.goldMult - 1) * 100);
               const xpPct = Math.round((sealMods.xpMult - 1) * 100);
               const relicPct = Math.round((sealMods.rareLootMult - 1) * 100);
+              const terrorMins = Math.floor(activeTerror.remainingSeconds / 60);
+              const terrorSecs = activeTerror.remainingSeconds % 60;
+              const terrorTimerLabel = `${terrorMins}:${terrorSecs < 10 ? '0' : ''}${terrorSecs}`;
+              const endlessUnlocked = depot.unlockedMaxFloor >= 5;
+              const clampedEndlessDepth = Math.max(5, Math.min(Math.max(5, depot.unlockedMaxFloor), endlessDepth));
+              const endlessDef = buildEndlessFloorDef(clampedEndlessDepth);
+              const targetFloorDef = getFloorDef(selectedFloor);
+              const selectedIsTerrorized = selectedFloor === activeTerror.floorNumber;
               return (
                 <div className="rpg-iron-panel" style={{ padding: '14px', display: 'flex', flexDirection: 'column', gap: '12px' }}>
-                  <div className="rpg-grid-2" style={{ gap: '10px' }}>
-                    {FLOORS.map((fl) => {
-                      const unlocked = fl.floorNumber <= depot.unlockedMaxFloor;
-                      const chosen = selectedFloor === fl.floorNumber;
-                      const startLvl = getWaypointStartLevel(fl.floorNumber);
-                      const bossDef = getMonsterDef(fl.bossId);
-                      return (
-                        <button
-                          key={fl.id}
-                          type="button"
-                          aria-disabled={!unlocked}
-                          onClick={() => {
-                            if (!unlocked) return;
-                            setSelectedFloor(fl.floorNumber);
-                          }}
-                          className={chosen ? 'rpg-gold-frame' : 'rpg-well'}
-                          style={{
-                            padding: '11px 12px',
-                            textAlign: 'left',
-                            cursor: unlocked ? 'pointer' : 'not-allowed',
-                            opacity: unlocked ? 1 : 0.48,
-                            display: 'flex',
-                            flexDirection: 'column',
-                            gap: '4px',
-                          }}
-                        >
-                          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '6px' }}>
-                            <span style={{ fontFamily: 'var(--font-title)', fontSize: '14px', color: unlocked ? '#fef08a' : '#9c92aa' }}>
-                              FLOOR -{fl.floorNumber} • {fl.name.toUpperCase()}
-                            </span>
-                            <span style={{ fontSize: '8px', color: unlocked ? '#4ade80' : '#f87171', whiteSpace: 'nowrap' }}>
-                              {unlocked ? `MIN LV.${startLvl}` : `CLEAR -${fl.floorNumber - 1}`}
-                            </span>
-                          </div>
-                          <div style={{ fontFamily: 'var(--font-log)', fontSize: '14.5px', color: '#d4cedb' }}>
-                            {fl.subtitle} • Boss: <strong style={{ color: '#f87171' }}>{bossDef.name}</strong>
-                          </div>
-                        </button>
-                      );
-                    })}
+                  {/* 2-Tab Stairs Selector: Depths vs Boss-Key Pinnacle Portals */}
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
+                    <div style={{ display: 'flex', gap: '6px' }}>
+                      <button
+                        type="button"
+                        onClick={() => setStairsTab('depths')}
+                        className={stairsTab === 'depths' ? 'rpg-btn-brass' : 'rpg-btn-iron'}
+                        style={{ padding: '7px 14px', fontFamily: 'var(--font-title)', fontSize: '11.5px', fontWeight: 700 }}
+                      >
+                        CAMPAIGN &amp; ENDLESS DEPTHS
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setStairsTab('pinnacles')}
+                        className={stairsTab === 'pinnacles' ? 'rpg-btn-crimson' : 'rpg-btn-iron'}
+                        style={{ padding: '7px 14px', fontFamily: 'var(--font-title)', fontSize: '11.5px', fontWeight: 700 }}
+                      >
+                        PINNACLE PORTALS ({depot.abyssalKeys ?? 0} KEY{(depot.abyssalKeys ?? 0) === 1 ? '' : 'S'})
+                      </button>
+                    </div>
+                    <div style={{ fontSize: '10.5px', color: '#fca5a5', fontWeight: 700 }}>
+                      ☠ TERRORIZED: FLOOR -{activeTerror.floorNumber} ({terrorTimerLabel})
+                    </div>
                   </div>
 
-                  {/* OPTIONAL 0–3 STACKABLE ABYSSAL SEAL CONTRACTS */}
-                  <div className="rpg-well" style={{ padding: '10px 12px', borderColor: selectedSeals.length > 0 ? 'rgba(239, 68, 68, 0.7)' : 'rgba(200, 155, 60, 0.35)' }}>
-                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '8px', flexWrap: 'wrap', marginBottom: '8px' }}>
-                      <div>
-                        <div style={{ fontFamily: 'var(--font-title)', fontSize: '13px', fontWeight: 700, color: '#fca5a5', letterSpacing: '1px' }}>
-                          ABYSSAL SEAL CONTRACTS ({selectedSeals.length} / {MAX_ACTIVE_SEALS})
+                  {drawerNotice && (
+                    <div className="rpg-well" style={{ padding: '6px 10px', borderColor: '#ef4444', color: '#fca5a5', fontSize: '11.5px' }}>
+                      {drawerNotice}
+                    </div>
+                  )}
+
+                  {stairsTab === 'depths' && (
+                    <>
+                      <div className="rpg-grid-2" style={{ gap: '10px' }}>
+                        {FLOORS.map((fl) => {
+                          const unlocked = fl.floorNumber <= depot.unlockedMaxFloor;
+                          const chosen = selectedFloor === fl.floorNumber;
+                          const isTerror = fl.floorNumber === activeTerror.floorNumber;
+                          const startLvl = getWaypointStartLevel(fl.floorNumber);
+                          const bossDef = getMonsterDef(fl.bossId);
+                          return (
+                            <button
+                              key={fl.id}
+                              type="button"
+                              aria-disabled={!unlocked}
+                              onClick={() => {
+                                if (!unlocked) return;
+                                setSelectedFloor(fl.floorNumber);
+                              }}
+                              className={chosen ? 'rpg-gold-frame' : 'rpg-well'}
+                              style={{
+                                padding: '11px 12px',
+                                textAlign: 'left',
+                                cursor: unlocked ? 'pointer' : 'not-allowed',
+                                opacity: unlocked ? 1 : 0.48,
+                                display: 'flex',
+                                flexDirection: 'column',
+                                gap: '4px',
+                                borderColor: isTerror ? (chosen ? '#fef08a' : '#dc2626') : undefined,
+                                background: isTerror
+                                  ? 'linear-gradient(135deg, rgba(127, 29, 29, 0.34) 0%, rgba(18, 13, 12, 0.96) 72%)'
+                                  : undefined,
+                              }}
+                            >
+                              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '6px' }}>
+                                <span style={{ fontFamily: 'var(--font-title)', fontSize: '13.5px', color: unlocked ? '#fef08a' : '#9c92aa' }}>
+                                  FLOOR -{fl.floorNumber} • {fl.name.toUpperCase()}
+                                </span>
+                                <span style={{ fontSize: '8.5px', fontWeight: 700, color: isTerror ? '#fca5a5' : unlocked ? '#4ade80' : '#f87171', whiteSpace: 'nowrap' }}>
+                                  {isTerror
+                                    ? `☠ TERRORIZED (${terrorTimerLabel})`
+                                    : unlocked
+                                      ? `PAR LV.${startLvl}`
+                                      : `CLEAR -${fl.floorNumber - 1}`}
+                                </span>
+                              </div>
+                              <div style={{ fontFamily: 'var(--font-log)', fontSize: '14px', color: '#d4cedb' }}>
+                                {fl.subtitle} • Boss: <strong style={{ color: '#f87171' }}>{bossDef.name}</strong>
+                              </div>
+                              {isTerror && unlocked && (
+                                <div style={{ fontSize: '10px', fontWeight: 700, color: '#fbbf24' }}>
+                                  Scales to Hero Lv.+2 • +45% Class Unique &amp; Abyssal Key Odds
+                                </div>
+                              )}
+                            </button>
+                          );
+                        })}
+                      </div>
+
+                      {/* OFFICIAL ENDLESS ABYSSAL DEPTHS (-5, -6, -7...) */}
+                      <div
+                        className={selectedFloor >= 5 ? 'rpg-gold-frame' : 'rpg-well'}
+                        style={{
+                          padding: '11px 14px',
+                          borderColor: endlessUnlocked ? (selectedFloor >= 5 ? '#fef08a' : '#a855f7') : 'rgba(148, 163, 184, 0.3)',
+                          background: endlessUnlocked
+                            ? 'linear-gradient(90deg, rgba(88, 28, 135, 0.34) 0%, rgba(16, 12, 20, 0.96) 62%, rgba(127, 29, 29, 0.28) 100%)'
+                            : 'rgba(15, 13, 14, 0.72)',
+                          display: 'flex',
+                          justifyContent: 'space-between',
+                          alignItems: 'center',
+                          gap: '12px',
+                          flexWrap: 'wrap',
+                        }}
+                      >
+                        <div style={{ flex: '1 1 320px' }}>
+                          <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
+                            <span style={{ fontFamily: 'var(--font-title)', fontSize: '14px', fontWeight: 700, color: endlessUnlocked ? '#e9d5ff' : '#9c92aa' }}>
+                              ENDLESS ABYSSAL DEPTHS (FLOOR -5+)
+                            </span>
+                            {endlessUnlocked && (
+                              <span style={{ fontSize: '9.5px', fontWeight: 700, padding: '1px 7px', background: 'rgba(168,85,247,0.28)', border: '1px solid #c084fc', color: '#f3e8ff' }}>
+                                MAX UNLOCKED: -{depot.unlockedMaxFloor} • DEEPEST CLEAR: -{depot.deepestAbyssDepth ?? 4}
+                              </span>
+                            )}
+                          </div>
+                          <div style={{ fontFamily: 'var(--font-log)', fontSize: '14.5px', color: endlessUnlocked ? '#e2d9f3' : '#9c92aa', marginTop: '3px' }}>
+                            {endlessUnlocked
+                              ? `${endlessDef.subtitle} • +${(clampedEndlessDepth - 4) * 20}% Class Unique Odds • Guaranteed Abyssal Seal Key on Boss kill`
+                              : 'Slay the Abyssal Overlord on Floor -4 to shatter the seal and unlock infinite escalating Abyssal Depths (-5, -6, -7...).'}
+                          </div>
                         </div>
-                        <div style={{ fontSize: '11px', color: '#c4bcd0' }}>
-                          Optional hardcore modifiers — stack up to 3 Seals for steeper loot &amp; relic odds.
+
+                        {endlessUnlocked && (
+                          <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
+                            <button
+                              type="button"
+                              disabled={clampedEndlessDepth <= 5}
+                              onClick={() => {
+                                const next = Math.max(5, clampedEndlessDepth - 1);
+                                setEndlessDepth(next);
+                                setSelectedFloor(next);
+                              }}
+                              className="rpg-btn-iron"
+                              style={{ padding: '5px 10px', fontSize: '12px', fontWeight: 700, opacity: clampedEndlessDepth <= 5 ? 0.4 : 1 }}
+                            >
+                              −
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => setSelectedFloor(clampedEndlessDepth)}
+                              className={selectedFloor >= 5 ? 'rpg-btn-brass' : 'rpg-btn-iron'}
+                              style={{ padding: '6px 12px', fontFamily: 'var(--font-title)', fontSize: '12px', fontWeight: 700, color: '#fef08a' }}
+                            >
+                              DEPTH -{clampedEndlessDepth}
+                            </button>
+                            <button
+                              type="button"
+                              disabled={clampedEndlessDepth >= depot.unlockedMaxFloor}
+                              onClick={() => {
+                                const next = Math.min(depot.unlockedMaxFloor, clampedEndlessDepth + 1);
+                                setEndlessDepth(next);
+                                setSelectedFloor(next);
+                              }}
+                              className="rpg-btn-iron"
+                              style={{ padding: '5px 10px', fontSize: '12px', fontWeight: 700, opacity: clampedEndlessDepth >= depot.unlockedMaxFloor ? 0.4 : 1 }}
+                            >
+                              +
+                            </button>
+                          </div>
+                        )}
+                      </div>
+
+                      {/* OPTIONAL 0–5 STACKABLE LETHAL CURSED SEALS (ZERO HIDDEN BUFFS) */}
+                      <div className="rpg-well" style={{ padding: '10px 12px', borderColor: selectedSeals.length > 0 ? 'rgba(239, 68, 68, 0.7)' : 'rgba(200, 155, 60, 0.35)' }}>
+                        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '8px', flexWrap: 'wrap', marginBottom: '8px' }}>
+                          <div>
+                            <div style={{ fontFamily: 'var(--font-title)', fontSize: '13px', fontWeight: 700, color: '#fca5a5', letterSpacing: '1px' }}>
+                              LETHAL CURSED SEALS ({selectedSeals.length} / {MAX_ACTIVE_SEALS})
+                            </div>
+                            <div style={{ fontSize: '11px', color: '#c4bcd0' }}>
+                              Pure hardcore curses with zero hidden buffs — stack up to 5 for massive Gold, XP &amp; Class Unique odds.
+                            </div>
+                          </div>
+                          {selectedSeals.length > 0 ? (
+                            <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap', fontSize: '10px', fontWeight: 700 }}>
+                              <span style={{ padding: '2px 7px', background: 'rgba(240,199,94,0.14)', border: '1px solid #f0c75e', color: '#fef08a' }}>
+                                +{goldPct}% GOLD
+                              </span>
+                              <span style={{ padding: '2px 7px', background: 'rgba(74,222,128,0.14)', border: '1px solid #4ade80', color: '#86efac' }}>
+                                +{xpPct}% XP
+                              </span>
+                              <span style={{ padding: '2px 7px', background: 'rgba(192,132,252,0.16)', border: '1px solid #c084fc', color: '#e9d5ff' }}>
+                                +{relicPct}% UNIQUES
+                              </span>
+                            </div>
+                          ) : (
+                            <span style={{ fontSize: '10px', color: '#9c92aa' }}>STANDARD DESCENT (0 SEALS)</span>
+                          )}
+                        </div>
+
+                        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: '8px' }}>
+                          {ABYSSAL_SEAL_LIST.map((seal) => {
+                            const active = selectedSeals.includes(seal.id);
+                            const maxed = !active && selectedSeals.length >= MAX_ACTIVE_SEALS;
+                            return (
+                              <button
+                                key={seal.id}
+                                type="button"
+                                aria-pressed={active}
+                                disabled={maxed}
+                                onClick={() => toggleSeal(seal.id)}
+                                className={active ? 'rpg-gold-frame' : 'rpg-frame'}
+                                style={{
+                                  padding: '8px 10px',
+                                  textAlign: 'left',
+                                  cursor: maxed ? 'not-allowed' : 'pointer',
+                                  opacity: maxed ? 0.45 : 1,
+                                  borderColor: active ? seal.accentColor : undefined,
+                                  background: active
+                                    ? `linear-gradient(180deg, rgba(127, 29, 29, 0.36) 0%, rgba(16, 13, 11, 0.96) 100%)`
+                                    : 'rgba(15, 13, 11, 0.92)',
+                                  display: 'flex',
+                                  flexDirection: 'column',
+                                  gap: '3px',
+                                }}
+                              >
+                                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '6px' }}>
+                                  <span style={{ fontFamily: 'var(--font-title)', fontSize: '11.5px', fontWeight: 700, color: active ? '#e6c16c' : seal.accentColor }}>
+                                    {active ? '✓ ' : ''}{seal.name.toUpperCase()}
+                                  </span>
+                                  <span style={{ fontSize: '9.5px', fontWeight: 700, color: '#d4a857', whiteSpace: 'nowrap' }}>
+                                    +{Math.round(seal.goldBonus * 100)}% GP
+                                  </span>
+                                </div>
+                                <div style={{ fontSize: '11px', color: '#fecaca', lineHeight: 1.24 }}>
+                                  <strong>Curse:</strong> {seal.penalty}
+                                </div>
+                                <div style={{ fontSize: '10.5px', color: '#d4c6ae', lineHeight: 1.22 }}>
+                                  {seal.twist}
+                                </div>
+                              </button>
+                            );
+                          })}
                         </div>
                       </div>
-                      {selectedSeals.length > 0 ? (
-                        <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap', fontSize: '10px', fontWeight: 700 }}>
-                          <span style={{ padding: '2px 7px', background: 'rgba(240,199,94,0.14)', border: '1px solid #f0c75e', color: '#fef08a' }}>
-                            +{goldPct}% GOLD
-                          </span>
-                          <span style={{ padding: '2px 7px', background: 'rgba(74,222,128,0.14)', border: '1px solid #4ade80', color: '#86efac' }}>
-                            +{xpPct}% XP
-                          </span>
-                          <span style={{ padding: '2px 7px', background: 'rgba(192,132,252,0.16)', border: '1px solid #c084fc', color: '#e9d5ff' }}>
-                            +{relicPct}% RELICS
-                          </span>
+
+                      <button
+                        type="button"
+                        onClick={() => handleLaunch(selectedFloor)}
+                        className="rpg-btn-crimson rpg-cta"
+                        style={{
+                          padding: '13px',
+                          fontFamily: 'var(--font-title)',
+                          fontSize: '12px',
+                          fontWeight: 700,
+                          letterSpacing: '1px',
+                        }}
+                      >
+                        DESCEND INTO FLOOR -{selectedFloor}: {targetFloorDef.name.toUpperCase()}
+                        {selectedIsTerrorized ? ' • ☠ TERRORIZED' : ''}
+                        {selectedSeals.length > 0
+                          ? ` • ${selectedSeals.length} CURSED SEAL${selectedSeals.length > 1 ? 'S' : ''} →`
+                          : ' →'}
+                      </button>
+                    </>
+                  )}
+
+                  {stairsTab === 'pinnacles' && (
+                    <div style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
+                      <div className="rpg-well" style={{ padding: '10px 14px', display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '8px', borderColor: '#fbbf24' }}>
+                        <div>
+                          <div style={{ fontFamily: 'var(--font-title)', fontSize: '13.5px', fontWeight: 700, color: '#fef08a' }}>
+                            ABYSSAL SEAL KEYS HELD: {depot.abyssalKeys ?? 0}
+                          </div>
+                          <div style={{ fontFamily: 'var(--font-log)', fontSize: '14px', color: '#d4c6ae', marginTop: '2px' }}>
+                            Earn Keys from Floor -4 Overlord (100%), Endless Depth -5+ Bosses (100%), Greed Altar (100%), and Terrorized Bosses (45%).
+                          </div>
                         </div>
-                      ) : (
-                        <span style={{ fontSize: '10px', color: '#9c92aa' }}>STANDARD DESCENT (0 SEALS)</span>
-                      )}
-                    </div>
+                        <span style={{ fontSize: '10px', fontWeight: 700, color: '#fca5a5', border: '1px solid #ef4444', padding: '3px 8px' }}>
+                          HARDCORE PINNACLE STAKES APPLY
+                        </span>
+                      </div>
 
-                    <div className="rpg-grid-2" style={{ gap: '8px' }}>
-                      {ABYSSAL_SEAL_LIST.map((seal) => {
-                        const active = selectedSeals.includes(seal.id);
-                        const maxed = !active && selectedSeals.length >= MAX_ACTIVE_SEALS;
-                        return (
-                          <button
-                            key={seal.id}
-                            type="button"
-                            aria-pressed={active}
-                            disabled={maxed}
-                            onClick={() => toggleSeal(seal.id)}
-                            className={active ? 'rpg-gold-frame' : 'rpg-frame'}
-                            style={{
-                              padding: '9px 10px',
-                              textAlign: 'left',
-                              cursor: maxed ? 'not-allowed' : 'pointer',
-                              opacity: maxed ? 0.45 : 1,
-                              borderColor: active ? seal.accentColor : undefined,
-                              background: active
-                                ? `linear-gradient(180deg, rgba(127, 29, 29, 0.36) 0%, rgba(16, 13, 11, 0.96) 100%)`
-                                : 'rgba(15, 13, 11, 0.92)',
-                              display: 'flex',
-                              flexDirection: 'column',
-                              gap: '4px',
-                            }}
-                          >
-                            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '6px' }}>
-                              <span style={{ fontFamily: 'var(--font-title)', fontSize: '12px', fontWeight: 700, color: active ? '#e6c16c' : seal.accentColor }}>
-                                {active ? '✓ ' : ''}{seal.name.toUpperCase()}
-                              </span>
-                              <span style={{ fontSize: '10px', fontWeight: 700, color: '#d4a857', whiteSpace: 'nowrap' }}>
-                                +{Math.round(seal.goldBonus * 100)}% GP
-                              </span>
+                      <div className="rpg-grid-2" style={{ gap: '12px' }}>
+                        {PINNACLE_PORTAL_LIST.map((portal) => {
+                          const keysHeld = depot.abyssalKeys ?? 0;
+                          const canAfford = keysHeld >= portal.keyCost;
+                          const clears = depot.pinnacleClears?.[portal.id] ?? 0;
+                          return (
+                            <div
+                              key={portal.id}
+                              className="rpg-gold-frame"
+                              style={{
+                                padding: '14px',
+                                display: 'flex',
+                                flexDirection: 'column',
+                                gap: '8px',
+                                borderColor: portal.accentColor,
+                                background:
+                                  'radial-gradient(ellipse at 50% 0%, rgba(127, 29, 29, 0.28) 0%, rgba(15, 11, 12, 0.98) 70%)',
+                              }}
+                            >
+                              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '8px' }}>
+                                <span style={{ fontFamily: 'var(--font-title)', fontSize: '15px', fontWeight: 700, color: '#fef08a' }}>
+                                  {portal.name.toUpperCase()}
+                                </span>
+                                <span style={{ fontSize: '10px', fontWeight: 700, padding: '2px 7px', border: `1px solid ${portal.accentColor}`, color: portal.accentColor }}>
+                                  {portal.keyCost} KEY{portal.keyCost > 1 ? 'S' : ''}
+                                </span>
+                              </div>
+                              <div style={{ fontSize: '10.5px', fontWeight: 700, color: '#fbbf24' }}>
+                                {portal.subtitle}
+                              </div>
+                              <div style={{ fontFamily: 'var(--font-log)', fontSize: '14.5px', color: '#e2dce9', lineHeight: 1.32, flex: 1 }}>
+                                {portal.description}
+                              </div>
+                              <div className="rpg-well" style={{ padding: '7px 9px', fontSize: '11px', color: '#86efac' }}>
+                                <strong>Rewards:</strong> {portal.rewardSummary}
+                                {clears > 0 && (
+                                  <div style={{ color: '#fef08a', marginTop: '2px' }}>
+                                    ✓ Conquered {clears}×
+                                  </div>
+                                )}
+                              </div>
+                              <button
+                                type="button"
+                                disabled={!canAfford}
+                                onClick={() => handleLaunch(5, { pinnacleMode: portal.id })}
+                                className={canAfford ? 'rpg-btn-crimson rpg-cta' : 'rpg-btn-iron'}
+                                style={{
+                                  padding: '10px',
+                                  fontFamily: 'var(--font-title)',
+                                  fontSize: '11.5px',
+                                  fontWeight: 700,
+                                  opacity: canAfford ? 1 : 0.48,
+                                  cursor: canAfford ? 'pointer' : 'not-allowed',
+                                }}
+                              >
+                                {canAfford
+                                  ? `ENTER ${portal.name.toUpperCase()} (${portal.keyCost} KEY${portal.keyCost > 1 ? 'S' : ''}) →`
+                                  : `NEED ${portal.keyCost} KEY${portal.keyCost > 1 ? 'S' : ''} (HAVE ${keysHeld})`}
+                              </button>
                             </div>
-                            <div style={{ fontSize: '11.5px', color: '#fecaca', lineHeight: 1.25 }}>
-                              <strong>Penalty:</strong> {seal.penalty}
-                            </div>
-                            <div style={{ fontSize: '11px', color: '#cbd5e1', lineHeight: 1.25 }}>
-                              <strong style={{ color: '#86efac' }}>Twist:</strong> {seal.twist}
-                            </div>
-                          </button>
-                        );
-                      })}
+                          );
+                        })}
+                      </div>
                     </div>
-                  </div>
-
-                  <button
-                    type="button"
-                    onClick={() => handleLaunch(selectedFloor)}
-                    className="rpg-btn-crimson rpg-cta"
-                    style={{
-                      padding: '13px',
-                      fontFamily: 'var(--font-title)',
-                      fontSize: '12px',
-                      fontWeight: 700,
-                      letterSpacing: '1px',
-                    }}
-                  >
-                    DESCEND INTO FLOOR -{selectedFloor}: {FLOORS[selectedFloor - 1]?.name.toUpperCase()}
-                    {selectedSeals.length > 0
-                      ? ` • ${selectedSeals.length} ABYSSAL SEAL${selectedSeals.length > 1 ? 'S' : ''} ACTIVE →`
-                      : ' →'}
-                  </button>
+                  )}
                 </div>
               );
             })()}

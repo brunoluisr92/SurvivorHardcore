@@ -204,7 +204,13 @@ export function getDailyGauntletSpec(dateKey = getUtcDateKey()): DailyGauntletSp
   const floorNumber = ((epochDays % 3) + 3) % 3 + 1;
 
   // Pick 1–2 fixed Abyssal Seals deterministically
-  const sealPool: AbyssalSealId[] = ['tight_box', 'arcane_drought', 'pitch_black', 'blood_moon'];
+  const sealPool: AbyssalSealId[] = [
+    'seal_hunter',
+    'seal_backspawn',
+    'seal_siphoned_blood',
+    'seal_enraged_sovereign',
+    'seal_closing_dark',
+  ];
   const firstSeal = sealPool[rng.int(0, sealPool.length - 1)]!;
   const activeSeals: AbyssalSealId[] = [firstSeal];
   if (rng.chance(0.65)) {
