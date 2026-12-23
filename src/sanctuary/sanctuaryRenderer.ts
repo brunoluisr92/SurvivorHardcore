@@ -54,6 +54,17 @@ export const SANCTUARY_STATIONS: SanctuaryStationZone[] = [
     accent: 0x60a5fa,
   },
   {
+    id: 'forge',
+    label: 'TEMPLE FORGE',
+    sublabel: '[E] Vorak • Salvage & Imbue',
+    x: 266,
+    y: 214,
+    labelX: 258,
+    labelY: 146,
+    radius: 66,
+    accent: 0xfb923c,
+  },
+  {
     id: 'blessings',
     label: 'BLESSINGS SHRINE',
     sublabel: '[E] Priestess Lyssa',
@@ -63,6 +74,17 @@ export const SANCTUARY_STATIONS: SanctuaryStationZone[] = [
     labelY: 96,
     radius: 76,
     accent: 0xf59e0b,
+  },
+  {
+    id: 'gauntlet',
+    label: 'GAUNTLET OBELISK',
+    sublabel: '[E] Daily Seed & Haunted Ghosts',
+    x: 734,
+    y: 446,
+    labelX: 766,
+    labelY: 492,
+    radius: 68,
+    accent: 0xfacc15,
   },
   {
     id: 'stairs',
@@ -77,12 +99,14 @@ export const SANCTUARY_STATIONS: SanctuaryStationZone[] = [
   },
 ];
 
-// Cathedral light accents aligned with painted braziers, angel shrine, and stained-glass sunbeams
+// Cathedral light accents aligned with painted braziers, angel shrine, forge hearth, gauntlet obelisk, and sunbeams
 const CATHEDRAL_LIGHTS: Array<[number, number, number]> = [
   [512, 160, 260], // North Oracle stained-glass dais
+  [266, 214, 155], // NW Temple Forge hearth
   [795, 195, 170], // NE Angelic Blessing Shrine
   [185, 315, 165], // West Vault torches
   [850, 310, 175], // East Apothecary candles
+  [734, 446, 155], // SE Daily Gauntlet Obelisk
   [448, 495, 140], // South-Left Catacombs brazier
   [576, 495, 140], // South-Right Catacombs brazier
   [512, 325, 290], // Central crimson carpet cross
@@ -680,16 +704,18 @@ export class SanctuaryRenderer {
       }
     }
 
-    // Subtle warm shimmer halos on twin Catacombs burning braziers
-    for (const [bx, by] of [
-      [396, 496],
-      [628, 496],
-    ] as Array<[number, number]>) {
+    // Subtle warm shimmer halos on twin Catacombs burning braziers + NW Forge hearth + SE Gauntlet obelisk
+    for (const [bx, by, outerCol, innerCol] of [
+      [396, 496, 0xf97316, 0xfef08a],
+      [628, 496, 0xf97316, 0xfef08a],
+      [266, 210, 0xfb923c, 0xfef08a],
+      [734, 444, 0xfacc15, 0xfef9c3],
+    ] as Array<[number, number, number, number]>) {
       const f = 1 + Math.sin(this.elapsed * 9 + bx) * 0.12;
       ag.circle(bx, by, 20 * f);
-      ag.fill({ color: 0xf97316, alpha: 0.14 });
+      ag.fill({ color: outerCol, alpha: 0.14 });
       ag.circle(bx, by, 9 * f);
-      ag.fill({ color: 0xfef08a, alpha: 0.22 });
+      ag.fill({ color: innerCol, alpha: 0.22 });
     }
 
     // 5. Fit Full-Bleed Cathedral Hall seamlessly inside ANY viewport aspect ratio (zero black bars!)

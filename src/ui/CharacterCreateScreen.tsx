@@ -185,7 +185,8 @@ export function CharacterCreateScreen({
       style={{
         position: 'relative',
         width: '100vw',
-        minHeight: '100vh',
+        height: '100dvh',
+        overflowX: 'hidden',
         overflowY: 'auto',
         backgroundColor: '#09070c',
         display: 'flex',
@@ -299,9 +300,8 @@ export function CharacterCreateScreen({
         {mode === 'create' ? (
           <form
             onSubmit={handleCreateHero}
+            className="rpg-char-grid"
             style={{
-              display: 'grid',
-              gridTemplateColumns: 'minmax(240px, 310px) 1fr',
               gap: '22px',
               alignItems: 'stretch',
             }}
@@ -506,11 +506,9 @@ export function CharacterCreateScreen({
 
                 {/* Classic Rookgaard Road to Level 8 Callout */}
                 <div
-                  className="rpg-well"
+                  className="rpg-well rpg-grid-2"
                   style={{
                     padding: '12px 14px',
-                    display: 'grid',
-                    gridTemplateColumns: '1fr 1fr',
                     gap: '10px',
                     borderColor: 'rgba(200, 155, 60, 0.35)',
                   }}
@@ -569,9 +567,8 @@ export function CharacterCreateScreen({
             const focusedPromoted = depot.promotedVocations.includes(focusedHero.vocationId);
             return (
               <div
+                className="rpg-char-grid"
                 style={{
-                  display: 'grid',
-                  gridTemplateColumns: 'minmax(250px, 320px) 1fr',
                   gap: '20px',
                   alignItems: 'stretch',
                 }}
@@ -762,11 +759,9 @@ export function CharacterCreateScreen({
                   })()}
 
                   <div
-                    className="rpg-well"
+                    className="rpg-well rpg-grid-4"
                     style={{
                       padding: '12px 14px',
-                      display: 'grid',
-                      gridTemplateColumns: 'repeat(4, 1fr)',
                       gap: '10px',
                       textAlign: 'center',
                       fontSize: '12px',

@@ -6,12 +6,36 @@ import { getVocationDef } from '../data/vocations';
 import type { HudSnapshot } from './hudSnapshot';
 import { getItemIconUrl } from './spellIcons';
 
-function loadImageSafe(src: string): Promise<HTMLImageElement | null> {
+/** Strip control & Unicode bidi override characters before drawing user-supplied names onto Canvas2D */
+export function sanitizeCardText(raw: string, maxLen = 40): string {
+  return raw
+    .replace(/[\u0000-\u001F\u007F-\u009F\u202A-\u202E\u2066-\u2069]/g, '')
+    .trim()
+    .slice(0, maxLen);
+}
+
+/** Format run duration cleanly as M:SS */
+export function formatRunDuration(seconds: number): string {
+  const safe = Math.max(0, Math.floor(Number.isFinite(seconds) ? seconds : 0));
+  const m = Math.floor(safe / 60);
+  const s = safe % 60;
+  return `${m}:${s < 10 ? '0' : ''}${s}`;
+}
+
+function loadImageSafe(src: string, timeoutMs = 3000): Promise<HTMLImageElement | null> {
   return new Promise((resolve) => {
+    let settled = false;
+    const done = (img: HTMLImageElement | null) => {
+      if (settled) return;
+      settled = true;
+      window.clearTimeout(timer);
+      resolve(img);
+    };
+    const timer = window.setTimeout(() => done(null), timeoutMs);
     const img = new Image();
     img.crossOrigin = 'anonymous';
-    img.onload = () => resolve(img);
-    img.onerror = () => resolve(null);
+    img.onload = () => done(img);
+    img.onerror = () => done(null);
     img.src = src;
   });
 }
@@ -52,6 +76,8 @@ export async function renderRunChronicleCanvas(
   input: RunChronicleCardInput,
 ): Promise<HTMLCanvasElement> {
   const { hud, heroName, killerSpriteId, consecrationKarma } = input;
+  const safeHeroName = sanitizeCardText(heroName, 24) || 'Adventurer';
+  const safeKillerName = sanitizeCardText(hud.killerName || 'the Catacombs', 36);
   const extracted = hud.phase === 'extracted';
   const W = 960;
   const H = 540;
@@ -59,7 +85,10 @@ export async function renderRunChronicleCanvas(
   const canvas = document.createElement('canvas');
   canvas.width = W;
   canvas.height = H;
-  const ctx = canvas.getContext('2d')!;
+  const ctx = canvas.getContext('2d');
+  if (!ctx) {
+    throw new Error('Canvas 2D context unavailable for Run Chronicle export');
+  }
 
   // 1. Dark Gothic Parchment Background
   const bg = ctx.createRadialGradient(W * 0.5, H * 0.25, 40, W * 0.5, H * 0.5, W * 0.72);
@@ -130,9 +159,10 @@ export async function renderRunChronicleCanvas(
   ctx.fillStyle = extracted ? '#fef08a' : '#ef4444';
   ctx.font = '700 36px "Cinzel", Georgia, serif';
   ctx.fillText(
-    extracted ? `${heroName.toUpperCase()} SURVIVED THE DEPTHS` : `HERE FELL ${heroName.toUpperCase()}`,
+    extracted ? `${safeHeroName.toUpperCase()} SURVIVED THE DEPTHS` : `HERE FELL ${safeHeroName.toUpperCase()}`,
     W * 0.5,
     98,
+    W - 96,
   );
 
   const vocDef = getVocationDef(hud.vocationId);
@@ -144,6 +174,7 @@ export async function renderRunChronicleCanvas(
     `Level ${hud.level} ${vocTitle}${karmaTier ? ` • ${karmaTier.title}` : ''}  |  ${hud.floorName}`,
     W * 0.5,
     126,
+    W - 96,
   );
 
   // Decorative hairline
@@ -206,41 +237,49 @@ export async function renderRunChronicleCanvas(
   if (!extracted) {
     ctx.fillStyle = '#fca5a5';
     ctx.font = '600 18px "Cinzel", Georgia, serif';
-    ctx.fillText(`Slain by ${hud.killerName || 'the Catacombs'}`, W * 0.5, 194);
-    ctx.fillStyle = hud.protectedByAoL ? '#86efac' : '#cbd5e1';
+    ctx.fillText(`Slain by ${safeKillerName}`, W * 0.5, 194, 540);
+    ctx.fillStyle = hud.gauntlet ? '#fef08a' : hud.protectedByAoL ? '#86efac' : '#cbd5e1';
     ctx.font = '500 13px "Plus Jakarta Sans", system-ui, sans-serif';
-    ctx.fillText(
-      hud.protectedByAoL
-        ? 'Amulet of Loss shattered — all carried relics & backpack saved!'
-        : 'Unprotected Hardcore Death — carried relics & gold claimed by the depths.',
-      W * 0.5,
-      218,
-    );
+    const deathNote = hud.gauntlet
+      ? 'Daily Sunken Gauntlet — Zero Vault Gear Risked • Ghost Trail Recorded'
+      : hud.protectedByAoL
+        ? `Amulet of Loss shattered — relics, pack & imbuements saved!${hud.preservationActive ? ' (Preservation: 3% XP)' : ''}`
+        : `Unprotected Hardcore Death — relics & gold claimed by the depths.${hud.preservationActive ? ' (Preservation: 3% XP)' : ''}`;
+    ctx.fillText(deathNote, W * 0.5, 218, 560);
   } else {
     ctx.fillStyle = '#86efac';
     ctx.font = '600 18px "Cinzel", Georgia, serif';
-    ctx.fillText('All Relics, Supplies & Gold Banked Safely in Ashgate Depot', W * 0.5, 194);
+    ctx.fillText(
+      hud.gauntlet
+        ? 'Daily Sunken Gauntlet Cleared — Score & Haunted Ghost Recorded!'
+        : 'All Relics, Supplies & Gold Banked Safely in Ashgate Depot',
+      W * 0.5,
+      194,
+      560,
+    );
     ctx.fillStyle = '#dcd5e6';
     ctx.font = '500 13px "Plus Jakarta Sans", system-ui, sans-serif';
     ctx.fillText(
       hud.bossDefeated
-        ? `Floor -${hud.floorNumber} Raid Boss vanquished in glorious combat!`
+        ? `Floor -${hud.floorNumber} Raid Boss vanquished${hud.bossEmbersEarned > 0 ? ` • +${hud.bossEmbersEarned} Boss Ember${hud.bossEmbersEarned > 1 ? 's' : ''} forged` : ''}!`
         : `Extracted alive from Floor -${hud.floorNumber}.`,
       W * 0.5,
       218,
+      560,
     );
   }
 
   // 4-Stat Boxes
+  const goldProtected = Boolean(hud.gauntlet || extracted || hud.protectedByAoL);
   const stats = [
     { label: 'FLOOR REACHED', val: `-${hud.floorNumber}`, color: '#fef08a' },
     { label: 'MONSTERS SLAIN', val: `${hud.kills}`, color: '#ffffff' },
     {
-      label: extracted || hud.protectedByAoL ? 'GOLD BANKED' : 'GOLD LOST',
+      label: hud.gauntlet ? 'GAUNTLET GOLD' : goldProtected ? 'GOLD BANKED' : 'GOLD LOST',
       val: `${hud.gold} gp`,
-      color: extracted || hud.protectedByAoL ? '#4ade80' : '#f87171',
+      color: goldProtected ? '#4ade80' : '#f87171',
     },
-    { label: 'TIME ON FLOOR', val: `${Math.floor(hud.floorTime)}s`, color: '#93c5fd' },
+    { label: 'TOTAL TIME', val: formatRunDuration(hud.elapsedSeconds || hud.floorTime), color: '#93c5fd' },
   ];
   const statW = 128;
   const statGap = 12;
@@ -284,6 +323,28 @@ export async function renderRunChronicleCanvas(
       ctx.drawImage(img, ex + 6, ey + 6, 36, 36);
     }
   });
+
+  // 5b. Active Temple Forge Imbuements (Right of Equipped Relics!)
+  if (hud.activeImbuements.length > 0 && !hud.gauntlet) {
+    ctx.fillStyle = '#fb923c';
+    ctx.font = '700 11px "Plus Jakarta Sans", system-ui, sans-serif';
+    ctx.fillText('FORGE IMBUEMENTS', 420, 332);
+    let ix = 420;
+    for (const im of hud.activeImbuements.slice(0, 3)) {
+      const label = `${im.shortTag} ${im.roman}`;
+      ctx.font = '700 11px "Plus Jakarta Sans", system-ui, sans-serif';
+      const tw = ctx.measureText(label).width + 18;
+      drawRoundedRect(ctx, ix, 348, tw, 28, 6);
+      ctx.fillStyle = 'rgba(24, 14, 28, 0.92)';
+      ctx.fill();
+      ctx.strokeStyle = im.colorHex;
+      ctx.lineWidth = 1.2;
+      ctx.stroke();
+      ctx.fillStyle = im.colorHex;
+      ctx.fillText(label, ix + 9, 366);
+      ix += tw + 8;
+    }
+  }
 
   // 6. Active Golden Keystones & Cracked Abyssal Seals
   const activeKeystones = Object.keys(hud.upgradeStacks)
@@ -388,17 +449,50 @@ export async function renderRunChronicleCanvas(
   return canvas;
 }
 
+function triggerCanvasBlobDownload(canvas: HTMLCanvasElement, input: RunChronicleCardInput): Promise<void> {
+  return new Promise((resolve, reject) => {
+    const slug = sanitizeCardText(input.heroName, 24).toLowerCase().replace(/[^a-z0-9]+/g, '-').slice(0, 20) || 'hero';
+    const kind = input.hud.phase === 'extracted' ? 'chronicle' : 'death-certificate';
+    const filename = `survivor-hardcore-${slug}-${kind}-f${input.hud.floorNumber}.png`;
+
+    const finishWithHref = (href: string, revokeAfter: boolean) => {
+      const link = document.createElement('a');
+      link.download = filename;
+      link.href = href;
+      document.body.appendChild(link);
+      link.click();
+      document.body.removeChild(link);
+      if (revokeAfter) {
+        window.setTimeout(() => URL.revokeObjectURL(href), 1500);
+      }
+      resolve();
+    };
+
+    if (typeof canvas.toBlob === 'function') {
+      canvas.toBlob((blob) => {
+        if (blob) {
+          finishWithHref(URL.createObjectURL(blob), true);
+        } else {
+          try {
+            finishWithHref(canvas.toDataURL('image/png'), false);
+          } catch (err) {
+            reject(err);
+          }
+        }
+      }, 'image/png');
+    } else {
+      try {
+        finishWithHref(canvas.toDataURL('image/png'), false);
+      } catch (err) {
+        reject(err);
+      }
+    }
+  });
+}
+
 export async function downloadRunChroniclePng(input: RunChronicleCardInput): Promise<void> {
   const canvas = await renderRunChronicleCanvas(input);
-  const dataUrl = canvas.toDataURL('image/png');
-  const link = document.createElement('a');
-  const slug = input.heroName.toLowerCase().replace(/[^a-z0-9]+/g, '-').slice(0, 20) || 'hero';
-  const kind = input.hud.phase === 'extracted' ? 'chronicle' : 'death-certificate';
-  link.download = `survivor-hardcore-${slug}-${kind}-f${input.hud.floorNumber}.png`;
-  link.href = dataUrl;
-  document.body.appendChild(link);
-  link.click();
-  document.body.removeChild(link);
+  await triggerCanvasBlobDownload(canvas, input);
 }
 
 export async function copyRunChroniclePng(
@@ -412,10 +506,10 @@ export async function copyRunChroniclePng(
         await navigator.clipboard.write([new ClipboardItem({ 'image/png': blob })]);
         return 'copied';
       } catch {
-        // Fallback to download cleanly
+        // Fallback to downloading the already-rendered canvas cleanly
       }
     }
   }
-  await downloadRunChroniclePng(input);
+  await triggerCanvasBlobDownload(canvas, input);
   return 'downloaded';
 }

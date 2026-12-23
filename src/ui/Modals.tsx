@@ -12,7 +12,7 @@ import { getSpellHotkeyLabel } from '../input/inputManager';
 import type { UserSettings } from '../storage/persistence';
 import { BaroqueCorners } from './BaroqueFrame';
 import type { HudSnapshot } from './hudSnapshot';
-import { ShieldIcon, SkullIcon, StarIcon, SwordIcon } from './PixelIcons';
+import { CrownIcon, ShieldIcon, SkullIcon, StarIcon, SwordIcon } from './PixelIcons';
 import { copyRunChroniclePng, downloadRunChroniclePng } from './runCardExporter';
 import { getActionIconUrl, getItemIconUrl } from './spellIcons';
 
@@ -242,15 +242,14 @@ export function LevelUpModal({
           }}
         >
           {ready
-            ? 'Choose one Gothic Mastery Arcana to forge your build (Click a Card or Press F1 / F2 / F3)'
+            ? 'Choose one Gothic Mastery Arcana to forge your build (Click a Card or Press 1–3 / F1–F3)'
             : 'Inscribing Arcana...'}
         </div>
 
         {/* 3 Sculpted Gothic Tarot Mastery Cards */}
         <div
+          className="rpg-grid-3"
           style={{
-            display: 'grid',
-            gridTemplateColumns: 'repeat(3, 1fr)',
             gap: '14px',
             opacity: ready ? 1 : 0.72,
             transition: 'opacity 160ms ease',
@@ -371,7 +370,7 @@ export function LevelUpModal({
                     {pips}
                   </span>
                   <span className="rpg-keycap" style={{ fontSize: '10px', padding: '2px 7px' }}>
-                    CLICK • F{idx + 1}
+                    CLICK • {idx + 1} / F{idx + 1}
                   </span>
                 </div>
               </button>
@@ -425,7 +424,7 @@ export function VocationAwakeningModal({
           padding: '26px 26px 22px',
           width: '980px',
           maxWidth: '96vw',
-          maxHeight: '94vh',
+          maxHeight: '94dvh',
           overflowY: 'auto',
           background:
             'radial-gradient(ellipse at 50% 0%, rgba(240, 199, 94, 0.2) 0%, rgba(16, 12, 24, 0.98) 52%, rgba(9, 7, 13, 0.99) 100%)',
@@ -472,9 +471,8 @@ export function VocationAwakeningModal({
         </div>
 
         <div
+          className="rpg-grid-4 rpg-grid-4-xs1"
           style={{
-            display: 'grid',
-            gridTemplateColumns: 'repeat(4, 1fr)',
             gap: '12px',
             marginBottom: '18px',
           }}
@@ -702,7 +700,7 @@ export function ShrineModal({
 
   return (
     <div style={backdropStyle}>
-      <div className="rpg-gold-frame" style={{ position: 'relative', padding: '20px', width: '780px', maxWidth: '95vw', maxHeight: '92vh', overflowY: 'auto' }}>
+      <div className="rpg-gold-frame" style={{ position: 'relative', padding: '20px', width: '780px', maxWidth: '95vw', maxHeight: '92dvh', overflowY: 'auto' }}>
         <BaroqueCorners size={10} />
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '12px', gap: '12px', flexWrap: 'wrap' }}>
           <div>
@@ -727,7 +725,7 @@ export function ShrineModal({
           </div>
         </div>
 
-        <div className="rpg-well" style={{ padding: '10px', display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '6px', maxHeight: '290px', overflowY: 'auto' }}>
+        <div className="rpg-well rpg-grid-2" style={{ padding: '10px', gap: '6px', maxHeight: '290px', overflowY: 'auto' }}>
           {SHRINE_ITEMS.filter((id) => !(hud.gauntlet && id === 'amulet_of_loss')).map((id) => {
             const def = getItemDef(id);
             if (!def) return null;
@@ -795,7 +793,7 @@ export function ShrineModal({
             </span>
             <span style={{ fontSize: '10px', color: '#f0c75e' }}>Optional +Gold / +XP / +Relic Odds</span>
           </div>
-          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: '6px' }}>
+          <div className="rpg-grid-4" style={{ gap: '6px' }}>
             {ABYSSAL_SEAL_LIST.map((seal) => {
               const alreadyActive = hud.activeSeals.includes(seal.id);
               const pending = extraSeals.includes(seal.id);
@@ -823,6 +821,9 @@ export function ShrineModal({
                   <div style={{ fontSize: '9.5px', fontWeight: 700, color: alreadyActive || pending ? '#fef08a' : seal.accentColor }}>
                     {alreadyActive ? '✓ ' : pending ? '+ ' : ''}{seal.shortLabel}
                   </div>
+                  <div style={{ fontSize: '8.5px', color: '#d4cedb', marginTop: '2px', lineHeight: 1.2 }}>
+                    {seal.penalty}
+                  </div>
                   <div style={{ fontSize: '9px', color: '#f0c75e', marginTop: '2px' }}>
                     +{Math.round(seal.goldBonus * 100)}% GP • +{Math.round(seal.rareLootBonus * 100)}% Relics
                   </div>
@@ -833,7 +834,7 @@ export function ShrineModal({
         </div>
         )}
 
-        <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '12px', marginTop: '12px' }}>
+        <div className="rpg-grid-2" style={{ gap: '12px', marginTop: '12px' }}>
           <button
             type="button"
             onClick={onExtract}
@@ -921,7 +922,7 @@ export function PauseModal({
           padding: '18px 20px 18px',
           width: '760px',
           maxWidth: '95vw',
-          maxHeight: '92vh',
+          maxHeight: '92dvh',
           overflowY: 'auto',
           display: 'flex',
           flexDirection: 'column',
@@ -1050,7 +1051,7 @@ export function PauseModal({
 
         {/* TAB 1: HERO & GEAR SHEET */}
         {tab === 'hero' && (
-          <div style={{ display: 'grid', gridTemplateColumns: '1.15fr 1fr', gap: '12px' }}>
+          <div className="rpg-grid-2" style={{ gap: '12px' }}>
             <div className="rpg-iron-panel" style={{ padding: '14px', display: 'flex', flexDirection: 'column', gap: '10px' }}>
               <div style={{ fontFamily: 'var(--font-title)', fontSize: '14px', color: '#f3d078', letterSpacing: '1px' }}>
                 COMBAT ATTRIBUTES &amp; RESISTANCES
@@ -1086,6 +1087,8 @@ export function PauseModal({
                 <span style={{ color: '#fb923c' }}>Fire: <strong>{Math.round(hud.stats.fireResist * 100)}%</strong></span>
                 <span style={{ color: '#4ade80' }}>Earth: <strong>{Math.round(hud.stats.earthResist * 100)}%</strong></span>
                 <span style={{ color: '#e2e8f0' }}>Phys: <strong>{Math.round(hud.stats.physicalResist * 100)}%</strong></span>
+                <span style={{ color: '#c084fc' }}>Death: <strong>{Math.round(hud.stats.deathResist * 100)}%</strong></span>
+                <span style={{ color: '#38bdf8' }}>Energy: <strong>{Math.round(hud.stats.energyResist * 100)}%</strong></span>
               </div>
 
               {hud.activeBlessings.length > 0 && (
@@ -1161,7 +1164,7 @@ export function PauseModal({
 
         {/* TAB 2: AUDIO & CONTROLS */}
         {tab === 'controls' && (
-          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '12px' }}>
+          <div className="rpg-grid-2" style={{ gap: '12px' }}>
             <div className="rpg-iron-panel" style={{ padding: '14px', display: 'flex', flexDirection: 'column', gap: '9px', fontSize: '11px' }}>
               <div style={{ fontFamily: 'var(--font-title)', fontSize: '14px', color: '#f3d078', letterSpacing: '1px' }}>
                 AUDIO &amp; COMBAT FEEL
@@ -1260,8 +1263,8 @@ export function PauseModal({
                 ['SPACE / RMB', 'Primary Healing spell'],
                 ['V • F • SHIFT', 'Purify • Radiant Lantern (+8% Crit) • Haste'],
                 ['Q / E', 'Health & Mana Potions'],
-                ['Z X C G B • R', 'Runes (Walls aim at cursor) • Ring Swap'],
-                ['Walk / E / T', 'Walk onto Buff Shrines; stand 0.6s or press [E] on Cursed Chests'],
+                ['Z X C G B • R', 'Runes (Walls auto-aim on keyboard-only) • Ring Swap'],
+                ['Walk / T / Click', 'Walk onto Shrines; stand 0.6s or [T] on Chests, Graves & Boss Shrine'],
                 ['ENTER', 'Toggle Catacombs Chat on / off'],
               ].map(([k, desc]) => (
                 <div key={k} className="rpg-well" style={{ padding: '5px 8px', display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '8px', fontSize: '11px' }}>
@@ -1276,7 +1279,7 @@ export function PauseModal({
         {/* TAB 3: EXPEDITION & FORFEIT */}
         {tab === 'expedition' && (
           <div className="rpg-iron-panel" style={{ padding: '16px', display: 'flex', flexDirection: 'column', gap: '12px' }}>
-            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: '8px', textAlign: 'center' }}>
+            <div className="rpg-grid-4" style={{ gap: '8px', textAlign: 'center' }}>
               <div className="rpg-well" style={{ padding: '10px' }}>
                 <div style={{ fontSize: '10px', color: '#b5acc2' }}>FLOOR</div>
                 <div style={{ fontFamily: 'var(--font-title)', fontSize: '20px', color: '#fef08a' }}>-{hud.floorNumber}</div>
@@ -1387,9 +1390,11 @@ export function TombstoneChoiceModal({
         className="rpg-gold-frame"
         style={{
           position: 'relative',
-          padding: '24px 26px',
+          padding: '22px 24px',
           width: '680px',
           maxWidth: '94vw',
+          maxHeight: '92dvh',
+          overflowY: 'auto',
           background:
             'radial-gradient(ellipse at 50% 0%, rgba(147, 197, 253, 0.14) 0%, rgba(16, 12, 22, 0.98) 58%, rgba(9, 7, 13, 0.99) 100%)',
           boxShadow: '0 0 60px rgba(96, 165, 250, 0.2), 0 24px 60px rgba(0,0,0,0.92)',
@@ -1432,7 +1437,7 @@ export function TombstoneChoiceModal({
           </div>
         </div>
 
-        <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '12px' }}>
+        <div className="rpg-grid-2" style={{ gap: '12px' }}>
           <button
             type="button"
             onClick={() => onChoose('plunder')}
@@ -1504,7 +1509,11 @@ export function TombstoneChoiceModal({
               {nextTier ? ` • ${nextTier.title}` : ''})
               {grave.isRemotePlayer
                 ? ` and send ${Math.round(grave.goldValue * 0.5)} gp tribute back to ${grave.heroName}'s Depot.`
-                : ' and unlock the golden Soul Warden Sanctuary Halo at 5 Karma.'}
+                : nextKarma < 5
+                  ? ' and unlock the golden Soul Warden Sanctuary Halo at 5 Karma.'
+                  : nextKarma < 15
+                    ? ` (${15 - nextKarma} more Karma to unlock Saint of Ashgate +5% Fountain Heal!).`
+                    : ' — Saint of Ashgate blessing active (+5% Healing Fountain efficacy!).'}
             </div>
           </button>
         </div>
@@ -1528,7 +1537,7 @@ export function RunEndModal({
   onQuickRedescend: () => void;
   onReturnToDepot: () => void;
 }) {
-  const [shareStatus, setShareStatus] = useState<'idle' | 'working' | 'copied' | 'downloaded'>('idle');
+  const [shareStatus, setShareStatus] = useState<'idle' | 'working' | 'copied' | 'downloaded' | 'error'>('idle');
   const extracted = hud.phase === 'extracted';
   const savedItems = extracted || hud.protectedByAoL;
   const carriedPreview = [
@@ -1573,7 +1582,7 @@ export function RunEndModal({
           padding: 0,
           width: '600px',
           maxWidth: '94vw',
-          maxHeight: '92vh',
+          maxHeight: '92dvh',
           overflow: 'hidden',
           display: 'flex',
           flexDirection: 'column',
@@ -1671,10 +1680,17 @@ export function RunEndModal({
                 {hud.gauntlet.tier !== 'none' ? ` • ${hud.gauntlet.tier.toUpperCase()} TIER` : ''}
                 {gauntletReward?.rank ? ` • RANK #${gauntletReward.rank}` : ''}
               </div>
-              <div style={{ fontSize: '11.5px', color: '#86efac', marginTop: '2px' }}>
-                Zero Vault gear risked!
-                {gauntletReward?.bountyAwarded ? ` +${gauntletReward.bountyAwarded} gp Daily Bounty deposited!` : ''}
-                {gauntletReward?.earnedCrown ? ' 👑 24h Golden Champion Crown Aura unlocked in Ashgate Temple!' : ''}
+              <div style={{ fontSize: '11.5px', color: '#86efac', marginTop: '2px', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', gap: '5px', flexWrap: 'wrap' }}>
+                <span>
+                  Zero Vault gear risked!
+                  {gauntletReward?.bountyAwarded ? ` +${gauntletReward.bountyAwarded} gp Daily Bounty deposited!` : ''}
+                </span>
+                {gauntletReward?.earnedCrown && (
+                  <span style={{ display: 'inline-flex', alignItems: 'center', gap: '4px', color: '#fef08a' }}>
+                    <CrownIcon size={12} color="#facc15" />
+                    24h Golden Champion Crown Aura unlocked in Ashgate Temple!
+                  </span>
+                )}
               </div>
             </div>
           )}
@@ -1690,12 +1706,10 @@ export function RunEndModal({
           </div>
 
           <div
-            className="rpg-well"
+            className="rpg-well rpg-grid-4"
             style={{
               padding: '12px 14px',
               margin: '14px 0',
-              display: 'grid',
-              gridTemplateColumns: 'repeat(4, 1fr)',
               gap: '8px',
               fontSize: '11.5px',
             }}
@@ -1773,12 +1787,14 @@ export function RunEndModal({
               <div style={{ fontSize: '11px', fontWeight: 700, color: '#fef08a' }}>
                 {extracted ? '✦ EXTRACTION CHRONICLE CARD (PNG)' : '✦ GOTHIC DEATH CERTIFICATE (PNG)'}
               </div>
-              <div style={{ fontSize: '11px', color: '#c4bcd0' }}>
+              <div style={{ fontSize: '11px', color: shareStatus === 'error' ? '#fca5a5' : '#c4bcd0' }}>
                 {shareStatus === 'copied'
                   ? 'Copied 960×540 Gothic PNG card to clipboard!'
                   : shareStatus === 'downloaded'
                     ? 'Downloaded 960×540 Gothic PNG card!'
-                    : 'Export your relics, Keystones, Seals & epitaph to share.'}
+                    : shareStatus === 'error'
+                      ? 'Could not export PNG in this browser context — please try Download PNG.'
+                      : 'Export your relics, Keystones, Seals & epitaph to share.'}
               </div>
             </div>
             <div style={{ display: 'flex', gap: '6px' }}>
@@ -1787,8 +1803,12 @@ export function RunEndModal({
                 disabled={shareStatus === 'working'}
                 onClick={async () => {
                   setShareStatus('working');
-                  await downloadRunChroniclePng({ hud, heroName, killerSpriteId, consecrationKarma });
-                  setShareStatus('downloaded');
+                  try {
+                    await downloadRunChroniclePng({ hud, heroName, killerSpriteId, consecrationKarma });
+                    setShareStatus('downloaded');
+                  } catch {
+                    setShareStatus('error');
+                  }
                 }}
                 className="rpg-frame"
                 style={{
@@ -1807,8 +1827,12 @@ export function RunEndModal({
                 disabled={shareStatus === 'working'}
                 onClick={async () => {
                   setShareStatus('working');
-                  const res = await copyRunChroniclePng({ hud, heroName, killerSpriteId, consecrationKarma });
-                  setShareStatus(res);
+                  try {
+                    const res = await copyRunChroniclePng({ hud, heroName, killerSpriteId, consecrationKarma });
+                    setShareStatus(res);
+                  } catch {
+                    setShareStatus('error');
+                  }
                 }}
                 className="rpg-frame"
                 style={{

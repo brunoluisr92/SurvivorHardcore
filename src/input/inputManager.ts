@@ -115,6 +115,8 @@ export function getVocationHealSpell(vocationId: VocationId, unlockedSpells: str
 }
 
 export class InputManager {
+  /** Expire idle mouse aim after 2.5s of keyboard-only play so laptop players get smart wall auto-aim */
+  static readonly IDLE_CURSOR_MS = 2500;
   private keys = new Set<string>();
   private queuedActions: string[] = [];
   private queuedActionAimOverrides: Record<string, { x: number; y: number; manual: boolean }> = {};
@@ -125,6 +127,7 @@ export class InputManager {
   private virtualMoveY = 0;
   private virtualAimWorld: { x: number; y: number } | null = null;
   private hasMouseMoved = false;
+  private lastMouseMoveAt = 0;
   mouseScreenX = 0;
   mouseScreenY = 0;
 
@@ -264,6 +267,7 @@ export class InputManager {
       this.mouseScreenX = e.clientX - rect.left;
       this.mouseScreenY = e.clientY - rect.top;
       this.hasMouseMoved = true;
+      this.lastMouseMoveAt = performance.now();
     };
 
     const onMouseDown = (e: MouseEvent) => {
@@ -274,6 +278,7 @@ export class InputManager {
       this.mouseScreenX = sx;
       this.mouseScreenY = sy;
       this.hasMouseMoved = true;
+      this.lastMouseMoveAt = performance.now();
 
       if (e.button === 0) {
         this.queuedClickScreen = { x: sx, y: sy };
@@ -339,9 +344,23 @@ export class InputManager {
     }
   }
 
+  /** Record mouse cursor activity explicitly (useful for tests or external pointer hooks) */
+  recordMouseActivity(sx: number, sy: number, now = performance.now()): void {
+    this.mouseScreenX = sx;
+    this.mouseScreenY = sy;
+    this.hasMouseMoved = true;
+    this.lastMouseMoveAt = now;
+  }
+
+  /** True when the mouse cursor was actively moved recently; false during keyboard-only laptop play */
+  isMouseAimActive(now = performance.now()): boolean {
+    return this.hasMouseMoved && now - this.lastMouseMoveAt <= InputManager.IDLE_CURSOR_MS;
+  }
+
   sampleInput(
     screenToWorld: (sx: number, sy: number) => { x: number; y: number },
     fallbackAimWorld?: { x: number; y: number },
+    now = performance.now(),
   ): InputFrame {
     let moveX = this.virtualMoveX;
     let moveY = this.virtualMoveY;
@@ -353,7 +372,7 @@ export class InputManager {
 
     const aim = this.virtualAimWorld
       ? this.virtualAimWorld
-      : this.hasMouseMoved
+      : this.isMouseAimActive(now)
         ? screenToWorld(this.mouseScreenX, this.mouseScreenY)
         : (fallbackAimWorld ?? screenToWorld(this.mouseScreenX, this.mouseScreenY));
 

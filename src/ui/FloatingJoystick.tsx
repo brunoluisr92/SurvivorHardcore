@@ -7,6 +7,8 @@ interface FloatingJoystickProps {
   /** Safe bottom offset so it never collides with chat/pills */
   restingLeft?: number;
   restingBottom?: number;
+  captureWidth?: string;
+  captureHeight?: string;
 }
 
 const MAX_RADIUS = 46;
@@ -22,6 +24,8 @@ export function FloatingJoystick({
   onQuickTap,
   restingLeft = 36,
   restingBottom = 30,
+  captureWidth = '44vw',
+  captureHeight = '66vh',
 }: FloatingJoystickProps) {
   const pointerIdRef = useRef<number | null>(null);
   const originRef = useRef<{ x: number; y: number; downAt: number; moved: boolean }>({
@@ -94,8 +98,8 @@ export function FloatingJoystick({
           position: 'fixed',
           left: 0,
           bottom: 0,
-          width: '44vw',
-          height: '66vh',
+          width: captureWidth,
+          height: captureHeight,
           zIndex: 16,
           touchAction: 'none',
           userSelect: 'none',
@@ -107,9 +111,9 @@ export function FloatingJoystick({
       <div
         style={{
           position: 'fixed',
-          left: active ? `${origin.x - 54}px` : `${restingLeft}px`,
+          left: active ? `${origin.x - 54}px` : `max(${restingLeft}px, env(safe-area-inset-left))`,
           top: active ? `${origin.y - 54}px` : undefined,
-          bottom: active ? undefined : `${restingBottom}px`,
+          bottom: active ? undefined : `max(${restingBottom}px, env(safe-area-inset-bottom))`,
           width: '108px',
           height: '108px',
           borderRadius: '50%',

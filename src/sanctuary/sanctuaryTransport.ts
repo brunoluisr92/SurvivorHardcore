@@ -6,6 +6,8 @@ export type SanctuaryStationId =
   | 'merchant'
   | 'vocation'
   | 'blessings'
+  | 'forge'
+  | 'gauntlet'
   | 'bestiary'
   | 'stairs';
 
@@ -176,7 +178,7 @@ export class LocalSanctuaryTransport implements SanctuaryPresenceTransport {
     this.pushMessage(
       'Sanctuary',
       'system',
-      'Welcome to Ashgate Temple Sanctuary! Walk with WASD, press [E] at stations, or type "hi" / "trade" / "bless" / "bestiary" / "help".',
+      'Welcome to Ashgate Temple Sanctuary! Walk with WASD, press [E] at stations, or type "hi", "trade", "forge", "gauntlet", "bless", "bestiary", or "help".',
     );
   }
 
@@ -261,6 +263,16 @@ export class LocalSanctuaryTransport implements SanctuaryPresenceTransport {
       return { openStation: 'bestiary' };
     }
 
+    if (lower === 'forge' || lower === 'vorak' || lower === 'imbue' || lower === 'salvage' || lower === 'anvil') {
+      this.pushMessage('Blacksmith Vorak', 'npc', 'Bring me duplicate relics or Boss Embers — we will temper steel worthy of the Abyss!');
+      return { openStation: 'forge' };
+    }
+
+    if (lower === 'gauntlet' || lower === 'daily' || lower === 'ghost' || lower === 'ghosts' || lower === 'obelisk') {
+      this.pushMessage('Sanctuary', 'system', 'Approaching the Daily Sunken Gauntlet Obelisk...');
+      return { openStation: 'gauntlet' };
+    }
+
     if (lower === 'descend' || lower === 'hunt') {
       return { openStation: 'stairs' };
     }
@@ -279,7 +291,7 @@ export class LocalSanctuaryTransport implements SanctuaryPresenceTransport {
       this.pushMessage(
         'Sanctuary',
         'system',
-        'Commands: "hi", "trade", "vault", "vocation", "bless", "bestiary", "descend", "heal" — or press [E] at any station.',
+        'Commands: "hi", "trade", "vault", "forge", "gauntlet", "vocation", "bless", "bestiary", "descend", "heal" — or press [E] at any station.',
       );
       return {};
     }

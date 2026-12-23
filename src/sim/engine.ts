@@ -381,7 +381,13 @@ export class GameSimulation {
       }
       if (this.hauntedGhosts.length < 3) {
         const spec = getDailyGauntletSpec(this.gauntletMeta.dateKey);
-        const paceSetters = buildPaceSetterGhosts(spec, center.x, center.y);
+        const paceSetters = buildPaceSetterGhosts(spec, center.x, center.y).map((ps) => ({
+          ...ps,
+          samples: ps.samples.map((s) => {
+            const pt = this.map.snapToOpenPosition(s.x, s.y, 12);
+            return { ...s, x: Math.round(pt.x), y: Math.round(pt.y) };
+          }),
+        }));
         for (const ps of paceSetters) {
           if (this.hauntedGhosts.length >= 3) break;
           if (!this.hauntedGhosts.some((g) => g.id === ps.id)) {
@@ -548,7 +554,10 @@ export class GameSimulation {
     // 2. Interactive Props (Walk-Over Shrines, 0.65s Stand-to-Unseal Strongboxes, Contextual [E]/[T]/Click) & Target-Lock
     updatePropProximityInteractions(this, dt);
     if (input.interactProp) {
-      tryInteractNearestProp(this);
+      const interacted = tryInteractNearestProp(this);
+      if (!interacted && this.bossDefeated && this.phase === 'playing') {
+        this.openShrine();
+      }
     }
     if (input.clickTarget) {
       const handledProp = tryInteractPropAtWorld(this, input.clickTarget.x, input.clickTarget.y);

@@ -172,7 +172,7 @@ export function GauntletDrawer({
       </div>
 
       {/* 2-Column Body: Preset Kit + Fixed Seals + Bounties (Left) | Live Daily Leaderboard (Right) */}
-      <div style={{ display: 'grid', gridTemplateColumns: '1.08fr 0.92fr', gap: '12px' }}>
+      <div className="rpg-grid-2col-split">
         <div style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
           {/* Fixed Daily Seals */}
           <div className="rpg-well" style={{ padding: '10px 12px', borderColor: 'rgba(239, 68, 68, 0.45)' }}>

@@ -14,6 +14,7 @@ import { BaroqueCorners } from './BaroqueFrame';
 import type { HudSnapshot, ServerLogLine } from './hudSnapshot';
 import { MobileControls } from './MobileControls';
 import {
+  AnvilIcon,
   GearIcon,
   HelpIcon,
   MapIcon,
@@ -284,21 +285,23 @@ export function HudOverlay({
           display: 'flex',
           flexDirection: 'column',
           justifyContent: 'space-between',
-          padding: '12px 14px',
+          padding: isCompactViewport
+            ? 'max(6px, env(safe-area-inset-top)) max(8px, env(safe-area-inset-right)) max(8px, env(safe-area-inset-bottom)) max(8px, env(safe-area-inset-left))'
+            : '12px 14px',
           overflow: 'hidden',
           zIndex: 10,
         }}
       >
         {/* TOP BAR ROW */}
-        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: '10px', width: '100%' }}>
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: isCompactViewport ? '6px' : '10px', width: '100%' }}>
           {/* TOP-LEFT: Compact Baroque Hero Crest Medallion + Gold/Kills/Food Plate */}
-          <div style={{ display: 'flex', flexDirection: 'column', gap: '6px', pointerEvents: 'auto' }}>
+          <div style={{ display: 'flex', flexDirection: 'column', gap: '5px', pointerEvents: 'auto', minWidth: 0 }}>
             <div style={{ display: 'flex', alignItems: 'center' }}>
               <div
                 className="rpg-medallion"
                 style={{
-                  width: '60px',
-                  height: '60px',
+                  width: isCompactViewport ? '44px' : '60px',
+                  height: isCompactViewport ? '44px' : '60px',
                   position: 'relative',
                   zIndex: 2,
                   display: 'grid',
@@ -315,7 +318,7 @@ export function HudOverlay({
                 <img
                   src={`/assets/sprites/${hud.vocationId}.png`}
                   alt={hud.vocationId}
-                  style={{ width: '52px', height: '52px', objectFit: 'contain' }}
+                  style={{ width: isCompactViewport ? '38px' : '52px', height: isCompactViewport ? '38px' : '52px', objectFit: 'contain' }}
                 />
                 <div
                   style={{
@@ -327,8 +330,8 @@ export function HudOverlay({
                       ? 'linear-gradient(180deg, #fef08a 0%, #d97706 100%)'
                       : 'linear-gradient(180deg, #3b3248 0%, #17131e 100%)',
                     border: '1px solid #f0c75e',
-                    padding: '1px 7px',
-                    fontSize: '9px',
+                    padding: isCompactViewport ? '0px 5px' : '1px 7px',
+                    fontSize: isCompactViewport ? '8px' : '9px',
                     color: levelFlash ? '#0c0a0e' : '#fef08a',
                     whiteSpace: 'nowrap',
                     boxShadow: '0 2px 4px #000',
@@ -342,17 +345,32 @@ export function HudOverlay({
                 className={levelFlash ? 'rpg-gold-frame' : 'rpg-iron-panel'}
                 style={{
                   marginLeft: '-4px',
-                  padding: '8px 12px 8px 14px',
-                  minWidth: '188px',
+                  padding: isCompactViewport ? '5px 8px 5px 10px' : '8px 12px 8px 14px',
+                  minWidth: isPortrait ? '110px' : isCompactViewport ? '148px' : '188px',
+                  maxWidth: isPortrait ? '38vw' : undefined,
                 }}
               >
                 <BaroqueCorners size={8} />
-                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '5px', gap: '6px' }}>
-                  <span style={{ fontFamily: 'var(--font-title)', fontSize: '14px', fontWeight: 700, color: 'var(--ui-gold-bright)', letterSpacing: '0.8px' }}>
-                    {heroName} •{' '}
-                    {hud.isPromoted
-                      ? `★ ${getVocationDef(hud.vocationId).promotedName}`
-                      : getVocationDef(hud.vocationId).name}
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: isCompactViewport ? '3px' : '5px', gap: '6px' }}>
+                  <span
+                    style={{
+                      fontFamily: 'var(--font-title)',
+                      fontSize: isCompactViewport ? '11px' : '14px',
+                      fontWeight: 700,
+                      color: 'var(--ui-gold-bright)',
+                      letterSpacing: '0.6px',
+                      whiteSpace: 'nowrap',
+                      overflow: 'hidden',
+                      textOverflow: 'ellipsis',
+                    }}
+                  >
+                    {isPortrait
+                      ? heroName
+                      : `${heroName} • ${
+                          hud.isPromoted
+                            ? `★ ${getVocationDef(hud.vocationId).promotedName}`
+                            : getVocationDef(hud.vocationId).name
+                        }`}
                   </span>
                   {levelFlash && (
                     <span style={{ fontSize: '8px', color: '#0c0a0e', background: '#f0c75e', padding: '1px 4px' }}>
@@ -362,26 +380,28 @@ export function HudOverlay({
                 </div>
 
                 {/* Compact Icon Stat Strip */}
-                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '12px', fontSize: '9px' }}>
-                  <span style={{ color: '#f0c75e', display: 'flex', alignItems: 'center', gap: '4px' }} title="Gold carried this run">
-                    <img src="/assets/loot/loot_gold.png" alt="gp" style={{ width: '15px', height: '15px', objectFit: 'contain' }} />
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: isCompactViewport ? '6px' : '12px', fontSize: isCompactViewport ? '8.5px' : '9px' }}>
+                  <span style={{ color: '#f0c75e', display: 'flex', alignItems: 'center', gap: '3px' }} title="Gold carried this run">
+                    <img src="/assets/loot/loot_gold.png" alt="gp" style={{ width: isCompactViewport ? '12px' : '15px', height: isCompactViewport ? '12px' : '15px', objectFit: 'contain' }} />
                     {hud.gold}
                   </span>
-                  <span style={{ color: '#d4cedb', display: 'flex', alignItems: 'center', gap: '4px' }} title="Monsters slain this run">
-                    <SkullIcon size={11} color="#d4cedb" />
+                  <span style={{ color: '#d4cedb', display: 'flex', alignItems: 'center', gap: '3px' }} title="Monsters slain this run">
+                    <SkullIcon size={10} color="#d4cedb" />
                     {hud.kills}
                   </span>
-                  <span
-                    style={{ color: hud.foodTimer > 0 ? '#4ade80' : '#f87171', display: 'flex', alignItems: 'center', gap: '4px', cursor: 'help' }}
-                    title={
-                      hud.foodTimer > 0
-                        ? `Fed Regen Active (${Math.ceil(hud.foodTimer)}s left): steadily regenerating HP & Mana. Collect dropped Cheese/Meat/Ham to extend!`
-                        : 'Hungry: HP & Mana food regen paused. Collect Cheese, Meat, or Ham from slain enemies or Barrels!'
-                    }
-                  >
-                    <img src="/assets/loot/loot_meat.png" alt="food" style={{ width: '15px', height: '15px', objectFit: 'contain' }} />
-                    {hud.foodTimer > 0 ? `FED ${Math.ceil(hud.foodTimer)}s` : 'HUNGRY'}
-                  </span>
+                  {!isPortrait && (
+                    <span
+                      style={{ color: hud.foodTimer > 0 ? '#4ade80' : '#f87171', display: 'flex', alignItems: 'center', gap: '4px', cursor: 'help' }}
+                      title={
+                        hud.foodTimer > 0
+                          ? `Fed Regen Active (${Math.ceil(hud.foodTimer)}s left): steadily regenerating HP & Mana. Collect dropped Cheese/Meat/Ham to extend!`
+                          : 'Hungry: HP & Mana food regen paused. Collect Cheese, Meat, or Ham from slain enemies or Barrels!'
+                      }
+                    >
+                      <img src="/assets/loot/loot_meat.png" alt="food" style={{ width: '15px', height: '15px', objectFit: 'contain' }} />
+                      {hud.foodTimer > 0 ? `FED ${Math.ceil(hud.foodTimer)}s` : 'HUNGRY'}
+                    </span>
+                  )}
                 </div>
               </div>
             </div>
@@ -467,13 +487,13 @@ export function HudOverlay({
             )}
           </div>
 
-          {/* TOP-CENTER: Dungeon Crest + Live Wave-to-Boss Bar / Raid Boss Bar */}
-          <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '6px', pointerEvents: 'auto' }}>
+          {/* TOP-CENTER: Dungeon Crest + Live Wave-to-Boss Bar */}
+          <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '5px', pointerEvents: 'auto', minWidth: 0, flexShrink: 1 }}>
             <div
               className="rpg-iron-panel"
               style={{
-                padding: '7px 18px',
-                minWidth: '296px',
+                padding: isCompactViewport ? '5px 10px' : '7px 18px',
+                minWidth: isPortrait ? '116px' : isCompactViewport ? '196px' : '296px',
                 textAlign: 'center',
               }}
             >
@@ -481,25 +501,26 @@ export function HudOverlay({
               <div
                 style={{
                   fontFamily: 'var(--font-title)',
-                  fontSize: '12px',
-                  letterSpacing: '1.5px',
+                  fontSize: isCompactViewport ? '10px' : '12px',
+                  letterSpacing: isCompactViewport ? '0.8px' : '1.5px',
                   color: 'var(--ui-gold-bright)',
                   textShadow: '1px 1px 0 #09070c',
+                  whiteSpace: 'nowrap',
                 }}
               >
-                FLOOR -{hud.floorNumber} • {hud.floorName.toUpperCase()}
+                {isPortrait ? `FLOOR -${hud.floorNumber}` : `FLOOR -${hud.floorNumber} • ${hud.floorName.toUpperCase()}`}
               </div>
 
               {!hud.bossSpawned && !hud.bossDefeated && (
-                <div style={{ marginTop: '4px' }}>
-                  <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '9px', color: '#c4bcd0', marginBottom: '2px' }}>
-                    <span>WAVE ESCALATION</span>
-                    <span style={{ color: '#f87171', display: 'inline-flex', alignItems: 'center', gap: '4px' }}>
-                      <SkullIcon size={10} color="#f87171" />
-                      RAID IN {formatTime(Math.max(0, hud.bossSpawnTime - hud.floorTime))}
+                <div style={{ marginTop: '3px' }}>
+                  <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: isCompactViewport ? '8px' : '9px', color: '#c4bcd0', marginBottom: '2px', gap: '6px' }}>
+                    {!isPortrait && <span>WAVE ESCALATION</span>}
+                    <span style={{ color: '#f87171', display: 'inline-flex', alignItems: 'center', gap: '3px', marginLeft: isPortrait ? 'auto' : undefined, marginRight: isPortrait ? 'auto' : undefined }}>
+                      <SkullIcon size={9} color="#f87171" />
+                      {formatTime(Math.max(0, hud.bossSpawnTime - hud.floorTime))}
                     </span>
                   </div>
-                  <div className="rpg-bar-track" style={{ height: '6px' }}>
+                  <div className="rpg-bar-track" style={{ height: isCompactViewport ? '4px' : '6px' }}>
                     <div
                       style={{
                         width: `${wavePct}%`,
@@ -513,8 +534,8 @@ export function HudOverlay({
               )}
 
               {hud.bossDefeated && (
-                <div style={{ fontSize: '9px', color: '#4ade80', marginTop: '3px', letterSpacing: '1px' }}>
-                  CHAMBER CLEARED — SANCTUARY SHRINE OPEN
+                <div style={{ fontSize: isCompactViewport ? '8px' : '9px', color: '#4ade80', marginTop: '3px', letterSpacing: '0.8px' }}>
+                  {isPortrait ? 'SHRINE OPEN' : 'CHAMBER CLEARED — SANCTUARY SHRINE OPEN'}
                 </div>
               )}
             </div>
@@ -575,126 +596,26 @@ export function HudOverlay({
                   <span
                     key={im.slot}
                     title={`Active Temple Forge Imbuement (${im.slot.toUpperCase()}): ${im.name} ${im.roman}`}
-                    style={{
-                      fontSize: '8.5px',
-                      fontWeight: 700,
-                      letterSpacing: '0.6px',
-                      padding: '2px 7px',
-                      borderRadius: '4px',
-                      background: 'rgba(18, 12, 26, 0.92)',
-                      border: `1px solid ${im.colorHex}`,
-                      color: im.colorHex,
-                      boxShadow: '0 2px 6px rgba(0,0,0,0.65)',
-                      cursor: 'help',
-                    }}
-                  >
-                    ⚒ {im.shortTag} {im.roman}
-                  </span>
-                ))}
-              </div>
-            )}
-
-            {hud.bossSpawned && !hud.bossDefeated && hud.bossMaxHp > 0 && (
-              <div
-                className="rpg-gold-frame"
-                style={{
-                  padding: '8px 14px',
-                  width: '420px',
-                  maxWidth: 'calc(100vw - 44px)',
-                  backgroundColor: hud.bossPhase === 2 ? 'rgba(34, 10, 14, 0.96)' : 'rgba(20, 12, 16, 0.95)',
-                  boxShadow:
-                    hud.bossPhase === 2
-                      ? '0 0 24px rgba(239, 68, 68, 0.55)'
-                      : '0 6px 20px rgba(0, 0, 0, 0.72)',
-                  position: 'relative',
-                  display: 'flex',
-                  alignItems: 'center',
-                  gap: '12px',
-                }}
-              >
-                <BaroqueCorners size={9} />
-                {hud.bossDefId && (
-                  <div
-                    className="rpg-well"
-                    style={{
-                      width: '48px',
-                      height: '48px',
-                      flexShrink: 0,
-                      display: 'grid',
-                      placeItems: 'center',
-                      borderColor: hud.bossPhase === 2 ? '#ef4444' : '#c89b3c',
-                      background: 'radial-gradient(circle, rgba(127,29,29,0.55) 0%, #0d0911 85%)',
-                    }}
-                  >
-                    <img
-                      src={`/assets/sprites/${hud.bossDefId}.png`}
-                      alt={hud.bossName}
-                      style={{ width: '42px', height: '42px', objectFit: 'contain' }}
-                    />
-                  </div>
-                )}
-                <div style={{ flex: 1, minWidth: 0 }}>
-                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '5px', gap: '8px' }}>
-                    <span
                       style={{
+                        fontSize: '8.5px',
+                        fontWeight: 700,
+                        letterSpacing: '0.6px',
+                        padding: '2px 7px',
+                        borderRadius: '4px',
+                        background: 'rgba(18, 12, 26, 0.92)',
+                        border: `1px solid ${im.colorHex}`,
+                        color: im.colorHex,
+                        boxShadow: '0 2px 6px rgba(0,0,0,0.65)',
+                        cursor: 'help',
                         display: 'inline-flex',
                         alignItems: 'center',
-                        gap: '6px',
-                        fontFamily: 'var(--font-title)',
-                        fontSize: '13px',
-                        fontWeight: 700,
-                        letterSpacing: '0.8px',
-                        color: hud.bossPhase === 2 ? '#fca5a5' : '#ff6b6b',
+                        gap: '4px',
                       }}
                     >
-                      <SkullIcon size={12} color="#ff4d4d" />
-                      {hud.bossName}
-                      {hud.bossPhase === 2 && (
-                        <span
-                          style={{
-                            fontFamily: 'var(--font-ui)',
-                            fontSize: '9px',
-                            padding: '1px 5px',
-                            background: hud.bossPhaseInvuln ? '#854d0e' : '#991b1b',
-                            border: `1px solid ${hud.bossPhaseInvuln ? '#facc15' : '#f87171'}`,
-                            color: '#fef08a',
-                            letterSpacing: '0.5px',
-                          }}
-                        >
-                          {hud.bossPhaseInvuln ? 'INVULNERABLE ROAR' : 'PHASE II • ENRAGED'}
-                        </span>
-                      )}
+                      <AnvilIcon size={9} color={im.colorHex} />
+                      {im.shortTag} {im.roman}
                     </span>
-                    <span style={{ fontSize: '10px', color: '#f5efe6', fontWeight: 700 }}>
-                      {hud.bossHp} / {hud.bossMaxHp}
-                    </span>
-                  </div>
-                  <div className="rpg-bar-track" style={{ height: '12px', position: 'relative' }}>
-                    <div
-                      style={{
-                        width: `${Math.max(0, (hud.bossHp / hud.bossMaxHp) * 100)}%`,
-                        height: '100%',
-                        background:
-                          hud.bossPhase === 2
-                            ? 'linear-gradient(90deg, #7f1d1d, #ef4444, #facc15)'
-                            : 'linear-gradient(90deg, #7f1d1d, #dc2626, #f97316)',
-                        transition: 'width 120ms linear',
-                      }}
-                    />
-                    {/* 50% Phase II Enrage threshold notch */}
-                    <div
-                      style={{
-                        position: 'absolute',
-                        left: '50%',
-                        top: 0,
-                        bottom: 0,
-                        width: '2px',
-                        background: '#f0c75e',
-                        opacity: 0.85,
-                      }}
-                    />
-                  </div>
-                </div>
+                ))}
               </div>
             )}
 
@@ -704,10 +625,10 @@ export function HudOverlay({
                 onClick={onOpenShrine}
                 className="rpg-gold-frame rpg-cta"
                 style={{
-                  padding: '9px 22px',
+                  padding: isCompactViewport ? '7px 12px' : '9px 22px',
                   background: 'linear-gradient(180deg, #166534 0%, #14532d 100%)',
                   color: '#fef08a',
-                  fontSize: '11px',
+                  fontSize: isCompactViewport ? '9.5px' : '11px',
                   cursor: 'pointer',
                   display: 'inline-flex',
                   alignItems: 'center',
@@ -716,7 +637,9 @@ export function HudOverlay({
                 }}
               >
                 <StarIcon size={12} color="#fef08a" />
-                ENTER NPC SHRINE (EXTRACT / DESCEND)
+                {touchControlsActive
+                  ? 'ENTER NPC SHRINE'
+                  : 'ENTER NPC SHRINE [T] (EXTRACT / DESCEND)'}
               </button>
             )}
           </div>
@@ -783,9 +706,9 @@ export function HudOverlay({
                 <div>• <strong>WASD / Arrows</strong>: Move &amp; Dodge</div>
                 <div>• <strong>LMB / TAB</strong>: Lock &amp; Cycle Target</div>
                 <div>• <strong>1–8</strong>: Combat Spells • <strong>SPACE / RMB</strong>: Heal</div>
-                <div>• <strong>Q / E</strong>: HP / MP Potions (<strong>[E]</strong> opens nearby Chests)</div>
-                <div>• <strong>X / C</strong>: Fireball / Arcane Wall Runes (auto-aims target)</div>
-                <div>• <strong>Walk Over</strong>: Drink Buff Shrines • <strong>Stand 0.6s</strong>: Unseal Chests</div>
+                <div>• <strong>Q / E</strong>: Health / Mana Potions</div>
+                <div>• <strong>T / Walk / 0.6s</strong>: Unseal Chests, Graves &amp; Boss Shrine</div>
+                <div>• <strong>X / C</strong>: Fireball / Arcane Wall Runes (smart auto-aim on keyboard-only)</div>
                 <div>• <strong>V</strong>: Purify • <strong>F</strong>: Radiant Lantern • <strong>SHIFT</strong>: Haste</div>
                 <div>• <strong>ENTER</strong>: Toggle Chat • <strong>ESC</strong>: Pause Tome</div>
                 <button
@@ -815,6 +738,8 @@ export function HudOverlay({
                   padding: '8px',
                   width: '214px',
                   maxWidth: 'calc(100vw - 28px)',
+                  maxHeight: 'calc(100dvh - 58px)',
+                  overflowY: 'auto',
                   flexShrink: 0,
                   display: 'flex',
                   flexDirection: 'column',
@@ -1233,6 +1158,14 @@ export function HudOverlay({
                         <span>Physical Ward</span>
                         <strong>{Math.round(hud.stats.physicalResist * 100)}%</strong>
                       </div>
+                      <div style={{ display: 'flex', justifyContent: 'space-between', color: '#c084fc' }}>
+                        <span>Death Ward</span>
+                        <strong>{Math.round(hud.stats.deathResist * 100)}%</strong>
+                      </div>
+                      <div style={{ display: 'flex', justifyContent: 'space-between', color: '#38bdf8' }}>
+                        <span>Energy Ward</span>
+                        <strong>{Math.round(hud.stats.energyResist * 100)}%</strong>
+                      </div>
                     </div>
 
                     {(() => {
@@ -1297,12 +1230,12 @@ export function HudOverlay({
 
         {/* BOTTOM-LEFT: Auto-Scrolling Translucent Combat Chronicle + Enter-Toggle Chat Input */}
         {!(touchControlsActive && isCompactViewport) && (
-          <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-start', gap: '5px' }}>
+          <div className="rpg-combat-chronicle" style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-start', gap: '5px' }}>
             <div
               ref={logContainerRef}
               className="rpg-chronicle"
               style={{
-                width: '340px',
+                width: '100%',
                 maxHeight: '116px',
                 overflowY: 'auto',
                 padding: '8px 10px',
@@ -1342,7 +1275,7 @@ export function HudOverlay({
               <div
                 className="rpg-cathedral-bar"
                 style={{
-                  width: '340px',
+                  width: '100%',
                   padding: '5px 8px',
                   display: 'flex',
                   alignItems: 'center',
@@ -1388,33 +1321,154 @@ export function HudOverlay({
         )}
       </div>
 
+      {/* Independent Centered Raid Boss HP Bar (never squeezes Top-Left / Top-Right on Portrait or Landscape!) */}
+      {hud.bossSpawned && !hud.bossDefeated && hud.bossMaxHp > 0 && hud.phase === 'playing' && (
+        <div
+          style={{
+            position: 'fixed',
+            top: isPortrait
+              ? 'max(132px, calc(env(safe-area-inset-top) + 124px))'
+              : isCompactViewport
+                ? 'max(58px, calc(env(safe-area-inset-top) + 52px))'
+                : '82px',
+            left: '50%',
+            transform: 'translateX(-50%)',
+            zIndex: 17,
+            pointerEvents: 'none',
+            width: isPortrait ? 'min(92vw, 356px)' : 'min(90vw, 420px)',
+          }}
+        >
+          <div
+            className="rpg-gold-frame"
+            style={{
+              padding: isCompactViewport ? '6px 10px' : '8px 14px',
+              backgroundColor: hud.bossPhase === 2 ? 'rgba(34, 10, 14, 0.96)' : 'rgba(20, 12, 16, 0.95)',
+              boxShadow:
+                hud.bossPhase === 2
+                  ? '0 0 24px rgba(239, 68, 68, 0.55)'
+                  : '0 6px 20px rgba(0, 0, 0, 0.72)',
+              position: 'relative',
+              display: 'flex',
+              alignItems: 'center',
+              gap: isCompactViewport ? '8px' : '12px',
+            }}
+          >
+            <BaroqueCorners size={9} />
+            {hud.bossDefId && (
+              <div
+                className="rpg-well"
+                style={{
+                  width: isCompactViewport ? '36px' : '48px',
+                  height: isCompactViewport ? '36px' : '48px',
+                  flexShrink: 0,
+                  display: 'grid',
+                  placeItems: 'center',
+                  borderColor: hud.bossPhase === 2 ? '#ef4444' : '#c89b3c',
+                  background: 'radial-gradient(circle, rgba(127,29,29,0.55) 0%, #0d0911 85%)',
+                }}
+              >
+                <img
+                  src={`/assets/sprites/${hud.bossDefId}.png`}
+                  alt={hud.bossName}
+                  style={{ width: isCompactViewport ? '30px' : '42px', height: isCompactViewport ? '30px' : '42px', objectFit: 'contain' }}
+                />
+              </div>
+            )}
+            <div style={{ flex: 1, minWidth: 0 }}>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '4px', gap: '6px', flexWrap: 'wrap' }}>
+                <span
+                  style={{
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    gap: '5px',
+                    fontFamily: 'var(--font-title)',
+                    fontSize: isCompactViewport ? '11px' : '13px',
+                    fontWeight: 700,
+                    letterSpacing: '0.6px',
+                    color: hud.bossPhase === 2 ? '#fca5a5' : '#ff6b6b',
+                  }}
+                >
+                  <SkullIcon size={11} color="#ff4d4d" />
+                  {hud.bossName}
+                  {hud.bossPhase === 2 && (
+                    <span
+                      style={{
+                        fontFamily: 'var(--font-ui)',
+                        fontSize: '8.5px',
+                        padding: '1px 5px',
+                        background: hud.bossPhaseInvuln ? '#854d0e' : '#991b1b',
+                        border: `1px solid ${hud.bossPhaseInvuln ? '#facc15' : '#f87171'}`,
+                        color: '#fef08a',
+                        letterSpacing: '0.4px',
+                      }}
+                    >
+                      {hud.bossPhaseInvuln ? 'INVULNERABLE' : 'PHASE II'}
+                    </span>
+                  )}
+                </span>
+                <span style={{ fontSize: '9.5px', color: '#f5efe6', fontWeight: 700 }}>
+                  {hud.bossHp} / {hud.bossMaxHp}
+                </span>
+              </div>
+              <div className="rpg-bar-track" style={{ height: isCompactViewport ? '9px' : '12px', position: 'relative' }}>
+                <div
+                  style={{
+                    width: `${Math.max(0, (hud.bossHp / hud.bossMaxHp) * 100)}%`,
+                    height: '100%',
+                    background:
+                      hud.bossPhase === 2
+                        ? 'linear-gradient(90deg, #7f1d1d, #ef4444, #facc15)'
+                        : 'linear-gradient(90deg, #7f1d1d, #dc2626, #f97316)',
+                    transition: 'width 120ms linear',
+                  }}
+                />
+                <div
+                  style={{
+                    position: 'absolute',
+                    left: '50%',
+                    top: 0,
+                    bottom: 0,
+                    width: '2px',
+                    background: '#f0c75e',
+                    opacity: 0.85,
+                  }}
+                />
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+
       {/* Unmistakable Shield Break Alert Banner when surrounded by 3+ enemies */}
       {hud.phase === 'playing' && hud.shieldedHitsThisCycle > hud.stats.maxShieldTargets && (
         <div
           style={{
             position: 'fixed',
             left: '50%',
-            bottom: touchControlsActive ? '126px' : '158px',
+            bottom: touchControlsActive ? (isPortrait ? '248px' : '126px') : '158px',
             transform: 'translateX(-50%)',
             zIndex: 19,
             pointerEvents: 'none',
+            maxWidth: 'min(92vw, 560px)',
           }}
         >
           <div
             style={{
-              padding: '6px 16px',
+              padding: '6px 14px',
               background: 'rgba(127, 29, 29, 0.94)',
               border: '1.5px solid #f87171',
               color: '#fef08a',
               fontFamily: 'var(--font-title)',
-              fontSize: '13px',
+              fontSize: isCompactViewport ? '11px' : '13px',
               fontWeight: 700,
-              letterSpacing: '0.8px',
+              letterSpacing: '0.7px',
               display: 'inline-flex',
               alignItems: 'center',
+              justifyContent: 'center',
+              textAlign: 'center',
               gap: '7px',
               boxShadow: '0 0 22px rgba(239, 68, 68, 0.75)',
-              whiteSpace: 'nowrap',
+              whiteSpace: 'normal',
             }}
           >
             <ShieldIcon size={14} color="#fecaca" />
@@ -1429,17 +1483,18 @@ export function HudOverlay({
           style={{
             position: 'fixed',
             left: '50%',
-            bottom: touchControlsActive ? '94px' : '126px',
+            bottom: touchControlsActive ? (isPortrait ? '210px' : '94px') : '126px',
             transform: 'translateX(-50%)',
             zIndex: 18,
             pointerEvents: 'none',
+            maxWidth: 'min(92vw, 560px)',
           }}
         >
           <div
             className="rpg-cathedral-bar"
             style={{
               padding: '6px 14px',
-              fontSize: '11.5px',
+              fontSize: isCompactViewport ? '10px' : '11.5px',
               fontWeight: 700,
               color:
                 hud.nearestPropKind === 'cursed_chest' || hud.nearestPropKind === 'tombstone'
@@ -1449,15 +1504,22 @@ export function HudOverlay({
                 hud.nearestPropKind === 'cursed_chest' || hud.nearestPropKind === 'tombstone'
                   ? '#ef4444'
                   : '#f0c75e',
-              letterSpacing: '0.6px',
-              whiteSpace: 'nowrap',
+              letterSpacing: '0.5px',
+              textAlign: 'center',
+              whiteSpace: 'normal',
             }}
           >
             {hud.nearestPropKind === 'cursed_chest'
-              ? `STAND INSIDE RING (0.6s) OR PRESS [T] — UNSEAL ${hud.nearestPropLabel.toUpperCase()} (AMBUSH!)`
+              ? touchControlsActive
+                ? `STAND INSIDE RING (0.6s) — UNSEAL ${hud.nearestPropLabel.toUpperCase()} (AMBUSH!)`
+                : `STAND INSIDE RING (0.6s) OR PRESS [T] — UNSEAL ${hud.nearestPropLabel.toUpperCase()} (AMBUSH!)`
               : hud.nearestPropKind === 'tombstone'
-                ? `STAND INSIDE RING (0.6s) OR PRESS [T] — DISTURB ${hud.nearestPropLabel.toUpperCase()} (ELITE GUARDIAN AMBUSH!)`
-                : `WALK ONTO BASIN OR PRESS [T] — ACTIVATE ${hud.nearestPropLabel.toUpperCase()}`}
+                ? touchControlsActive
+                  ? `STAND INSIDE RING (0.6s) — DISTURB ${hud.nearestPropLabel.toUpperCase()} (GUARDIAN AMBUSH!)`
+                  : `STAND INSIDE RING (0.6s) OR PRESS [T] — DISTURB ${hud.nearestPropLabel.toUpperCase()} (ELITE GUARDIAN AMBUSH!)`
+                : touchControlsActive
+                  ? `WALK ONTO BASIN — ACTIVATE ${hud.nearestPropLabel.toUpperCase()}`
+                  : `WALK ONTO BASIN OR PRESS [T] — ACTIVATE ${hud.nearestPropLabel.toUpperCase()}`}
           </div>
         </div>
       )}

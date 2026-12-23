@@ -292,13 +292,20 @@ export function App() {
     prevPhaseRef.current = phase;
   }, [hud?.phase]);
 
-  // Keyboard shortcuts F1/F2/F3 inside LevelUpModal (never collides with 1/2/3 combat spell keys!)
+  // Keyboard shortcuts 1/2/3 & F1/F2/F3 inside LevelUpModal (protected by 550ms lockout against combat spam!)
   useEffect(() => {
     if (!hud || hud.phase !== 'level_up') return;
     const onKey = (e: KeyboardEvent) => {
       if (e.repeat) return;
       if (performance.now() < levelUpUnlockAtRef.current) return;
-      const idx = e.code === 'F1' ? 0 : e.code === 'F2' ? 1 : e.code === 'F3' ? 2 : -1;
+      const idx =
+        e.code === 'F1' || e.code === 'Digit1'
+          ? 0
+          : e.code === 'F2' || e.code === 'Digit2'
+            ? 1
+            : e.code === 'F3' || e.code === 'Digit3'
+              ? 2
+              : -1;
       const choice = idx >= 0 ? hud.pendingUpgradeChoices[idx] : undefined;
       if (choice && simRef.current) {
         e.preventDefault();

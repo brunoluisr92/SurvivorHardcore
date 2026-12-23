@@ -98,13 +98,13 @@ export function BestiaryDrawer({ depot, onUpdateProfile, onInspectItem, onTabCha
       </div>
 
       {tab === 'monsters' ? (
-        <div style={{ display: 'flex', flexDirection: 'column', gap: '12px', maxHeight: 'calc(100vh - 230px)', overflowY: 'auto', paddingRight: '4px' }}>
+        <div style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
           {BESTIARY_FLOORS.map((group) => (
             <div key={group.floor} className="rpg-iron-panel" style={{ padding: '10px' }}>
               <div style={{ fontFamily: 'var(--font-title)', fontSize: '12px', color: 'var(--ui-gold-bright)', marginBottom: '8px', letterSpacing: '1px' }}>
                 {group.title.toUpperCase()}
               </div>
-              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, 1fr)', gap: '8px' }}>
+              <div className="rpg-grid-2" style={{ gap: '8px' }}>
                 {group.monsterIds.map((mid) => {
                   const def = getMonsterDef(mid);
                   const kills = depot.bestiaryKills[mid] ?? 0;
@@ -205,7 +205,7 @@ export function BestiaryDrawer({ depot, onUpdateProfile, onInspectItem, onTabCha
           ))}
         </div>
       ) : (
-        <div style={{ display: 'flex', flexDirection: 'column', gap: '10px', maxHeight: 'calc(100vh - 295px)', overflowY: 'auto', paddingRight: '4px' }}>
+        <div style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
           {/* Hero Name & Sanctuary Hall Title Picker */}
           <div className="rpg-iron-panel" style={{ padding: '10px', display: 'flex', flexDirection: 'column', gap: '8px' }}>
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '10px', flexWrap: 'wrap' }}>

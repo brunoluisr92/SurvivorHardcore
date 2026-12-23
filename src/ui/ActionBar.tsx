@@ -64,6 +64,7 @@ export function ActionBar({ hud, onTriggerAction }: ActionBarProps) {
 
   return (
     <div
+      className="rpg-desktop-actionbar"
       style={{
         position: 'fixed',
         left: '50%',

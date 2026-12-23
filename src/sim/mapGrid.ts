@@ -339,6 +339,31 @@ export class DungeonMap {
     return this.tiles[i] === TILE_WALL || this.tempWallGrid[i] === 1;
   }
 
+  /** Clamps a world coordinate cleanly onto the nearest walkable open floor tile */
+  snapToOpenPosition(x: number, y: number, radius = 12): Vec2 {
+    const pt = {
+      x: Math.max(this.tileSize * 1.5, Math.min(this.widthPx - this.tileSize * 1.5, x)),
+      y: Math.max(this.tileSize * 1.5, Math.min(this.heightPx - this.tileSize * 1.5, y)),
+    };
+    const { tx, ty } = this.worldToTile(pt.x, pt.y);
+    if (this.isTileBlocked(tx, ty)) {
+      outer: for (let r = 1; r <= 6; r++) {
+        for (let dy = -r; dy <= r; dy++) {
+          for (let dx = -r; dx <= r; dx++) {
+            if (Math.abs(dx) !== r && Math.abs(dy) !== r) continue;
+            if (!this.isTileBlocked(tx + dx, ty + dy)) {
+              pt.x = (tx + dx + 0.5) * this.tileSize;
+              pt.y = (ty + dy + 0.5) * this.tileSize;
+              break outer;
+            }
+          }
+        }
+      }
+    }
+    this.resolveCircleCollision(pt, radius);
+    return pt;
+  }
+
   placeTempWall(
     worldX: number,
     worldY: number,

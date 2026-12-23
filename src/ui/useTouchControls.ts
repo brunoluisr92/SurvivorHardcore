@@ -12,8 +12,14 @@ export interface ViewportTouchInfo {
 
 function detectTouchDevice(): boolean {
   if (typeof window === 'undefined') return false;
-  const coarse = typeof window.matchMedia === 'function' && window.matchMedia('(pointer: coarse)').matches;
-  return coarse || (navigator.maxTouchPoints ?? 0) > 0;
+  const hasMatch = typeof window.matchMedia === 'function';
+  const coarse = hasMatch && window.matchMedia('(pointer: coarse)').matches;
+  const noHover = hasMatch && window.matchMedia('(hover: none)').matches;
+  // Touchscreen Windows laptops report maxTouchPoints > 0 with (pointer: fine); only treat primary-touch
+  // or narrow touch tablets/phones (<1024px) as touch devices in 'auto' mode!
+  if (coarse && noHover) return true;
+  if (coarse && window.innerWidth < 1024) return true;
+  return (navigator.maxTouchPoints ?? 0) > 0 && window.innerWidth < 1024 && noHover;
 }
 
 export function useTouchControls(mode: TouchControlsMode): ViewportTouchInfo {

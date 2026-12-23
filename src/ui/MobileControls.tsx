@@ -430,72 +430,136 @@ export function MobileControls({
 
       {/* LEFT HALF: Floating 360° Movement Joystick (+ Quick Tap Monster Lock) */}
       <FloatingJoystick
+        restingLeft={isPortrait ? 14 : 32}
+        restingBottom={isPortrait ? 18 : 26}
+        captureWidth={isPortrait ? '42vw' : '44vw'}
+        captureHeight={isPortrait ? '46vh' : '64vh'}
         onMove={onVirtualMove}
         onQuickTap={(cx, cy) => onTapLockScreen(cx, cy)}
       />
 
-      {/* BOTTOM-CENTER: Compact Sculpted Liquid LIFE & MANA Orbs + XP Bar */}
-      <div
-        style={{
-          position: 'fixed',
-          left: '50%',
-          bottom: '10px',
-          transform: 'translateX(-50%)',
-          zIndex: 18,
-          display: 'flex',
-          alignItems: 'flex-end',
-          gap: '10px',
-          pointerEvents: 'none',
-        }}
-      >
-        <VitalOrb
-          kind="hp"
-          current={Math.ceil(hud.hp)}
-          max={hud.maxHp}
-          size={58}
-          lowAlert={hud.hp / Math.max(1, hud.maxHp) < 0.32}
-        />
-
-        <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '4px', marginBottom: '4px' }}>
-          <div style={{ fontSize: '8px', color: '#fef08a', textShadow: '1px 1px 0 #000' }}>
-            LV.{hud.level}
+      {/* VITALS HUD: Slim top-center bar on Portrait (zero bottom collision!) or sculpted bottom-center Orbs on Landscape */}
+      {isPortrait ? (
+        <div
+          className="rpg-iron-panel"
+          style={{
+            position: 'fixed',
+            top: 'max(66px, calc(env(safe-area-inset-top) + 60px))',
+            left: '50%',
+            transform: 'translateX(-50%)',
+            zIndex: 18,
+            padding: '5px 10px',
+            width: 'min(92vw, 310px)',
+            display: 'flex',
+            flexDirection: 'column',
+            gap: '4px',
+            pointerEvents: 'none',
+          }}
+        >
+          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '8px' }}>
+            <div>
+              <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '9px', color: '#fecaca', marginBottom: '2px' }}>
+                <span>HP</span>
+                <strong>{Math.ceil(hud.hp)}/{hud.maxHp}</strong>
+              </div>
+              <div className="rpg-bar-track" style={{ height: '7px' }}>
+                <div
+                  style={{
+                    width: `${Math.max(0, Math.min(100, (hud.hp / Math.max(1, hud.maxHp)) * 100))}%`,
+                    height: '100%',
+                    background: 'linear-gradient(90deg, #991b1b, #ef4444)',
+                  }}
+                />
+              </div>
+            </div>
+            <div>
+              <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '9px', color: arcaneActive ? '#fef08a' : '#bfdbfe', marginBottom: '2px' }}>
+                <span>{arcaneActive ? 'SHIELD MP' : 'MP'}</span>
+                <strong>{Math.floor(hud.mana)}/{hud.maxMana}</strong>
+              </div>
+              <div className="rpg-bar-track" style={{ height: '7px' }}>
+                <div
+                  style={{
+                    width: `${Math.max(0, Math.min(100, (hud.mana / Math.max(1, hud.maxMana)) * 100))}%`,
+                    height: '100%',
+                    background: arcaneActive
+                      ? 'linear-gradient(90deg, #2563eb, #38bdf8, #fef08a)'
+                      : 'linear-gradient(90deg, #1d4ed8, #3b82f6)',
+                  }}
+                />
+              </div>
+            </div>
           </div>
-          <div
-            style={{
-              width: '86px',
-              height: '6px',
-              background: '#0b0810',
-              border: '1px solid #7c5c22',
-              overflow: 'hidden',
-            }}
-          >
-            <div
-              style={{
-                width: `${xpPct}%`,
-                height: '100%',
-                background: 'linear-gradient(90deg, #b45309, #facc15, #fef08a)',
-              }}
-            />
+          <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
+            <span style={{ fontSize: '8px', color: '#fef08a', fontWeight: 700 }}>LV.{hud.level}</span>
+            <div style={{ flex: 1, height: '4px', background: '#0b0810', border: '1px solid #7c5c22', overflow: 'hidden' }}>
+              <div style={{ width: `${xpPct}%`, height: '100%', background: 'linear-gradient(90deg, #b45309, #facc15, #fef08a)' }} />
+            </div>
           </div>
         </div>
+      ) : (
+        <div
+          style={{
+            position: 'fixed',
+            left: '50%',
+            bottom: 'max(10px, env(safe-area-inset-bottom))',
+            transform: 'translateX(-50%)',
+            zIndex: 18,
+            display: 'flex',
+            alignItems: 'flex-end',
+            gap: '10px',
+            pointerEvents: 'none',
+          }}
+        >
+          <VitalOrb
+            kind="hp"
+            current={Math.ceil(hud.hp)}
+            max={hud.maxHp}
+            size={54}
+            lowAlert={hud.hp / Math.max(1, hud.maxHp) < 0.32}
+          />
 
-        <VitalOrb
-          kind="mp"
-          current={Math.floor(hud.mana)}
-          max={hud.maxMana}
-          size={58}
-          arcaneShieldActive={arcaneActive}
-        />
-      </div>
+          <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '4px', marginBottom: '4px' }}>
+            <div style={{ fontSize: '8px', color: '#fef08a', textShadow: '1px 1px 0 #000' }}>
+              LV.{hud.level}
+            </div>
+            <div
+              style={{
+                width: '86px',
+                height: '6px',
+                background: '#0b0810',
+                border: '1px solid #7c5c22',
+                overflow: 'hidden',
+              }}
+            >
+              <div
+                style={{
+                  width: `${xpPct}%`,
+                  height: '100%',
+                  background: 'linear-gradient(90deg, #b45309, #facc15, #fef08a)',
+                }}
+              />
+            </div>
+          </div>
+
+          <VitalOrb
+            kind="mp"
+            current={Math.floor(hud.mana)}
+            max={hud.maxMana}
+            size={54}
+            arcaneShieldActive={arcaneActive}
+          />
+        </div>
+      )}
 
       {/* RIGHT HALF: Curved Baroque Thumb Skill Arc (Diablo Immortal / Wild Rift Style) */}
       <div
         style={{
           position: 'fixed',
-          right: '14px',
-          bottom: '12px',
+          right: 'max(12px, env(safe-area-inset-right))',
+          bottom: 'max(12px, env(safe-area-inset-bottom))',
           width: '238px',
-          height: '220px',
+          height: '240px',
           zIndex: 18,
           pointerEvents: 'none',
           touchAction: 'none',
@@ -625,7 +689,38 @@ export function MobileControls({
             {skillPage === 0 ? 'I/III' : skillPage === 1 ? 'II/III' : 'RUNE'}
           </button>
 
-          {/* Compact Utility Strip: Cure Poison + Ring Swap (top-right of arc, 36px each) */}
+          {/* Ergonomic >=40px Utility Strip: Radiant Lantern + Cure Poison + Ring Swap */}
+          <button
+            type="button"
+            aria-label="Radiant Lantern"
+            onPointerDown={(e) => {
+              e.stopPropagation();
+              onTriggerAction('lantern_light');
+            }}
+            style={{
+              position: 'absolute',
+              right: '116px',
+              bottom: '182px',
+              width: '40px',
+              height: '40px',
+              borderRadius: '50%',
+              background: hud.statuses.some((s) => s.type === 'light')
+                ? 'rgba(113, 63, 18, 0.94)'
+                : 'rgba(26, 20, 14, 0.92)',
+              border: '1.5px solid #facc15',
+              color: '#fef08a',
+              fontSize: '7.5px',
+              fontWeight: 700,
+              display: 'grid',
+              placeItems: 'center',
+              cursor: 'pointer',
+              pointerEvents: 'auto',
+              touchAction: 'none',
+            }}
+          >
+            LIGHT
+          </button>
+
           <button
             type="button"
             aria-label="Cure Poison"
@@ -635,15 +730,16 @@ export function MobileControls({
             }}
             style={{
               position: 'absolute',
-              right: '68px',
-              bottom: '182px',
-              width: '36px',
-              height: '36px',
+              right: '66px',
+              bottom: '186px',
+              width: '40px',
+              height: '40px',
               borderRadius: '50%',
               background: 'rgba(18, 28, 22, 0.92)',
               border: '1.5px solid #4ade80',
               color: '#bbf7d0',
-              fontSize: '7px',
+              fontSize: '7.5px',
+              fontWeight: 700,
               display: 'grid',
               placeItems: 'center',
               cursor: 'pointer',
@@ -663,15 +759,16 @@ export function MobileControls({
             }}
             style={{
               position: 'absolute',
-              right: '18px',
-              bottom: '192px',
-              width: '36px',
-              height: '36px',
+              right: '16px',
+              bottom: '194px',
+              width: '40px',
+              height: '40px',
               borderRadius: '50%',
               background: 'rgba(24, 20, 34, 0.92)',
               border: '1.5px solid #c084fc',
               color: '#e9d5ff',
-              fontSize: '7px',
+              fontSize: '7.5px',
+              fontWeight: 700,
               display: 'grid',
               placeItems: 'center',
               cursor: 'pointer',

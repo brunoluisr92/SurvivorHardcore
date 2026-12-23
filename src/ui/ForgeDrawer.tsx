@@ -19,6 +19,7 @@ import {
   salvageEquipmentFromVault,
   type DepotState,
 } from '../storage/persistence';
+import { AnvilIcon, FlameIcon } from './PixelIcons';
 import { getItemIconUrl } from './spellIcons';
 
 const RARITY_BORDER: Record<string, string> = {
@@ -160,10 +161,13 @@ export function ForgeDrawer({
               borderRadius: '4px',
               background: 'rgba(154, 52, 18, 0.38)',
               border: '1px solid rgba(251, 146, 60, 0.55)',
+              display: 'inline-flex',
+              alignItems: 'center',
+              gap: '5px',
             }}
             title="Guaranteed drop from Floor Raid Bosses (+1 on Floor -1/-2, +2 on Floor -3/-4)"
           >
-            🔥 {forge.bossEmbers} BOSS EMBER{forge.bossEmbers === 1 ? '' : 'S'}
+            <FlameIcon size={12} color="#fb923c" /> {forge.bossEmbers} BOSS EMBER{forge.bossEmbers === 1 ? '' : 'S'}
           </div>
         </div>
         <div style={{ fontSize: '11px', color: '#dcd5e6' }}>
@@ -187,12 +191,12 @@ export function ForgeDrawer({
             fontWeight: 600,
           }}
         >
-          ⚒ {notice}
+          <AnvilIcon size={13} color="#f59e0b" /> {notice}
         </div>
       )}
 
       {/* 2-Column Main Console: Imbuement Crafting (Left) + Vault Salvage Anvil (Right) */}
-      <div style={{ display: 'grid', gridTemplateColumns: '1.25fr 0.95fr', gap: '12px', alignItems: 'start' }}>
+      <div className="rpg-grid-2col-split">
         {/* LEFT: SLOT IMBUEMENTS */}
         <div className="rpg-iron-panel" style={{ padding: '12px', display: 'flex', flexDirection: 'column', gap: '10px' }}>
           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: '6px' }}>
@@ -339,8 +343,14 @@ export function ForgeDrawer({
                           <div style={{ fontSize: '9.5px', color: '#e2dce9', lineHeight: 1.2 }}>
                             {im.tierSummaries[tier - 1]}
                           </div>
-                          <div style={{ fontSize: '9px', color: '#facc15', marginTop: '2px' }}>
-                            {cost.gold}g • {cost.dust}D{cost.embers > 0 ? ` • ${cost.embers}🔥` : ''}
+                          <div style={{ fontSize: '9px', color: '#facc15', marginTop: '2px', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', gap: '3px', flexWrap: 'wrap' }}>
+                            <span>{cost.gold}g • {cost.dust}D</span>
+                            {cost.embers > 0 && (
+                              <span style={{ display: 'inline-flex', alignItems: 'center', gap: '2px', color: '#fb923c' }}>
+                                • {cost.embers}
+                                <FlameIcon size={10} color="#fb923c" />
+                              </span>
+                            )}
                           </div>
                           {floorLocked && (
                             <div style={{ fontSize: '8.5px', color: '#f87171', fontWeight: 700 }}>
@@ -389,9 +399,14 @@ export function ForgeDrawer({
               letterSpacing: '0.6px',
             }}
           >
-            {dupPlan.totalItems > 0
-              ? `⚒ SALVAGE ${dupPlan.totalItems} DUPLICATE RELICS (+${dupPlan.totalDust} DUST)`
-              : 'NO DUPLICATE GEAR IN VAULT (KEEPS 1 OF EACH)'}
+            {dupPlan.totalItems > 0 ? (
+              <span style={{ display: 'inline-flex', alignItems: 'center', justifyContent: 'center', gap: '6px' }}>
+                <AnvilIcon size={12} color="#fef08a" />
+                SALVAGE {dupPlan.totalItems} DUPLICATE RELICS (+{dupPlan.totalDust} DUST)
+              </span>
+            ) : (
+              'NO DUPLICATE GEAR IN VAULT (KEEPS 1 OF EACH)'
+            )}
           </button>
 
           <div style={{ fontSize: '10.5px', color: '#b5acc2' }}>
@@ -404,13 +419,11 @@ export function ForgeDrawer({
             </div>
           ) : (
             <div
-              className="rpg-well"
+              className="rpg-well rpg-grid-4"
               style={{
                 padding: '8px',
                 maxHeight: '295px',
                 overflowY: 'auto',
-                display: 'grid',
-                gridTemplateColumns: 'repeat(4, 1fr)',
                 gap: '6px',
               }}
             >

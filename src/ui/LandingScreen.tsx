@@ -2,7 +2,7 @@ import { getDailyGauntletSpec } from '../data/gauntlet';
 import { VOCATIONS } from '../data/vocations';
 import { getActiveCharacter, hasActiveGauntletCrown, type DepotState } from '../storage/persistence';
 import { BaroqueCorners } from './BaroqueFrame';
-import { ShieldIcon, StarIcon, SwordIcon } from './PixelIcons';
+import { CrownIcon, ShieldIcon, StarIcon, SwordIcon } from './PixelIcons';
 
 interface LandingScreenProps {
   depot: DepotState;
@@ -37,7 +37,7 @@ export function LandingScreen({
       style={{
         position: 'relative',
         width: '100vw',
-        minHeight: '100vh',
+        height: '100dvh',
         overflowX: 'hidden',
         overflowY: 'auto',
         backgroundColor: '#09070c',
@@ -45,7 +45,7 @@ export function LandingScreen({
         flexDirection: 'column',
         alignItems: 'center',
         justifyContent: 'space-between',
-        padding: '28px 24px 24px',
+        padding: 'max(18px, env(safe-area-inset-top)) max(16px, env(safe-area-inset-right)) max(18px, env(safe-area-inset-bottom)) max(16px, env(safe-area-inset-left))',
         gap: '14px',
       }}
     >
@@ -78,10 +78,13 @@ export function LandingScreen({
         style={{
           position: 'relative',
           zIndex: 2,
-          padding: '7px 16px',
+          padding: '7px 14px',
           display: 'flex',
           alignItems: 'center',
-          gap: '22px',
+          justifyContent: 'center',
+          flexWrap: 'wrap',
+          gap: '6px 14px',
+          maxWidth: 'calc(100vw - 24px)',
           fontSize: '10px',
           backgroundColor: 'rgba(18, 15, 23, 0.88)',
         }}
@@ -209,6 +212,7 @@ export function LandingScreen({
             {activeChar ? 'ENTER ASHGATE TEMPLE' : 'CREATE CHARACTER'}
           </button>
 
+          {depot.characters.length > 0 && (
           <button
             type="button"
             onClick={onOpenCharacters}
@@ -226,6 +230,7 @@ export function LandingScreen({
           >
             HEROES ({depot.characters.length})
           </button>
+          )}
 
           <button
             type="button"
@@ -267,8 +272,8 @@ export function LandingScreen({
             boxShadow: '0 6px 20px rgba(0,0,0,0.78)',
           }}
         >
-          <span style={{ fontFamily: 'var(--font-title)', fontSize: '12.5px', fontWeight: 700, letterSpacing: '1.2px', color: '#facc15' }}>
-            {hasCrown ? '👑' : '✦'} DAILY SUNKEN GAUNTLET
+          <span style={{ fontFamily: 'var(--font-title)', fontSize: '12.5px', fontWeight: 700, letterSpacing: '1.2px', color: '#facc15', display: 'inline-flex', alignItems: 'center', gap: '6px' }}>
+            {hasCrown ? <CrownIcon size={14} color="#facc15" /> : <StarIcon size={12} color="#facc15" />} DAILY SUNKEN GAUNTLET
           </span>
           <span style={{ fontSize: '11.5px', color: '#e2dce9' }}>
             {dailySpec.title} • <strong style={{ color: dailyVoc.accentColor }}>Lv.{dailySpec.startingLevel} {dailyVoc.name}</strong>

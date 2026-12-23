@@ -9,6 +9,7 @@ import { FLOORS } from '../data/floors';
 import { getDailyGauntletSpec, type GauntletLeaderboardEntry } from '../data/gauntlet';
 import { getKarmaTier } from '../data/graves';
 import { getItemDef } from '../data/items';
+import { getMonsterDef } from '../data/monsters';
 import { ABYSSAL_SEAL_LIST, computeSealModifiers, MAX_ACTIVE_SEALS } from '../data/seals';
 import { getItemRelicSet } from '../data/sets';
 import { getSpellDef } from '../data/spells';
@@ -49,7 +50,7 @@ import { FloatingJoystick } from './FloatingJoystick';
 import { ForgeDrawer } from './ForgeDrawer';
 import { GauntletDrawer } from './GauntletDrawer';
 import { VocationAwakeningModal } from './Modals';
-import { ShieldIcon, SkullIcon, SoundIcon, SwordIcon } from './PixelIcons';
+import { CrownIcon, FlameIcon, ShieldIcon, SkullIcon, SoundIcon, SwordIcon } from './PixelIcons';
 import { getActionIconUrl, getItemIconUrl } from './spellIcons';
 
 export interface SanctuaryScreenProps {
@@ -704,8 +705,8 @@ export function SanctuaryScreen({
       {/* Mobile Touch Joystick inside Walkable Sanctuary Hall */}
       {touchControlsActive && activeDrawer === null && (
         <FloatingJoystick
-          restingLeft={26}
-          restingBottom={180}
+          restingLeft={22}
+          restingBottom={58}
           onMove={(mx, my) => {
             virtualMoveRef.current = { x: mx, y: my };
           }}
@@ -716,9 +717,9 @@ export function SanctuaryScreen({
       <header
         style={{
           position: 'fixed',
-          top: '12px',
-          left: '14px',
-          right: '14px',
+          top: 'max(10px, env(safe-area-inset-top))',
+          left: 'max(12px, env(safe-area-inset-left))',
+          right: 'max(12px, env(safe-area-inset-right))',
           zIndex: 12,
           pointerEvents: 'none',
           display: 'flex',
@@ -726,17 +727,12 @@ export function SanctuaryScreen({
         }}
       >
         <div
-          className="rpg-cathedral-bar"
+          className="rpg-cathedral-bar rpg-temple-bar"
           style={{
             pointerEvents: 'auto',
             width: '100%',
             maxWidth: '1380px',
             padding: '8px 14px',
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'space-between',
-            gap: '10px',
-            flexWrap: touchControlsActive ? 'wrap' : 'nowrap',
           }}
         >
           <BaroqueCorners size={9} />
@@ -798,7 +794,7 @@ export function SanctuaryScreen({
           </div>
 
           {/* Center: 1-Click Veteran Quick-Access Station Buttons */}
-          <div style={{ display: 'flex', alignItems: 'center', gap: '5px', flexWrap: touchControlsActive ? 'wrap' : 'nowrap' }}>
+          <div className="rpg-temple-stations">
             {(
               [
                 { id: 'vault' as const, label: 'VAULT', accent: '#f0c75e', badge: riskedItemCount > 0 ? `+${riskedItemCount}` : null },
@@ -824,7 +820,7 @@ export function SanctuaryScreen({
                     Object.keys(depot.forge.activeImbuements).length > 0
                       ? `${Object.keys(depot.forge.activeImbuements).length}/3`
                       : depot.forge.bossEmbers > 0
-                        ? `🔥${depot.forge.bossEmbers}`
+                        ? `ember:${depot.forge.bossEmbers}`
                         : null,
                 },
                 { id: 'bestiary' as const, label: 'BESTIARY', accent: '#c084fc', badge: null },
@@ -832,7 +828,7 @@ export function SanctuaryScreen({
                   id: 'gauntlet' as const,
                   label: 'GAUNTLET',
                   accent: '#facc15',
-                  badge: hasGauntletCrown ? '👑' : gauntletOfficialReady ? 'DAILY' : null,
+                  badge: hasGauntletCrown ? 'crown' : gauntletOfficialReady ? 'DAILY' : null,
                 },
               ]
             ).map((btn) => {
@@ -855,6 +851,7 @@ export function SanctuaryScreen({
                     alignItems: 'center',
                     gap: '5px',
                     whiteSpace: 'nowrap',
+                    flexShrink: 0,
                   }}
                 >
                   <span>{btn.label}</span>
@@ -866,9 +863,21 @@ export function SanctuaryScreen({
                         background: 'rgba(12, 10, 16, 0.85)',
                         border: `1px solid ${btn.accent}`,
                         color: '#fef08a',
+                        display: 'inline-flex',
+                        alignItems: 'center',
+                        gap: '2px',
                       }}
                     >
-                      {btn.badge}
+                      {btn.badge === 'crown' ? (
+                        <CrownIcon size={10} color="#facc15" />
+                      ) : btn.badge.startsWith('ember:') ? (
+                        <>
+                          <FlameIcon size={9} color="#fb923c" />
+                          {btn.badge.slice(6)}
+                        </>
+                      ) : (
+                        btn.badge
+                      )}
                     </span>
                   )}
                 </button>
@@ -994,7 +1003,7 @@ export function SanctuaryScreen({
             alignItems: 'center',
             fontSize: '9px',
             color: 'var(--ui-gold-bright)',
-            padding: '0 2px',
+            padding: touchControlsActive ? '0 24px 0 2px' : '0 2px',
           }}
         >
           <span>SANCTUARY CHAT</span>
@@ -1115,13 +1124,13 @@ export function SanctuaryScreen({
               boxShadow: '0 6px 24px rgba(0, 0, 0, 0.78)',
             }}
           >
-            <span className="rpg-keycap" style={{ fontSize: '11px', padding: '2px 7px' }}>E</span>
+            {!touchControlsActive && <span className="rpg-keycap" style={{ fontSize: '11px', padding: '2px 7px' }}>E</span>}
             <span style={{ fontFamily: 'var(--font-title)', fontSize: '14px', fontWeight: 700, letterSpacing: '0.8px' }}>
               {nearestStation.label}
             </span>
             <span style={{ fontSize: '11px', color: '#d4cedb' }}>• {nearestStation.sublabel.replace(/^\[E\]\s*/, '')}</span>
           </button>
-        ) : (
+        ) : !touchControlsActive ? (
           <div
             className="rpg-cathedral-bar"
             style={{
@@ -1134,12 +1143,13 @@ export function SanctuaryScreen({
           >
             <strong>WASD</strong> Walk • <strong>Click / [E]</strong> at Stations • <strong>[Enter]</strong> Chat
           </div>
-        )}
+        ) : null}
       </div>
 
       {/* MODAL BAROQUE STATION DRAWERS */}
       {activeDrawer !== null && (
         <div
+          className="rpg-drawer-backdrop"
           onClick={(e) => {
             if (e.target === e.currentTarget) {
               setActiveDrawer(null);
@@ -1264,13 +1274,13 @@ export function SanctuaryScreen({
 
             {/* VAULT DRAWER */}
             {activeDrawer === 'vault' && (
-              <div style={{ display: 'grid', gridTemplateColumns: '1.25fr 1fr', gap: '12px' }}>
+              <div className="rpg-grid-2col-split">
                 <div className="rpg-iron-panel" style={{ padding: '12px', display: 'flex', flexDirection: 'column', gap: '8px' }}>
                   <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '9px' }}>
                     <span style={{ color: 'var(--ui-gold-bright)' }}>IRON DEPOT VAULT</span>
-                    <span style={{ color: '#b5acc2' }}>LMB PACK • RMB SELL</span>
+                    <span style={{ color: '#b5acc2' }}>LMB PACK • RMB / BAR SELL</span>
                   </div>
-                  <div style={{ display: 'grid', gridTemplateColumns: 'repeat(6, 1fr)', gap: '5px', maxHeight: '164px', overflowY: 'auto' }}>
+                  <div className="rpg-grid-6" style={{ maxHeight: '188px', overflowY: 'auto' }}>
                     {depotCells.map((stack, i) => {
                       const def = stack ? getItemDef(stack.itemId) : undefined;
                       return (
@@ -1487,9 +1497,9 @@ export function SanctuaryScreen({
             {/* MERCHANT ALDRIC DRAWER */}
             {activeDrawer === 'merchant' && (
               <div className="rpg-iron-panel" style={{ padding: '14px', display: 'flex', flexDirection: 'column', gap: '12px' }}>
-                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '12px' }}>
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '12px', flexWrap: 'wrap' }}>
                   <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
-                    <div className="rpg-slot" style={{ width: '48px', height: '48px', display: 'grid', placeItems: 'center', borderColor: '#4ade80' }}>
+                    <div className="rpg-slot" style={{ width: '48px', height: '48px', display: 'grid', placeItems: 'center', borderColor: '#4ade80', flexShrink: 0 }}>
                       <img src="/assets/sprites/merchant_aldric.png" alt="Merchant Aldric" style={{ width: '42px', height: '42px', objectFit: 'contain' }} />
                     </div>
                     <div>
@@ -1505,7 +1515,7 @@ export function SanctuaryScreen({
                   </div>
                 </div>
 
-                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: '10px' }}>
+                <div className="rpg-grid-4" style={{ gap: '10px' }}>
                   {TEMPLE_SHOP_IDS.map((id) => {
                     const def = getItemDef(id);
                     if (!def) return null;
@@ -1631,7 +1641,7 @@ export function SanctuaryScreen({
                               cursor: canAfford ? 'pointer' : 'not-allowed',
                             }}
                           >
-                            +PACK
+                            {def.category === 'equipment' ? '+EQUIP' : '+PACK'}
                           </button>
                         </div>
                       </div>
@@ -1743,7 +1753,7 @@ export function SanctuaryScreen({
                   </div>
                 )}
 
-                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: '10px' }}>
+                <div className="rpg-grid-4 rpg-grid-4-xs1" style={{ gap: '10px' }}>
                   {(['knight', 'sorcerer', 'paladin', 'druid'] as VocationId[]).map((vid) => {
                     const v = VOCATIONS[vid];
                     const selected = vocationId === vid;
@@ -1856,9 +1866,9 @@ export function SanctuaryScreen({
             {/* PRIESTESS LYSSA — TEMPLE BLESSINGS DRAWER */}
             {activeDrawer === 'blessings' && (
               <div className="rpg-iron-panel" style={{ padding: '14px', display: 'flex', flexDirection: 'column', gap: '12px' }}>
-                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '12px' }}>
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '12px', flexWrap: 'wrap' }}>
                   <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
-                    <div className="rpg-slot" style={{ width: '52px', height: '52px', display: 'grid', placeItems: 'center', borderColor: '#f97316' }}>
+                    <div className="rpg-slot" style={{ width: '52px', height: '52px', display: 'grid', placeItems: 'center', borderColor: '#f97316', flexShrink: 0 }}>
                       <img src="/assets/sprites/priestess_lyssa.png" alt="Priestess Lyssa" style={{ width: '44px', height: '44px', objectFit: 'contain' }} />
                     </div>
                     <div>
@@ -1874,7 +1884,7 @@ export function SanctuaryScreen({
                   </div>
                 </div>
 
-                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: '10px' }}>
+                <div className="rpg-grid-3" style={{ gap: '10px' }}>
                   {BLESSING_LIST.map((b) => {
                     const owned = depot.activeBlessings.includes(b.id);
                     const canAfford = !owned && depot.gold >= b.cost;
@@ -1924,11 +1934,12 @@ export function SanctuaryScreen({
               const relicPct = Math.round((sealMods.rareLootMult - 1) * 100);
               return (
                 <div className="rpg-iron-panel" style={{ padding: '14px', display: 'flex', flexDirection: 'column', gap: '12px' }}>
-                  <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, 1fr)', gap: '10px' }}>
+                  <div className="rpg-grid-2" style={{ gap: '10px' }}>
                     {FLOORS.map((fl) => {
                       const unlocked = fl.floorNumber <= depot.unlockedMaxFloor;
                       const chosen = selectedFloor === fl.floorNumber;
                       const startLvl = getWaypointStartLevel(fl.floorNumber);
+                      const bossDef = getMonsterDef(fl.bossId);
                       return (
                         <button
                           key={fl.id}
@@ -1949,16 +1960,16 @@ export function SanctuaryScreen({
                             gap: '4px',
                           }}
                         >
-                          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '6px' }}>
                             <span style={{ fontFamily: 'var(--font-title)', fontSize: '14px', color: unlocked ? '#fef08a' : '#9c92aa' }}>
                               FLOOR -{fl.floorNumber} • {fl.name.toUpperCase()}
                             </span>
-                            <span style={{ fontSize: '8px', color: unlocked ? '#4ade80' : '#f87171' }}>
-                              {unlocked ? `START LV.${startLvl}` : `CLEAR -${fl.floorNumber - 1}`}
+                            <span style={{ fontSize: '8px', color: unlocked ? '#4ade80' : '#f87171', whiteSpace: 'nowrap' }}>
+                              {unlocked ? `MIN LV.${startLvl}` : `CLEAR -${fl.floorNumber - 1}`}
                             </span>
                           </div>
                           <div style={{ fontFamily: 'var(--font-log)', fontSize: '14.5px', color: '#d4cedb' }}>
-                            {fl.subtitle} • Boss: <strong style={{ color: '#f87171' }}>{fl.bossId.replace('_', ' ').toUpperCase()}</strong>
+                            {fl.subtitle} • Boss: <strong style={{ color: '#f87171' }}>{bossDef.name}</strong>
                           </div>
                         </button>
                       );
@@ -1993,7 +2004,7 @@ export function SanctuaryScreen({
                       )}
                     </div>
 
-                    <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, 1fr)', gap: '8px' }}>
+                    <div className="rpg-grid-2" style={{ gap: '8px' }}>
                       {ABYSSAL_SEAL_LIST.map((seal) => {
                         const active = selectedSeals.includes(seal.id);
                         const maxed = !active && selectedSeals.length >= MAX_ACTIVE_SEALS;
@@ -2150,6 +2161,28 @@ export function SanctuaryScreen({
                       <span style={{ color: '#f0c75e' }}>({inspected.hint})</span>
                     </div>
                   </div>
+                  {activeDrawer === 'vault' &&
+                    inspected.def.sellValue > 0 &&
+                    (displayedStash.find((s) => s.itemId === inspected.def.id)?.count ?? 0) > 0 && (
+                      <button
+                        type="button"
+                        onClick={() => sellFromVault(inspected.def.id)}
+                        className="rpg-well"
+                        style={{
+                          marginLeft: 'auto',
+                          padding: '6px 10px',
+                          fontSize: '10px',
+                          fontWeight: 700,
+                          color: '#facc15',
+                          borderColor: '#c89b3c',
+                          cursor: 'pointer',
+                          whiteSpace: 'nowrap',
+                          flexShrink: 0,
+                        }}
+                      >
+                        SELL 1 (+{inspected.def.sellValue} gp)
+                      </button>
+                    )}
                 </>
               ) : inspected?.kind === 'spell' ? (
                 <>

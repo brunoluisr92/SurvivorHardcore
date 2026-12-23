@@ -43,6 +43,7 @@ export interface HudSnapshot {
   floorNumber: number;
   floorName: string;
   floorTime: number;
+  elapsedSeconds: number;
   bossSpawnTime: number;
   bossSpawned: boolean;
   bossDefeated: boolean;
@@ -89,6 +90,7 @@ export interface HudSnapshot {
   lastLevelManaGain: number;
   killerName: string;
   protectedByAoL: boolean;
+  preservationActive: boolean;
   isPromoted: boolean;
   activeBlessings: BlessingId[];
   activeSeals: AbyssalSealId[];
@@ -131,6 +133,7 @@ export function buildHudSnapshot(sim: GameSimulation): HudSnapshot {
     floorNumber: sim.floor.floorNumber,
     floorName: sim.floor.name,
     floorTime: sim.floorTime,
+    elapsedSeconds: sim.elapsedTime,
     bossSpawnTime: sim.floor.bossSpawnTime,
     bossSpawned: sim.bossSpawned,
     bossDefeated: sim.bossDefeated,
@@ -171,6 +174,7 @@ export function buildHudSnapshot(sim: GameSimulation): HudSnapshot {
     lastLevelManaGain: sim.lastLevelManaGain,
     killerName: sim.killerName,
     protectedByAoL: sim.protectedByAoL,
+    preservationActive: p.activeBlessings.includes('preservation'),
     isPromoted: p.isPromoted,
     activeBlessings: [...p.activeBlessings],
     activeSeals: [...sim.activeSeals],
