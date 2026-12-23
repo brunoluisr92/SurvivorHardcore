@@ -292,7 +292,7 @@ export const SPELLS: Record<string, SpellDef> = {
     appliesStatus: { type: 'blood_rage', duration: 7.0, magnitude: 0.38 },
     colorHex: '#EF4444',
     glowHex: '#FCA5A5',
-    description: '+38% melee damage for 7s, but DISABLES your shield defense!',
+    description: '+38% melee damage & +8% melee life leech for 7s, at the cost of -50% shield defense.',
   },
   iron_guard: {
     id: 'iron_guard',
@@ -435,7 +435,7 @@ export const SPELLS: Record<string, SpellDef> = {
     spread: 11,
     colorHex: '#9B5DE5',
     glowHex: '#E9D5FF',
-    description: 'Fast arcing lightning bolt aimed at cursor. Reliable against fire-immune Dragons.',
+    description: 'Fast arcing lightning bolt aimed at cursor. Reliable against Fire-resistant Dragons.',
   },
   fire_wave: {
     id: 'fire_wave',
@@ -459,7 +459,7 @@ export const SPELLS: Record<string, SpellDef> = {
     appliesStatus: { type: 'burn', duration: 3.0, magnitude: 8 },
     colorHex: '#F26419',
     glowHex: '#FFE066',
-    description: 'Directional flame cone toward cursor. Burns packs (Dragons are IMMUNE!).',
+    description: 'Directional flame cone toward cursor. Burns packs (Dragons heavily resist Fire).',
   },
   lightning_beam: {
     id: 'lightning_beam',
@@ -821,7 +821,7 @@ export const SPELLS: Record<string, SpellDef> = {
     appliesStatus: { type: 'chill', duration: 2.6, magnitude: 0.32 },
     colorHex: '#38BDF8',
     glowHex: '#E0F2FE',
-    description: 'Hurls a razor icicle that chills enemies (-32% speed) and punishes Fire-immune Dragons.',
+    description: 'Hurls a razor icicle that chills enemies (-32% speed) and punishes Fire-resistant Dragons.',
   },
   briar_spike: {
     id: 'briar_spike',
@@ -845,7 +845,7 @@ export const SPELLS: Record<string, SpellDef> = {
     appliesStatus: { type: 'poison', duration: 4.0, magnitude: 9 },
     colorHex: '#22C55E',
     glowHex: '#BBF7D0',
-    description: 'Launches barbed thorn spikes that inflict stacking Earth venom damage.',
+    description: 'Launches barbed thorn spikes that inflict Earth venom and shred -20% enemy elemental resistance.',
   },
   frost_wave: {
     id: 'frost_wave',
@@ -893,7 +893,7 @@ export const SPELLS: Record<string, SpellDef> = {
     wallKind: 'wild_growth',
     colorHex: '#22C55E',
     glowHex: '#86EFAC',
-    description: 'Grows an impassable 9s living vine barricade at cursor using Mana—no runes needed!',
+    description: 'Grows a 3-tile impassable 9s living vine barricade at cursor using Mana—no runes needed.',
   },
   terra_wave: {
     id: 'terra_wave',
@@ -1039,7 +1039,7 @@ export const SPELLS: Record<string, SpellDef> = {
     runeItemId: 'rune_barrier',
     colorHex: '#38BDF8',
     glowHex: '#BAE6FD',
-    description: 'Places an impassable tile barrier for 8s to seal choke points and block waves.',
+    description: 'Raises a 3-tile impassable barrier for 8s to seal choke points and block waves.',
   },
   rune_frost_nova: {
     id: 'rune_frost_nova',
@@ -1064,7 +1064,7 @@ export const SPELLS: Record<string, SpellDef> = {
     runeItemId: 'rune_frost_nova',
     colorHex: '#38BDF8',
     glowHex: '#E0F2FE',
-    description: 'Wide Ice AoE blast + Chill (-35% speed) at cursor. Shreds Fire-immune Dragons & Caldera foes!',
+    description: 'Wide Ice AoE blast + Chill (-35% speed) at cursor. Shreds Fire-resistant Dragons & Caldera foes.',
   },
   rune_vitality: {
     id: 'rune_vitality',
@@ -1089,7 +1089,7 @@ export const SPELLS: Record<string, SpellDef> = {
     runeItemId: 'rune_vitality',
     colorHex: '#4ADE80',
     glowHex: '#DCFCE7',
-    description: 'Massive instant emergency heal scaling with Magic Level + cleanses Paralyze. Consumes 1 Vitality Rune.',
+    description: 'Massive instant emergency heal scaling with Magic Level (or weapon skill) + cleanses Paralyze. Consumes 1 Vitality Rune.',
   },
 };
 

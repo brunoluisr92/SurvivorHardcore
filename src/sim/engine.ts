@@ -1817,6 +1817,9 @@ export class GameSimulation {
               if (proj.hitIds.includes(target.id)) continue;
               proj.hitIds.push(target.id);
               const dealt = applyDamageToMonster(this, target, proj.damage, proj.element, angle, kb, Boolean(proj.crit));
+              if (dealt > 0 && proj.element === 'earth') {
+                applyStatus(target.statuses, 'resist_shred', 5.0, 0.2);
+              }
               if (dealt > 0 && proj.appliesStatus) {
                 applyStatus(
                   target.statuses,
@@ -1877,6 +1880,9 @@ export class GameSimulation {
                 kb,
                 projIsCrit,
               );
+            }
+            if (dealt > 0 && proj.element === 'earth') {
+              applyStatus(target.statuses, 'resist_shred', 5.0, 0.2);
             }
             if (dealt > 0 && proj.appliesStatus) {
               applyStatus(
@@ -2084,7 +2090,18 @@ export class GameSimulation {
             appliesStatus: { type: 'burn', duration: 3.5, magnitude: 10 },
           });
         }
-        this.emit({ type: 'molten_explosion', x: h.x, y: h.y, radius: shape === 'beam' ? 46 : h.radius });
+        this.emit({
+          type: 'molten_explosion',
+          x: h.x,
+          y: h.y,
+          radius: shape === 'beam' ? (h.halfWidth ?? 20) * 2.2 : h.radius,
+          shape,
+          element: h.element,
+          innerRadius: h.innerRadius,
+          angle: h.angle,
+          length: h.length,
+          startOffset: h.startOffset,
+        });
         this.delayedHazards.splice(i, 1);
       }
     }

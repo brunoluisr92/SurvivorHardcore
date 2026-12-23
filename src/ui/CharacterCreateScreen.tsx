@@ -43,6 +43,11 @@ export function CharacterCreateScreen({
   const [nameInput, setNameInput] = useState('');
   const [cloakAccent, setCloakAccent] = useState<CloakAccentId>('crimson');
   const [armedDeleteId, setArmedDeleteId] = useState<string | null>(null);
+  useEffect(() => {
+    if (!armedDeleteId) return;
+    const t = window.setTimeout(() => setArmedDeleteId(null), 4000);
+    return () => window.clearTimeout(t);
+  }, [armedDeleteId]);
   const [nameStatus, setNameStatus] = useState<NameCheckState>('idle');
   const [statusMessage, setStatusMessage] = useState(
     provisionalHero
@@ -402,7 +407,7 @@ export function CharacterCreateScreen({
                   style={{
                     fontFamily: 'var(--font-title)',
                     fontSize: '18px',
-                    color: '#fef08a',
+                    color: '#e6c16c',
                     letterSpacing: '1px',
                   }}
                 >
@@ -411,15 +416,13 @@ export function CharacterCreateScreen({
                 <div
                   style={{
                     fontFamily: 'var(--font-lore)',
-                    fontSize: '15.5px',
+                    fontSize: '15px',
                     color: '#c2b49a',
                     marginTop: '4px',
                     lineHeight: 1.3,
                   }}
                 >
-                  Begins with Short Sword, Wooden Buckler &amp; Leather Tunic. Reach{' '}
-                  <strong style={{ color: '#e6c16c' }}>Level 8</strong> to awaken as Knight,
-                  Sorcerer, Paladin, or Druid!
+                  Starts with Short Sword, Wooden Buckler &amp; Leather Tunic.
                 </div>
               </div>
             </div>
@@ -435,7 +438,7 @@ export function CharacterCreateScreen({
                       fontSize: '12px',
                       fontWeight: 700,
                       letterSpacing: '1.2px',
-                      color: '#f0c75e',
+                      color: '#d4a857',
                       marginBottom: '6px',
                     }}
                   >
@@ -492,7 +495,7 @@ export function CharacterCreateScreen({
                       fontSize: '12px',
                       fontWeight: 700,
                       letterSpacing: '1.2px',
-                      color: '#f0c75e',
+                      color: '#d4a857',
                       marginBottom: '8px',
                     }}
                   >
@@ -513,7 +516,7 @@ export function CharacterCreateScreen({
                             alignItems: 'center',
                             gap: '8px',
                             cursor: 'pointer',
-                            color: active ? '#fff6d6' : '#c4bcd0',
+                            color: active ? '#f5ebd6' : '#c2b49a',
                             fontSize: '12px',
                             fontWeight: 600,
                           }}
@@ -524,7 +527,7 @@ export function CharacterCreateScreen({
                               height: '12px',
                               borderRadius: '50%',
                               background: c.hex,
-                              border: '1.5px solid #fff',
+                              border: '1.5px solid #9e7840',
                             }}
                           />
                           {c.label}
@@ -540,21 +543,21 @@ export function CharacterCreateScreen({
                   style={{
                     padding: '12px 14px',
                     gap: '10px',
-                    borderColor: 'rgba(200, 155, 60, 0.35)',
+                    borderColor: 'rgba(158, 120, 64, 0.35)',
                   }}
                 >
                   <div style={{ display: 'flex', gap: '8px', alignItems: 'flex-start' }}>
-                    <SwordIcon size={15} color="#f0c75e" />
-                    <div style={{ fontFamily: 'var(--font-log)', fontSize: '15px', color: '#e2dce9', lineHeight: 1.25 }}>
-                      <strong style={{ color: '#fef08a' }}>Classic Level 8 Awakening</strong>
+                    <SwordIcon size={15} color="#d4a857" />
+                    <div style={{ fontFamily: 'var(--font-log)', fontSize: '15px', color: '#e4d8c2', lineHeight: 1.25 }}>
+                      <strong style={{ color: '#e6c16c' }}>Level 8 Vocation Oath</strong>
                       <br />
-                      Every hero starts unclassed. Survive the Catacombs to Lv.8 and answer the Oracle.
+                      Survive your unclassed trial to Lv.8 and choose Knight, Sorcerer, Paladin, or Druid.
                     </div>
                   </div>
                   <div style={{ display: 'flex', gap: '8px', alignItems: 'flex-start' }}>
-                    <ShieldIcon size={15} color="#60a5fa" />
-                    <div style={{ fontFamily: 'var(--font-log)', fontSize: '15px', color: '#e2dce9', lineHeight: 1.25 }}>
-                      <strong style={{ color: '#93c5fd' }}>Persistent Hero &amp; Vault</strong>
+                    <ShieldIcon size={15} color="#7ba7cf" />
+                    <div style={{ fontFamily: 'var(--font-log)', fontSize: '15px', color: '#e4d8c2', lineHeight: 1.25 }}>
+                      <strong style={{ color: '#9cc2e3' }}>Persistent Hero &amp; Vault</strong>
                       <br />
                       Keep your Level &amp; shared Iron Vault across runs; Hardcore death costs unbanked gear &amp; 10% XP.
                     </div>
@@ -602,7 +605,7 @@ export function CharacterCreateScreen({
               >
                 {/* Left Column: Roster List + Forge New Hero */}
                 <div style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
-                  <div style={{ fontSize: '11px', fontWeight: 700, letterSpacing: '1.5px', color: '#f0c75e' }}>
+                  <div style={{ fontSize: '11px', fontWeight: 700, letterSpacing: '1.5px', color: '#d4a857' }}>
                     YOUR HEROES ({depot.characters.length})
                   </div>
                   {depot.characters.map((hero) => {
@@ -613,13 +616,7 @@ export function CharacterCreateScreen({
                       <div
                         key={hero.id}
                         onClick={() => {
-                          const next: DepotState = {
-                            ...depot,
-                            activeCharacterId: hero.id,
-                            heroName: hero.name,
-                            activeTitle: hero.activeTitle,
-                            lastVocation: hero.vocationId,
-                          };
+                          const next = selectActiveCharacter(depot, hero.id);
                           saveDepot(next);
                           onUpdateDepot(next);
                         }}
@@ -656,11 +653,11 @@ export function CharacterCreateScreen({
                           />
                         </div>
                         <div style={{ flex: 1, minWidth: 0 }}>
-                          <div style={{ fontFamily: 'var(--font-title)', fontSize: '16px', color: '#fff6d6' }}>
+                          <div style={{ fontFamily: 'var(--font-title)', fontSize: '16px', color: '#f5ebd6' }}>
                             {hero.name}
                           </div>
                           <div style={{ fontSize: '11.5px', color: voc.accentColor, fontWeight: 600 }}>
-                            LV.{hero.level} • {promoted ? `★ ${voc.promotedName}` : voc.name}
+                            LV.{hero.level} • {promoted ? voc.promotedName : voc.name}
                           </div>
                         </div>
                         {depot.characters.length > 1 && (
@@ -675,16 +672,16 @@ export function CharacterCreateScreen({
                               setArmedDeleteId(null);
                               handleDeleteCharacter(hero.id);
                             }}
-                            onMouseLeave={() => {
+                            onBlur={() => {
                               if (armedDeleteId === hero.id) setArmedDeleteId(null);
                             }}
                             className="rpg-well"
                             title={armedDeleteId === hero.id ? 'Click again to permanently delete hero' : 'Delete character'}
                             style={{
                               padding: '6px 8px',
-                              color: armedDeleteId === hero.id ? '#fef08a' : '#f87171',
-                              borderColor: armedDeleteId === hero.id ? '#ef4444' : undefined,
-                              background: armedDeleteId === hero.id ? 'rgba(153, 27, 27, 0.7)' : undefined,
+                              color: armedDeleteId === hero.id ? '#f0d794' : '#d4665b',
+                              borderColor: armedDeleteId === hero.id ? '#c84b3e' : undefined,
+                              background: armedDeleteId === hero.id ? 'rgba(138, 28, 24, 0.72)' : undefined,
                               fontSize: '10.5px',
                               fontWeight: 700,
                               cursor: 'pointer',
@@ -779,10 +776,13 @@ export function CharacterCreateScreen({
                     </div>
                     <div style={{ flex: 1, minWidth: '180px' }}>
                       <div style={{ fontFamily: 'var(--font-title)', fontSize: '11px', fontWeight: 700, letterSpacing: '1.8px', color: focusedVoc.accentColor, display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
-                        <span>{focusedPromoted ? `★ ${focusedVoc.promotedName.toUpperCase()}` : focusedVoc.name.toUpperCase()}</span>
+                        <span style={{ display: 'inline-flex', alignItems: 'center', gap: '4px' }}>
+                          {focusedPromoted && <StarIcon size={11} color="#e6c16c" />}
+                          {focusedPromoted ? focusedVoc.promotedName.toUpperCase() : focusedVoc.name.toUpperCase()}
+                        </span>
                         {karmaTier && (
-                          <span className="rpg-tag-iron" style={{ fontSize: '9.5px', color: karmaTier.color, borderColor: karmaTier.color }}>
-                            ✦ {karmaTier.title.toUpperCase()} ({depot.consecrationKarma} KARMA)
+                          <span className="rpg-tag-iron" style={{ fontSize: '10px', color: karmaTier.color, borderColor: karmaTier.color }}>
+                            {karmaTier.title.toUpperCase()} ({depot.consecrationKarma} KARMA)
                           </span>
                         )}
                       </div>

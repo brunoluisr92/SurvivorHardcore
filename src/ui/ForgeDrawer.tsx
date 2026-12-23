@@ -203,7 +203,7 @@ export function ForgeDrawer({
               fontSize: '11px',
             }}
           >
-            ✦ {forge.abyssalDust.toLocaleString()} DUST
+            {forge.abyssalDust.toLocaleString()} DUST
           </div>
           <div
             className="rpg-tag-iron"
@@ -275,7 +275,7 @@ export function ForgeDrawer({
                     }}
                   >
                     {imbDef && imbued
-                      ? `✦ ${imbDef.shortTag} ${IMBUEMENT_TIER_COSTS[imbued.tier].roman}`
+                      ? `${imbDef.shortTag} ${IMBUEMENT_TIER_COSTS[imbued.tier].roman}`
                       : 'EMPTY SLOT'}
                   </div>
                 </button>
@@ -307,7 +307,7 @@ export function ForgeDrawer({
                         color: im.colorHex,
                       }}
                     >
-                      ✦ {im.name}
+                      {im.name}
                     </div>
                     {isEquipped && currentSlotImb && (
                       <span
@@ -420,10 +420,10 @@ export function ForgeDrawer({
             }}
           >
             <div style={{ flex: '1 1 200px' }}>
-              <div style={{ fontFamily: 'var(--font-title)', fontSize: '12px', fontWeight: 700, color: soulAnchored ? '#86efac' : '#fef08a' }}>
-                ✦ VORAK’S SOUL-ANCHOR {soulAnchored ? '(BOUND)' : ''}
+              <div style={{ fontFamily: 'var(--font-title)', fontSize: '12px', fontWeight: 700, color: soulAnchored ? '#72b586' : '#e6c16c' }}>
+                VORAK’S SOUL-ANCHOR {soulAnchored ? '(BOUND)' : ''}
               </div>
-              <div style={{ fontSize: '10.5px', color: '#d4cedb', marginTop: '2px', lineHeight: 1.3 }}>
+              <div style={{ fontSize: '10.5px', color: '#d4c6ae', marginTop: '2px', lineHeight: 1.3 }}>
                 Protects all Tier II–III Runic Imbuements from shattering on death (consumed on fatal blow).
               </div>
             </div>

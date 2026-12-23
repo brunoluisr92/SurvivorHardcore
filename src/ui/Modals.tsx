@@ -46,11 +46,13 @@ function renderTagIcon(tag: string, color: string) {
 export function LevelUpModal({
   hud,
   choices,
+  keybindPreset = 'classic',
   onSelect,
   onReroll,
 }: {
   hud: HudSnapshot;
   choices: UpgradeDef[];
+  keybindPreset?: 'classic' | 'compact';
   onSelect: (id: string) => void;
   onReroll?: () => void;
 }) {
@@ -171,8 +173,8 @@ export function LevelUpModal({
                 +{hud.lastLevelManaGain} MAX MP
               </span>
             )}
-            <span className="rpg-well" style={{ padding: '4px 12px', color: '#4ade80', borderColor: 'rgba(74,222,128,0.4)' }}>
-              +25% VITALS RESTORED
+            <span className="rpg-well" style={{ padding: '4px 12px', color: '#72b586', borderColor: 'rgba(114,181,134,0.45)' }}>
+              {charLeveled ? '+25% VITALS RESTORED' : '+12% HP / +15% MP RESTORED'}
             </span>
             {isNovice && hud.level < 8 && (
               <span className="rpg-well" style={{ padding: '4px 12px', color: '#fef08a', borderColor: 'rgba(240,199,94,0.5)' }}>
@@ -204,7 +206,7 @@ export function LevelUpModal({
               {hud.lastLevelUnlockedSpells.map((sid) => {
                 const spell = getSpellDef(sid);
                 if (!spell) return null;
-                const keyLabel = getSpellHotkeyLabel(hud.vocationId, sid);
+                const keyLabel = getSpellHotkeyLabel(hud.vocationId, sid, keybindPreset);
                 return (
                   <div key={sid} style={{ display: 'flex', alignItems: 'center', gap: '12px', flex: '1 1 280px' }}>
                     <div
@@ -274,7 +276,7 @@ export function LevelUpModal({
               }}
               title="Spend 1 Sanctified Reroll Token (bought with Consecration Karma at Priestess Lyssa) to roll 3 fresh Arcana!"
             >
-              ✦ REROLL ARCANA ({hud.rerollTokens} TOKEN{hud.rerollTokens === 1 ? '' : 'S'})
+              REROLL ARCANA ({hud.rerollTokens} TOKEN{hud.rerollTokens === 1 ? '' : 'S'})
             </button>
           )}
         </div>
@@ -290,12 +292,12 @@ export function LevelUpModal({
         >
           {choices.map((u, idx) => {
             const isKeystone = Boolean(u.isKeystone);
-            const color = isKeystone ? '#facc15' : (TAG_COLOR[u.tag] ?? '#f0c75e');
+            const color = isKeystone ? '#d4a857' : (TAG_COLOR[u.tag] ?? '#d4a857');
             const currentStacks = hud.upgradeStacks[u.id] ?? 0;
             const roman = ['I', 'II', 'III'][idx] ?? `${idx + 1}`;
             const pips = isKeystone
-              ? '✦ KEYSTONE'
-              : `${'★'.repeat(currentStacks + 1)}${'☆'.repeat(Math.max(0, u.maxStacks - currentStacks - 1))}`;
+              ? 'KEYSTONE'
+              : `RANK ${currentStacks + 1}/${u.maxStacks}`;
             return (
               <button
                 key={u.id}
@@ -309,14 +311,14 @@ export function LevelUpModal({
                   display: 'flex',
                   flexDirection: 'column',
                   gap: '10px',
-                  color: '#ede7f3',
+                  color: '#ebe1cd',
                   minHeight: '220px',
-                  borderColor: isKeystone ? '#facc15' : `${color}88`,
+                  borderColor: isKeystone ? '#d4a857' : `${color}88`,
                   background: isKeystone
-                    ? 'radial-gradient(ellipse at 50% 0%, rgba(250, 204, 21, 0.24) 0%, rgba(28, 20, 12, 0.96) 58%, rgba(14, 10, 18, 0.99) 100%)'
+                    ? 'radial-gradient(ellipse at 50% 0%, rgba(212, 168, 87, 0.22) 0%, rgba(28, 21, 13, 0.97) 58%, rgba(14, 11, 9, 0.99) 100%)'
                     : undefined,
                   boxShadow: isKeystone
-                    ? '0 0 26px rgba(250, 204, 21, 0.35), inset 0 0 18px rgba(250, 204, 21, 0.14)'
+                    ? '0 0 26px rgba(212, 168, 87, 0.3), inset 0 0 18px rgba(212, 168, 87, 0.14)'
                     : undefined,
                 }}
               >
@@ -331,7 +333,7 @@ export function LevelUpModal({
                       letterSpacing: '1.5px',
                     }}
                   >
-                    {isKeystone ? '✦ GOLDEN KEYSTONE' : `ARCANA ${roman}`}
+                    {isKeystone ? 'GOLDEN KEYSTONE' : `ARCANA ${roman}`}
                   </span>
                   <span
                     className="rpg-tag-iron"
@@ -474,7 +476,7 @@ export function VocationAwakeningModal({
               marginBottom: '4px',
             }}
           >
-            ✦ LEVEL {level} MILESTONE • THE ORACLE OF ASHGATE ✦
+            LEVEL {level} MILESTONE • THE ORACLE OF ASHGATE
           </div>
           <h2
             style={{
@@ -727,8 +729,20 @@ export function ShrineModal({
 
   return (
     <div style={backdropStyle}>
-      <div className="rpg-gold-frame" style={{ position: 'relative', padding: '20px', width: '780px', maxWidth: '95vw', maxHeight: '92dvh', overflowY: 'auto' }}>
-        <BaroqueCorners size={10} />
+      <div
+        className="rpg-baroque-console"
+        style={{
+          position: 'relative',
+          width: '780px',
+          maxWidth: '95vw',
+          maxHeight: '92dvh',
+          overflow: 'hidden',
+          display: 'flex',
+          flexDirection: 'column',
+        }}
+      >
+        <BaroqueCorners size={14} />
+        <div style={{ overflowY: 'auto', padding: '20px', flex: 1 }}>
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '12px', gap: '12px', flexWrap: 'wrap' }}>
           <div>
             <div style={{ fontSize: '10px', color: '#4ade80' }}>SANCTUARY SHRINE — FLOOR -{hud.floorNumber} CLEARED</div>
@@ -842,16 +856,16 @@ export function ShrineModal({
                     background:
                       alreadyActive || pending
                         ? 'rgba(127, 29, 29, 0.35)'
-                        : 'rgba(16, 12, 22, 0.9)',
+                        : 'rgba(15, 13, 11, 0.92)',
                   }}
                 >
-                  <div style={{ fontSize: '9.5px', fontWeight: 700, color: alreadyActive || pending ? '#fef08a' : seal.accentColor }}>
+                  <div style={{ fontSize: '10px', fontWeight: 700, color: alreadyActive || pending ? '#e6c16c' : seal.accentColor }}>
                     {alreadyActive ? '✓ ' : pending ? '+ ' : ''}{seal.shortLabel}
                   </div>
-                  <div style={{ fontSize: '8.5px', color: '#d4cedb', marginTop: '2px', lineHeight: 1.2 }}>
+                  <div style={{ fontSize: '9.5px', color: '#d4c6ae', marginTop: '2px', lineHeight: 1.2 }}>
                     {seal.penalty}
                   </div>
-                  <div style={{ fontSize: '9px', color: '#f0c75e', marginTop: '2px' }}>
+                  <div style={{ fontSize: '9.5px', color: '#d4a857', marginTop: '2px' }}>
                     +{Math.round(seal.goldBonus * 100)}% GP • +{Math.round(seal.rareLootBonus * 100)}% Relics
                   </div>
                 </button>
@@ -865,48 +879,46 @@ export function ShrineModal({
           <button
             type="button"
             onClick={onExtract}
-            className="rpg-gold-frame rpg-cta"
+            className="rpg-btn-brass rpg-cta"
             style={{
               padding: '14px',
-              background: 'linear-gradient(180deg, #166534 0%, #14532d 100%)',
-              color: '#dcfce7',
-              cursor: 'pointer',
+              background: 'linear-gradient(180deg, #24573a 0%, #163b26 100%)',
+              borderColor: '#5b9a72',
+              color: '#e6f5ea',
               fontSize: '12px',
             }}
           >
             <span style={{ display: 'inline-flex', alignItems: 'center', gap: '7px' }}>
-              <StarIcon size={13} color="#4ade80" />
+              <StarIcon size={13} color="#72b586" />
               EXTRACT TO TEMPLE DEPOT
             </span>
-            <div style={{ fontFamily: 'var(--font-log)', fontSize: '14px', marginTop: '4px', color: '#bbf7d0' }}>
-              Bank all Gold, rare gear &amp; supplies safely!
+            <div style={{ fontFamily: 'var(--font-log)', fontSize: '14px', marginTop: '4px', color: '#c4e6cd' }}>
+              Bank all Gold, rare gear &amp; supplies safely.
             </div>
           </button>
 
           <button
             type="button"
             onClick={() => onDescend(extraSeals.length > 0 ? extraSeals : undefined)}
-            className="rpg-gold-frame rpg-cta"
+            className="rpg-btn-crimson rpg-cta"
             style={{
               padding: '14px',
-              background: 'linear-gradient(180deg, #991b1b 0%, #5c1111 100%)',
-              color: '#fef08a',
-              cursor: 'pointer',
               fontSize: '12px',
             }}
           >
             <span style={{ display: 'inline-flex', alignItems: 'center', gap: '7px' }}>
-              <SkullIcon size={13} color="#fef08a" />
+              <SkullIcon size={13} color="#f0d794" />
               DESCEND TO FLOOR -{hud.floorNumber + 1}:{' '}
               {hud.floorNumber < 4
                 ? getFloorDef(hud.floorNumber + 1).name.toUpperCase()
                 : `ABYSSAL DEPTHS`}
             </span>
-            <div style={{ fontFamily: 'var(--font-log)', fontSize: '14px', marginTop: '4px', color: '#fecaca' }}>
+            <div style={{ fontFamily: 'var(--font-log)', fontSize: '14px', marginTop: '4px', color: '#f2ccc4' }}>
               Ironman Delve Streak ×{hud.delveStreak + 1}: +{(hud.delveStreak + 1) * 25}% Gold, +{(hud.delveStreak + 1) * 20}% Rare Relics
-              {hud.floorNumber + 1 >= 3 ? ' & +1 Bonus Boss Ember!' : '!'}
+              {hud.floorNumber + 1 >= 3 ? ' & +1 Bonus Boss Ember' : ''}
             </div>
           </button>
+        </div>
         </div>
       </div>
     </div>
@@ -934,7 +946,7 @@ export function PauseModal({
   const [confirmAbandon, setConfirmAbandon] = useState(false);
   const hasAoL = hud.stats.protectsLootOnDeath;
   const vocDef = VOCATIONS[hud.vocationId];
-  const displayTitle = hud.isPromoted ? `★ ${vocDef.promotedName}` : vocDef.name;
+  const displayTitle = hud.isPromoted ? vocDef.promotedName : vocDef.name;
   const activeMasteries = Object.entries(hud.upgradeStacks).filter(([, c]) => c > 0);
   const hpPct = Math.max(0, Math.min(100, (hud.hp / Math.max(1, hud.maxHp)) * 100));
   const mpPct = Math.max(0, Math.min(100, (hud.mana / Math.max(1, hud.maxMana)) * 100));
@@ -1125,7 +1137,7 @@ export function PauseModal({
                 <div className="rpg-well" style={{ padding: '8px 10px', display: 'flex', flexWrap: 'wrap', gap: '6px' }}>
                   {hud.activeBlessings.map((bid) => (
                     <span key={bid} style={{ fontSize: '10px', fontWeight: 700, color: BLESSINGS[bid].accentColor, border: `1px solid ${BLESSINGS[bid].accentColor}`, padding: '2px 7px', borderRadius: '4px' }}>
-                      ✦ {BLESSINGS[bid].name}
+                      {BLESSINGS[bid].name}
                     </span>
                   ))}
                 </div>
@@ -1460,20 +1472,20 @@ export function TombstoneChoiceModal({
   return (
     <div style={tarotBackdropStyle}>
       <div
-        className="rpg-gold-frame"
+        className="rpg-baroque-console"
         style={{
           position: 'relative',
-          padding: '22px 24px',
           width: '680px',
           maxWidth: '94vw',
           maxHeight: '92dvh',
-          overflowY: 'auto',
-          background:
-            'radial-gradient(ellipse at 50% 0%, rgba(147, 197, 253, 0.14) 0%, rgba(16, 12, 22, 0.98) 58%, rgba(9, 7, 13, 0.99) 100%)',
-          boxShadow: '0 0 60px rgba(96, 165, 250, 0.2), 0 24px 60px rgba(0,0,0,0.92)',
+          overflow: 'hidden',
+          display: 'flex',
+          flexDirection: 'column',
+          boxShadow: '0 0 56px rgba(123, 167, 207, 0.16), 0 24px 60px rgba(0,0,0,0.94)',
         }}
       >
-        <BaroqueCorners size={12} />
+        <BaroqueCorners size={14} />
+        <div style={{ overflowY: 'auto', padding: '22px 24px', flex: 1 }}>
         <div style={{ display: 'flex', alignItems: 'center', gap: '16px', marginBottom: '16px' }}>
           <div
             className="rpg-slot"
@@ -1483,8 +1495,8 @@ export function TombstoneChoiceModal({
               flexShrink: 0,
               display: 'grid',
               placeItems: 'center',
-              borderColor: '#93c5fd',
-              background: 'radial-gradient(circle, rgba(59,130,246,0.22) 0%, #0d0a12 85%)',
+              borderColor: '#7ba7cf',
+              background: 'radial-gradient(circle, rgba(62, 103, 140, 0.25) 0%, #0d0b0a 85%)',
             }}
           >
             <img
@@ -1494,17 +1506,17 @@ export function TombstoneChoiceModal({
             />
           </div>
           <div>
-            <div style={{ fontSize: '10.5px', fontWeight: 700, letterSpacing: '2px', color: '#93c5fd' }}>
-              ✦ FALLEN HERO TOMBSTONE AVENGED ✦
+            <div style={{ fontSize: '10.5px', fontWeight: 700, letterSpacing: '2px', color: '#7ba7cf' }}>
+              FALLEN HERO TOMBSTONE AVENGED
             </div>
-            <h2 style={{ fontFamily: 'var(--font-title)', fontSize: '25px', color: '#fef08a', margin: '3px 0 2px' }}>
+            <h2 style={{ fontFamily: 'var(--font-title)', fontSize: '25px', color: '#e6c16c', margin: '3px 0 2px' }}>
               HERE FELL {grave.heroName.toUpperCase()}
             </h2>
-            <div style={{ fontFamily: 'var(--font-log)', fontSize: '15px', color: '#dcd5e6' }}>
+            <div style={{ fontFamily: 'var(--font-log)', fontSize: '15px', color: '#d4c6ae' }}>
               Lv.{grave.level} {VOCATIONS[grave.vocationId].name} • Slain by{' '}
-              <strong style={{ color: '#fca5a5' }}>{grave.killerName}</strong>
+              <strong style={{ color: '#de786d' }}>{grave.killerName}</strong>
               {grave.isRemotePlayer && (
-                <span style={{ color: '#86efac', marginLeft: '6px' }}>(Live Hall Hero)</span>
+                <span style={{ color: '#72b586', marginLeft: '6px' }}>(Live Hall Hero)</span>
               )}
             </div>
           </div>
@@ -1519,13 +1531,13 @@ export function TombstoneChoiceModal({
               padding: '16px',
               textAlign: 'left',
               cursor: 'pointer',
-              borderColor: '#f97316',
+              borderColor: '#de8747',
               display: 'flex',
               flexDirection: 'column',
               gap: '8px',
             }}
           >
-            <div style={{ fontFamily: 'var(--font-title)', fontSize: '15px', fontWeight: 700, color: '#fdba74' }}>
+            <div style={{ fontFamily: 'var(--font-title)', fontSize: '15px', fontWeight: 700, color: '#de8747' }}>
               PLUNDER THE GRAVE
             </div>
             {relicDef && (
@@ -1539,11 +1551,11 @@ export function TombstoneChoiceModal({
                   <div style={{ fontSize: '12px', fontWeight: 700, color: relicDef.colorHex }}>
                     {relicDef.name}
                   </div>
-                  <div style={{ fontSize: '11px', color: '#f0c75e' }}>+ {grave.goldValue} gp</div>
+                  <div style={{ fontSize: '11px', color: '#d4a857' }}>+ {grave.goldValue} gp</div>
                 </div>
               </div>
             )}
-            <div style={{ fontFamily: 'var(--font-log)', fontSize: '14px', color: '#d4cedb', lineHeight: 1.3 }}>
+            <div style={{ fontFamily: 'var(--font-log)', fontSize: '14px', color: '#d4c6ae', lineHeight: 1.3 }}>
               Claim their dropped chase Relic and Gold coins immediately onto the dungeon floor.
             </div>
           </button>
@@ -1556,16 +1568,16 @@ export function TombstoneChoiceModal({
               padding: '16px',
               textAlign: 'left',
               cursor: 'pointer',
-              borderColor: '#facc15',
+              borderColor: '#d4a857',
               background:
-                'radial-gradient(ellipse at 50% 0%, rgba(250, 204, 21, 0.16) 0%, rgba(16, 14, 24, 0.96) 65%)',
+                'radial-gradient(ellipse at 50% 0%, rgba(212, 168, 87, 0.16) 0%, rgba(18, 15, 12, 0.97) 65%)',
               display: 'flex',
               flexDirection: 'column',
               gap: '8px',
             }}
           >
-            <div style={{ fontFamily: 'var(--font-title)', fontSize: '15px', fontWeight: 700, color: '#fef08a' }}>
-              ✦ CONSECRATE THE GRAVE
+            <div style={{ fontFamily: 'var(--font-title)', fontSize: '15px', fontWeight: 700, color: '#e6c16c' }}>
+              CONSECRATE THE GRAVE
             </div>
             <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
               <img
@@ -1573,11 +1585,11 @@ export function TombstoneChoiceModal({
                 alt="Consecrated"
                 style={{ width: '32px', height: '32px', objectFit: 'contain' }}
               />
-              <div style={{ fontSize: '11.5px', color: '#86efac', fontWeight: 700 }}>
+              <div style={{ fontSize: '11.5px', color: '#72b586', fontWeight: 700 }}>
                 +50% HP &amp; MP • Bonus XP • +1 Karma
               </div>
             </div>
-            <div style={{ fontFamily: 'var(--font-log)', fontSize: '14px', color: '#dcd5e6', lineHeight: 1.3 }}>
+            <div style={{ fontFamily: 'var(--font-log)', fontSize: '14px', color: '#d4c6ae', lineHeight: 1.3 }}>
               Honor the fallen for a Sanctuary blessing ({nextKarma} Karma
               {nextTier ? ` • ${nextTier.title}` : ''})
               {grave.isRemotePlayer
@@ -1585,10 +1597,11 @@ export function TombstoneChoiceModal({
                 : nextKarma < 5
                   ? ' and unlock the golden Soul Warden Sanctuary Halo at 5 Karma.'
                   : nextKarma < 15
-                    ? ` (${15 - nextKarma} more Karma to unlock Saint of Ashgate +5% Fountain Heal!).`
-                    : ' — Saint of Ashgate blessing active (+5% Healing Fountain efficacy!).'}
+                    ? ` (${15 - nextKarma} more Karma to unlock Saint of Ashgate +5% Fountain Heal).`
+                    : ' — Saint of Ashgate blessing active (+5% Healing Fountain efficacy).'}
             </div>
           </button>
+        </div>
         </div>
       </div>
     </div>
@@ -1746,37 +1759,39 @@ export function RunEndModal({
                 textAlign: 'center',
               }}
             >
-              <div style={{ fontSize: '10px', fontWeight: 700, letterSpacing: '1.6px', color: '#facc15' }}>
-                ✦ {hud.gauntlet.isOfficial ? 'OFFICIAL DAILY SUNKEN GAUNTLET' : 'GAUNTLET PRACTICE RUN'} • {hud.gauntlet.dateKey}
+              <div style={{ fontSize: '10px', fontWeight: 700, letterSpacing: '1.6px', color: '#d4a857' }}>
+                {hud.gauntlet.isOfficial ? 'OFFICIAL DAILY SUNKEN GAUNTLET' : 'GAUNTLET PRACTICE RUN'} • {hud.gauntlet.dateKey}
               </div>
-              <div style={{ fontFamily: 'var(--font-title)', fontSize: '22px', color: '#fef08a', marginTop: '2px' }}>
+              <div style={{ fontFamily: 'var(--font-title)', fontSize: '22px', color: '#f0d794', marginTop: '2px' }}>
                 {hud.gauntlet.score.toLocaleString()} PTS
                 {hud.gauntlet.tier !== 'none' ? ` • ${hud.gauntlet.tier.toUpperCase()} TIER` : ''}
                 {gauntletReward?.rank ? ` • RANK #${gauntletReward.rank}` : ''}
               </div>
-              <div style={{ fontSize: '11.5px', color: '#86efac', marginTop: '2px', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', gap: '5px', flexWrap: 'wrap' }}>
+              <div style={{ fontSize: '11.5px', color: '#72b586', marginTop: '2px', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', gap: '5px', flexWrap: 'wrap' }}>
                 <span>
-                  Zero Vault gear risked!
-                  {gauntletReward?.bountyAwarded ? ` +${gauntletReward.bountyAwarded} gp Daily Bounty deposited!` : ''}
+                  Zero Vault gear risked.
+                  {gauntletReward?.bountyAwarded ? ` +${gauntletReward.bountyAwarded} gp Daily Bounty deposited.` : ''}
                 </span>
                 {gauntletReward?.earnedCrown && (
-                  <span style={{ display: 'inline-flex', alignItems: 'center', gap: '4px', color: '#fef08a' }}>
-                    <CrownIcon size={12} color="#facc15" />
-                    24h Golden Champion Crown Aura unlocked in Ashgate Temple!
+                  <span style={{ display: 'inline-flex', alignItems: 'center', gap: '4px', color: '#e6c16c' }}>
+                    <CrownIcon size={12} color="#d4a857" />
+                    24h Golden Champion Crown Aura unlocked in Ashgate Temple.
                   </span>
                 )}
               </div>
             </div>
           )}
 
-          <div style={{ fontSize: '13.5px', color: '#dcd5e6', lineHeight: 1.45 }}>
+          <div style={{ fontSize: '13.5px', color: '#d4c6ae', lineHeight: 1.45 }}>
             {hud.gauntlet
-              ? 'Your Haunted Ghost trail has been recorded for today’s seed — replay in Practice mode anytime to beat your own Ghost!'
+              ? 'Your Haunted Ghost trail has been recorded for today’s seed — replay in Practice mode anytime to beat your own Ghost.'
               : extracted
-                ? `All Gold, extracted relics, supplies, and Hero progression have been safely banked into your Iron Vault!${hud.bossEmbersEarned > 0 ? ` (+${hud.bossEmbersEarned} Boss Ember${hud.bossEmbersEarned > 1 ? 's' : ''} delivered to the Temple Forge!)` : ''}`
+                ? `All Gold, extracted relics, supplies, and Hero progression have been safely banked into your Iron Vault.${hud.bossEmbersEarned > 0 ? ` (+${hud.bossEmbersEarned} Boss Ember${hud.bossEmbersEarned > 1 ? 's' : ''} delivered to the Temple Forge.)` : ''}`
                 : hud.protectedByAoL
-                  ? `Your Amulet of Loss shattered to protect your equipped gear, backpack, and Tier I Imbuements! (Tier II–III Imbuements require Vorak's Soul-Anchor; Level ${hud.level} preserved.)`
-                  : `Carried gear, backpack loot, unbanked Gold${hud.activeImbuements.length > 0 ? ', and unanchored Forge Imbuements' : ''} were lost to the Catacombs. (Level ${hud.level} preserved.)`}
+                  ? `Your Amulet of Loss shattered to protect your equipped gear, backpack, and Tier I Imbuements. (Tier II–III Imbuements require Vorak's Soul-Anchor; Level ${hud.level} preserved.)`
+                  : hud.activeBlessings.includes('preservation')
+                    ? `Blessing of Preservation rescued 50% of your unbanked Gold and your equipped Weapon back to the Iron Vault. Remaining backpack loot was lost. (Level ${hud.level} preserved.)`
+                    : `Carried gear, backpack loot, unbanked Gold${hud.activeImbuements.length > 0 ? ', and unanchored Forge Imbuements' : ''} were lost to the Catacombs. (Level ${hud.level} preserved.)`}
           </div>
 
           <div
@@ -1789,20 +1804,28 @@ export function RunEndModal({
             }}
           >
             <div>
-              <div style={{ fontSize: '10px', color: '#9c92aa' }}>VOCATION</div>
-              <strong style={{ color: '#fef08a' }}>{hud.vocationId.toUpperCase()}</strong>
+              <div style={{ fontSize: '10px', color: '#9c8d77' }}>VOCATION</div>
+              <strong style={{ color: '#e6c16c' }}>{hud.vocationId.toUpperCase()}</strong>
             </div>
             <div>
-              <div style={{ fontSize: '10px', color: '#9c92aa' }}>LEVEL</div>
-              <strong style={{ color: '#fff' }}>{hud.level}</strong>
+              <div style={{ fontSize: '10px', color: '#9c8d77' }}>LEVEL</div>
+              <strong style={{ color: '#ebe1cd' }}>{hud.level}</strong>
             </div>
             <div>
-              <div style={{ fontSize: '10px', color: '#9c92aa' }}>SLAIN</div>
-              <strong style={{ color: '#fff' }}>{hud.kills}</strong>
+              <div style={{ fontSize: '10px', color: '#9c8d77' }}>SLAIN</div>
+              <strong style={{ color: '#ebe1cd' }}>{hud.kills}</strong>
             </div>
             <div>
-              <div style={{ fontSize: '10px', color: '#9c92aa' }}>GOLD {savedItems ? 'BANKED' : 'LOST'}</div>
-              <strong style={{ color: savedItems ? '#4ade80' : '#f87171' }}>{hud.gold} gp</strong>
+              <div style={{ fontSize: '10px', color: '#9c8d77' }}>
+                {hud.gauntlet ? 'BOUNTY' : savedItems ? 'GOLD BANKED' : hud.activeBlessings.includes('preservation') ? 'GOLD RESCUED' : 'GOLD LOST'}
+              </div>
+              <strong style={{ color: hud.gauntlet ? '#e6c16c' : savedItems || hud.activeBlessings.includes('preservation') ? '#72b586' : '#de786d' }}>
+                {hud.gauntlet
+                  ? `${gauntletReward?.bountyAwarded ?? 0} gp`
+                  : !savedItems && hud.activeBlessings.includes('preservation')
+                    ? `${Math.floor(hud.gold * 0.5)} gp`
+                    : `${hud.gold} gp`}
+              </strong>
             </div>
           </div>
 
@@ -1858,10 +1881,10 @@ export function RunEndModal({
             }}
           >
             <div style={{ textAlign: 'left' }}>
-              <div style={{ fontSize: '11px', fontWeight: 700, color: '#fef08a' }}>
-                {extracted ? '✦ EXTRACTION CHRONICLE CARD (PNG)' : '✦ GOTHIC DEATH CERTIFICATE (PNG)'}
+              <div style={{ fontSize: '11px', fontWeight: 700, color: '#e6c16c' }}>
+                {extracted ? 'EXTRACTION CHRONICLE CARD (PNG)' : 'GOTHIC DEATH CERTIFICATE (PNG)'}
               </div>
-              <div style={{ fontSize: '11px', color: shareStatus === 'error' ? '#fca5a5' : '#c4bcd0' }}>
+              <div style={{ fontSize: '11px', color: shareStatus === 'error' ? '#de786d' : '#c2b49a' }}>
                 {shareStatus === 'copied'
                   ? 'Copied 960×540 Gothic PNG card to clipboard!'
                   : shareStatus === 'downloaded'

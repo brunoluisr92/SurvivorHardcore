@@ -54,6 +54,8 @@ export interface PlayerState {
   shieldCycleTimer: number;
   /** Timestamp timer for brief visual hit-flash */
   hitFlashTimer: number;
+  /** True when the current hit flash was absorbed by Mana Shield (renders arcane-blue tint) */
+  hitFlashMana?: boolean;
   /** Locked target monster ID (Battle List / click target) */
   lockedTargetId: number | null;
   autoAttackTimer: number;
@@ -418,7 +420,18 @@ export type SimEvent =
       element: ElementType;
     }
   | { type: 'elite_spawned'; monsterId: number; name: string; affix: EliteAffix; x: number; y: number }
-  | { type: 'molten_explosion'; x: number; y: number; radius: number }
+  | {
+      type: 'molten_explosion';
+      x: number;
+      y: number;
+      radius: number;
+      shape?: 'circle' | 'donut' | 'beam' | 'safe_nova';
+      element?: ElementType;
+      innerRadius?: number;
+      angle?: number;
+      length?: number;
+      startOffset?: number;
+    }
   | { type: 'floor_cleared'; floorNumber: number }
   | { type: 'prop_destroyed'; kind: DungeonPropKind; x: number; y: number }
   | { type: 'prop_activated'; kind: DungeonPropKind; x: number; y: number; label: string }

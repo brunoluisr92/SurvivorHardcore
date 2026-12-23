@@ -133,8 +133,16 @@ export interface SpriteBundle {
   corpseEctoplasmShroud: Texture | null;
   dropHpPotion: Texture | null;
   dropMpPotion: Texture | null;
+  dropStrongHpPotion: Texture | null;
+  dropStrongMpPotion: Texture | null;
   dropRuneFire: Texture | null;
   dropRuneDeath: Texture | null;
+  dropRuneBarrier: Texture | null;
+  dropRuneFrostNova: Texture | null;
+  dropRuneVitality: Texture | null;
+  dropCheese: Texture | null;
+  dropHam: Texture | null;
+  dropDragonHam: Texture | null;
 }
 
 /**
@@ -709,8 +717,16 @@ async function loadSpriteBundleInternal(): Promise<SpriteBundle> {
     corpseEctoplasmShroud,
     dropHpPotion,
     dropMpPotion,
+    dropStrongHpPotion,
+    dropStrongMpPotion,
     dropRuneFire,
     dropRuneDeath,
+    dropRuneBarrier,
+    dropRuneFrostNova,
+    dropRuneVitality,
+    dropCheese,
+    dropHam,
+    dropDragonHam,
   ] = await Promise.all([
     L(manifest.sprites['adventurer'] ?? '/assets/sprites/adventurer.png'),
     L(manifest.sprites['adventurer_attack'] ?? '/assets/sprites/adventurer_attack.png'),
@@ -837,8 +853,16 @@ async function loadSpriteBundleInternal(): Promise<SpriteBundle> {
     L('/assets/loot/corpse_ectoplasm_shroud.png'),
     L('/assets/loot/drop_hp_potion.png'),
     L('/assets/loot/drop_mp_potion.png'),
+    L('/assets/items/strong_hp_potion.png'),
+    L('/assets/items/strong_mp_potion.png'),
     L('/assets/loot/drop_rune_fire.png'),
     L('/assets/loot/drop_rune_death.png'),
+    L('/assets/items/rune_barrier.png'),
+    L('/assets/items/rune_frost_nova.png'),
+    L('/assets/items/rune_vitality.png'),
+    L('/assets/items/cheese.png'),
+    L('/assets/items/ham.png'),
+    L('/assets/items/dragon_ham.png'),
   ]);
 
   const adventurer = adventurerRaw ?? createKnightSprite();
@@ -993,7 +1017,15 @@ async function loadSpriteBundleInternal(): Promise<SpriteBundle> {
     corpseEctoplasmShroud,
     dropHpPotion,
     dropMpPotion,
+    dropStrongHpPotion,
+    dropStrongMpPotion,
     dropRuneFire,
     dropRuneDeath,
+    dropRuneBarrier,
+    dropRuneFrostNova,
+    dropRuneVitality,
+    dropCheese,
+    dropHam,
+    dropDragonHam,
   };
 }

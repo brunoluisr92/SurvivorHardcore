@@ -311,7 +311,7 @@ export function ActionBar({ hud, keybindPreset = 'classic', onTriggerAction }: A
             title="Arcane Wall Rune"
             tag="BARRIER RUNE"
             tagColor="#38bdf8"
-            description="Raises an impassable crystalline wall between you and threats (or at cursor) for 8s."
+            description="Raises a 3-tile impassable crystalline barricade between you and threats (or at cursor) for 8s."
             count={wallRuneCount}
             cd={Math.max(hud.groupCooldowns.support, hud.spellCooldowns['rune_barrier'] ?? 0)}
             maxCd={2.5}
@@ -326,7 +326,7 @@ export function ActionBar({ hud, keybindPreset = 'classic', onTriggerAction }: A
               title="Frost Nova Rune"
               tag="ICE RUNE"
               tagColor="#38bdf8"
-              description="Wide Ice AoE blast + Chill (-35% speed) at locked target. Shreds Fire-immune foes!"
+              description="Wide Ice AoE blast + Chill (-35% speed) at locked target. Shreds Fire-resistant foes."
               count={frostNovaRuneCount}
               cd={Math.max(hud.groupCooldowns.attack, hud.spellCooldowns['rune_frost_nova'] ?? 0)}
               maxCd={2.2}
@@ -342,7 +342,7 @@ export function ActionBar({ hud, keybindPreset = 'classic', onTriggerAction }: A
               title="Vitality Rune"
               tag="HEAL RUNE"
               tagColor="#4ade80"
-              description="Massive instant burst heal scaling with Magic Level + cleanses Paralyze."
+              description="Instant burst heal scaling with Magic Level or weapon skill + cleanses Paralyze."
               count={vitalityRuneCount}
               cd={Math.max(hud.groupCooldowns.healing, hud.spellCooldowns['rune_vitality'] ?? 0)}
               maxCd={2.0}
@@ -358,7 +358,7 @@ export function ActionBar({ hud, keybindPreset = 'classic', onTriggerAction }: A
               title="Quick-Swap Ring"
               tag="RING SWAP"
               tagColor="#f0c75e"
-              description="Hot-swaps an emergency Ring from your backpack mid-combat (Time, Might, Energy, Dwarven)."
+              description="Hot-swaps an emergency Ring from your backpack mid-combat (Time, Might, Energy, Dwarven, Stealth)."
               count={extraRingCount}
               cd={0}
               maxCd={1}
@@ -516,7 +516,7 @@ function SpellIconSlot({
         }}
       />
 
-      {/* Embossed Hotkey Keycap (top-left) */}
+      {/* Embossed Hotkey Keycap (top-left — dimmed while locked) */}
       <span
         className="rpg-keycap"
         style={{
@@ -524,6 +524,7 @@ function SpellIconSlot({
           top: '2px',
           left: '2px',
           zIndex: 3,
+          opacity: unlocked ? 1 : 0.42,
         }}
       >
         {hotkey}

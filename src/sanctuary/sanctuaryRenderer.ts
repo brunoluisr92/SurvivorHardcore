@@ -39,7 +39,7 @@ export const SANCTUARY_STATIONS: SanctuaryStationZone[] = [
     x: 778,
     y: 326,
     labelX: 866,
-    labelY: 356,
+    labelY: 382,
     radius: 78,
     accent: 0x4ade80,
   },
@@ -103,13 +103,13 @@ export const SANCTUARY_STATIONS: SanctuaryStationZone[] = [
 // Cathedral light accents aligned with painted braziers, angel shrine, forge hearth, gauntlet obelisk, and sunbeams
 const CATHEDRAL_LIGHTS: Array<[number, number, number]> = [
   [512, 160, 260], // North Oracle stained-glass dais
-  [266, 214, 155], // NW Temple Forge hearth
-  [795, 195, 170], // NE Angelic Blessing Shrine
+  [248, 206, 165], // NW Temple Forge hearth
+  [795, 195, 175], // NE Angelic Blessing Shrine
   [185, 315, 165], // West Vault torches
   [850, 310, 175], // East Apothecary candles
   [816, 472, 185], // SE Daily Gauntlet Obelisk & Warden Vael
-  [448, 495, 140], // South-Left Catacombs brazier
-  [576, 495, 140], // South-Right Catacombs brazier
+  [396, 496, 148], // South-Left Catacombs brazier
+  [628, 496, 148], // South-Right Catacombs brazier
   [512, 325, 290], // Central crimson carpet cross
 ];
 
@@ -145,10 +145,21 @@ export class SanctuaryRenderer {
 
   private worldRoot = new Container();
   private floorLayer = new Container();
+  private wingGlowLayer = new Container();
   private ringLayer = new Graphics();
   private ySortedLayer = new Container();
   private atmosphereGraphics = new Graphics();
   private labelLayer = new Container();
+
+  private softGlowTex: Texture;
+  private wingGlowSprites: Array<{
+    sprite: Sprite;
+    baseAlpha: number;
+    baseRadius: number;
+    flickerSpeed: number;
+    flickerAmp: number;
+    phase: number;
+  }> = [];
 
   private lightCanvas: HTMLCanvasElement;
   private lightCtx: CanvasRenderingContext2D;
@@ -204,7 +215,10 @@ export class SanctuaryRenderer {
     this.lightSprite = new Sprite(Texture.from(this.lightCanvas));
     this.lightSprite.zIndex = 9999;
 
+    this.softGlowTex = SanctuaryRenderer.createSoftGlowTexture();
+
     this.worldRoot.addChild(this.floorLayer);
+    this.worldRoot.addChild(this.wingGlowLayer);
     this.worldRoot.addChild(this.ringLayer);
     this.worldRoot.addChild(this.ySortedLayer);
     this.worldRoot.addChild(this.atmosphereGraphics);
@@ -222,6 +236,23 @@ export class SanctuaryRenderer {
         phase: Math.random() * Math.PI * 2,
       });
     }
+  }
+
+  private static createSoftGlowTexture(): Texture {
+    const size = 192;
+    const c = document.createElement('canvas');
+    c.width = size;
+    c.height = size;
+    const ctx = c.getContext('2d')!;
+    const r = size * 0.5;
+    const g = ctx.createRadialGradient(r, r, 0, r, r, r);
+    g.addColorStop(0.0, 'rgba(255, 255, 255, 1.0)');
+    g.addColorStop(0.28, 'rgba(255, 255, 255, 0.58)');
+    g.addColorStop(0.58, 'rgba(255, 255, 255, 0.18)');
+    g.addColorStop(1.0, 'rgba(255, 255, 255, 0.0)');
+    ctx.fillStyle = g;
+    ctx.fillRect(0, 0, size, size);
+    return Texture.from(c);
   }
 
   static async create(hostEl: HTMLElement, initialVoc: VocationId): Promise<SanctuaryRenderer> {
@@ -395,6 +426,46 @@ export class SanctuaryRenderer {
       this.floorLayer.addChild(fallback);
     }
 
+    // Wing-specific additive Cathedral lighting pools (Oracle sunbeams, Forge hearth, Shrine candles, Vault lantern, Apothecary emerald, Stairwell crimson updraft!)
+    const wingPools: Array<{
+      x: number;
+      y: number;
+      radius: number;
+      tint: number;
+      alpha: number;
+      speed: number;
+      amp: number;
+      phase: number;
+    }> = [
+      { x: 512, y: 158, radius: 190, tint: 0x93c5fd, alpha: 0.16, speed: 1.4, amp: 0.05, phase: 0.2 }, // North Oracle stained-glass light
+      { x: 234, y: 198, radius: 150, tint: 0xf97316, alpha: 0.24, speed: 9.2, amp: 0.11, phase: 1.1 }, // NW Forge flickering molten hearth
+      { x: 780, y: 204, radius: 148, tint: 0xf0c75e, alpha: 0.19, speed: 3.1, amp: 0.06, phase: 2.3 }, // NE Angel Shrine warm candlelight
+      { x: 196, y: 318, radius: 132, tint: 0xd98a3b, alpha: 0.16, speed: 5.4, amp: 0.07, phase: 3.5 }, // West Depot Vault lantern
+      { x: 822, y: 318, radius: 128, tint: 0x4ade80, alpha: 0.13, speed: 2.4, amp: 0.05, phase: 4.1 }, // East Apothecary alchemical glint
+      { x: 822, y: 468, radius: 144, tint: 0xd4a857, alpha: 0.17, speed: 2.8, amp: 0.08, phase: 5.2 }, // SE Gauntlet Obelisk gold pulse
+      { x: 512, y: 496, radius: 146, tint: 0xdc2626, alpha: 0.18, speed: 4.6, amp: 0.09, phase: 0.8 }, // South Catacombs stairwell crimson updraft
+    ];
+    for (const wp of wingPools) {
+      const sp = new Sprite(this.softGlowTex);
+      sp.anchor.set(0.5);
+      sp.blendMode = 'add';
+      sp.x = wp.x;
+      sp.y = wp.y;
+      sp.width = wp.radius * 2;
+      sp.height = wp.radius * 2;
+      sp.tint = wp.tint;
+      sp.alpha = wp.alpha;
+      this.wingGlowLayer.addChild(sp);
+      this.wingGlowSprites.push({
+        sprite: sp,
+        baseAlpha: wp.alpha,
+        baseRadius: wp.radius,
+        flickerSpeed: wp.speed,
+        flickerAmp: wp.amp,
+        phase: wp.phase,
+      });
+    }
+
     // Ornate gilded station signplates positioned cleanly over each architectural landmark
     for (const st of SANCTUARY_STATIONS) {
       const bg = new Graphics();
@@ -494,8 +565,8 @@ export class SanctuaryRenderer {
         fontFamily: 'Plus Jakarta Sans, system-ui, sans-serif',
         fontSize: 10,
         fontWeight: '600',
-        fill: '#fef08a',
-        stroke: { color: '#09070c', width: 2.5 },
+        fill: '#ebe1cd',
+        stroke: { color: '#090807', width: 2.5 },
         wordWrap: true,
         wordWrapWidth: 210,
         align: 'center',
@@ -601,14 +672,24 @@ export class SanctuaryRenderer {
       isMoving: len > 0.01,
     });
 
+    // Keep local nameplate & speech bubble cleanly above Karma Halo / Gauntlet Crown!
+    const crownClearance =
+      this.playerHasKarmaHalo && this.playerHasGauntletCrown
+        ? -92
+        : this.playerHasKarmaHalo || this.playerHasGauntletCrown
+          ? -82
+          : -68;
+    this.playerNameTag.y = crownClearance;
+    this.playerSpeechText.y = crownClearance - 16;
+
     if (this.playerSpeechRemaining > 0) {
       this.playerSpeechRemaining = Math.max(0, this.playerSpeechRemaining - dt);
       this.playerSpeechText.visible = true;
       this.playerSpeechBg.clear();
       const b = this.playerSpeechText.getLocalBounds();
-      this.playerSpeechBg.roundRect(-b.width / 2 - 8, -84 - b.height - 5, b.width + 16, b.height + 10, 5);
-      this.playerSpeechBg.fill({ color: 0x0d0a12, alpha: 0.86 });
-      this.playerSpeechBg.stroke({ color: 0xd4a442, width: 1.2, alpha: 0.9 });
+      this.playerSpeechBg.roundRect(-b.width / 2 - 8, this.playerSpeechText.y - b.height - 5, b.width + 16, b.height + 10, 4);
+      this.playerSpeechBg.fill({ color: 0x0e0c0a, alpha: 0.88 });
+      this.playerSpeechBg.stroke({ color: 0xb99149, width: 1.2, alpha: 0.9 });
     } else {
       this.playerSpeechText.visible = false;
       this.playerSpeechBg.clear();
@@ -673,8 +754,8 @@ export class SanctuaryRenderer {
             fontFamily: 'Plus Jakarta Sans, system-ui, sans-serif',
             fontSize: 9.5,
             fontWeight: '600',
-            fill: '#fef08a',
-            stroke: { color: '#09070c', width: 2.5 },
+            fill: '#ebe1cd',
+            stroke: { color: '#090807', width: 2.5 },
             wordWrap: true,
             wordWrapWidth: 205,
             align: 'center',
@@ -746,7 +827,7 @@ export class SanctuaryRenderer {
           vis.halo.stroke({ color: 0xfacc15, width: 1.8, alpha: gp2 });
         }
         if (peer.hasGauntletCrown) {
-          const cy = -77 + Math.sin(this.elapsed * 3.4) * 1.8;
+          const cy = -74 + Math.sin(this.elapsed * 3.4) * 1.8;
           vis.halo.moveTo(-7, cy + 4);
           vis.halo.lineTo(-8, cy - 3);
           vis.halo.lineTo(-3, cy + 1);
@@ -757,6 +838,9 @@ export class SanctuaryRenderer {
           vis.halo.closePath();
           vis.halo.fill({ color: 0xfacc15, alpha: 0.94 });
           vis.halo.stroke({ color: 0xfef9c3, width: 1.2, alpha: 0.98 });
+          vis.nameTag.y = -88;
+        } else {
+          vis.nameTag.y = -68;
         }
       }
 
@@ -764,7 +848,15 @@ export class SanctuaryRenderer {
         // Keep Merchant Aldric & Blacksmith Vorak barks cleanly below their stations so they never clip plaques!
         const flipBelow = peer.y < 230 || peer.id === 'npc_aldric' || peer.id === 'npc_vorak';
         const hasTitle = Boolean(peer.title);
-        const bubbleY = flipBelow ? 18 : peer.isNpc ? -94 : hasTitle ? -92 : -82;
+        const bubbleY = flipBelow
+          ? 18
+          : peer.isNpc
+            ? -94
+            : peer.hasGauntletCrown
+              ? -106
+              : hasTitle
+                ? -92
+                : -82;
         vis.speechText.anchor.set(0.5, flipBelow ? 0 : 1);
         vis.speechText.y = bubbleY;
         vis.speechText.text = peer.speechText;
@@ -772,10 +864,10 @@ export class SanctuaryRenderer {
         vis.speechBg.clear();
         const b = vis.speechText.getLocalBounds();
         const bgTop = flipBelow ? bubbleY - 4 : bubbleY - b.height - 5;
-        vis.speechBg.roundRect(-b.width / 2 - 8, bgTop, b.width + 16, b.height + 10, 5);
-        vis.speechBg.fill({ color: 0x0d0a12, alpha: 0.88 });
+        vis.speechBg.roundRect(-b.width / 2 - 8, bgTop, b.width + 16, b.height + 10, 4);
+        vis.speechBg.fill({ color: 0x0e0c0a, alpha: 0.88 });
         vis.speechBg.stroke({
-          color: peer.isNpc ? 0xf0c75e : 0x60a5fa,
+          color: peer.isNpc ? 0xd4a857 : 0x7ba7cf,
           width: 1.2,
           alpha: 0.9,
         });
@@ -822,7 +914,16 @@ export class SanctuaryRenderer {
       }
     }
 
-    // 4. Drifting Warm Cathedral Sunbeam Dust Motes & Subtle Brazier Embers
+    // Animate wing-specific additive Cathedral lighting pools (hearth flicker, candle breathing, sunbeam shimmer!)
+    for (const wp of this.wingGlowSprites) {
+      const f = 1 + Math.sin(this.elapsed * wp.flickerSpeed + wp.phase) * wp.flickerAmp;
+      wp.sprite.alpha = wp.baseAlpha * f;
+      const d = wp.baseRadius * 2 * (0.97 + f * 0.03);
+      wp.sprite.width = d;
+      wp.sprite.height = d;
+    }
+
+    // 4. Drifting Warm Cathedral Sunbeam Dust Motes, Forge Sparks & Shrine Incense Wisps
     const ag = this.atmosphereGraphics;
     ag.clear();
     for (const m of this.dustMotes) {
@@ -836,8 +937,11 @@ export class SanctuaryRenderer {
       if (m.x > HALL_W - 80) m.x = 80;
       const a = 0.16 + Math.sin(this.elapsed * 2.2 + m.phase) * 0.14;
       if (a > 0.04) {
-        ag.circle(m.x, m.y, m.size);
-        ag.fill({ color: 0xfef08a, alpha: a });
+        const isForgeSpark = m.x < 310 && m.y < 270;
+        const isShrineWisp = m.x > 710 && m.y < 265;
+        const moteCol = isForgeSpark ? 0xf97316 : isShrineWisp ? 0xebe1cd : 0xe6be63;
+        ag.circle(m.x, m.y, isForgeSpark ? m.size * 0.9 : m.size);
+        ag.fill({ color: moteCol, alpha: a });
       }
     }
 
@@ -935,6 +1039,7 @@ export class SanctuaryRenderer {
   destroy(): void {
     this.destroyed = true;
     this.lightSprite.texture.destroy(true);
+    this.softGlowTex.destroy(true);
     this.app.destroy(true, { children: true, texture: false });
   }
 }

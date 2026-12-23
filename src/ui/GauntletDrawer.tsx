@@ -267,7 +267,7 @@ export function GauntletDrawer({
               </div>
               <div>
                 <div style={{ fontSize: '9.5px', fontWeight: 700, letterSpacing: '1.4px', color: '#facc15' }}>
-                  ✦ {spec.dateKey} • SEED {spec.seedCode}
+                  {spec.dateKey} • SEED {spec.seedCode}
                 </div>
                 <div style={{ fontFamily: 'var(--font-title)', fontSize: '17px', color: '#fff6d6', marginTop: '1px' }}>
                   {spec.title.toUpperCase()}
@@ -304,7 +304,7 @@ export function GauntletDrawer({
                     const seal = ABYSSAL_SEALS[sid];
                     return (
                       <div key={sid} style={{ fontSize: '11px', color: '#e2dce9', lineHeight: 1.25 }}>
-                        <strong style={{ color: seal.accentColor }}>✦ {seal.name}:</strong> {seal.penalty}{' '}
+                        <strong style={{ color: seal.accentColor }}>{seal.name}:</strong> {seal.penalty}{' '}
                         <span style={{ color: '#86efac' }}>({seal.twist})</span>
                       </div>
                     );
@@ -381,25 +381,25 @@ export function GauntletDrawer({
                           background: achieved ? 'rgba(22, 101, 52, 0.28)' : undefined,
                         }}
                       >
-                        <div style={{ fontSize: '9.5px', fontWeight: 700, color: achieved ? '#4ade80' : t.color }}>
+                        <div style={{ fontSize: '10px', fontWeight: 700, color: achieved ? '#72b586' : t.color }}>
                           {achieved ? '✓ ' : ''}{t.label}
                         </div>
-                        <div style={{ fontSize: '10.5px', color: '#fff', fontWeight: 700 }}>{t.minScore}+ pts</div>
-                        <div style={{ fontSize: '9.5px', color: '#f0c75e' }}>+{t.goldBounty} gp</div>
+                        <div style={{ fontSize: '11px', color: '#ebe1cd', fontWeight: 700 }}>{t.minScore}+ pts</div>
+                        <div style={{ fontSize: '10px', color: '#d4a857' }}>+{t.goldBounty} gp</div>
                       </div>
                     );
                   })}
                 </div>
                 {/* Daily Streak Milestone Rewards (M5.0B) */}
-                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '6px', marginTop: '6px', paddingTop: '5px', borderTop: '1px solid rgba(158,120,64,0.28)', fontSize: '9.5px', flexWrap: 'wrap' }}>
-                  <span style={{ color: dg.streak >= 3 ? '#86efac' : '#b5acc2' }}>
-                    {dg.streak >= 3 ? '✓ ' : ''}Day 3: <strong style={{ color: '#c084fc' }}>+35 Dust</strong>
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '6px', marginTop: '6px', paddingTop: '5px', borderTop: '1px solid rgba(158,120,64,0.28)', fontSize: '10px', flexWrap: 'wrap' }}>
+                  <span style={{ color: dg.streak >= 3 ? '#72b586' : '#c2b49a' }}>
+                    {dg.streak >= 3 ? '✓ ' : ''}Day 3: <strong style={{ color: '#ad84c7' }}>+35 Dust</strong>
                   </span>
-                  <span style={{ color: dg.streak >= 5 ? '#86efac' : '#b5acc2' }}>
-                    {dg.streak >= 5 ? '✓ ' : ''}Day 5: <strong style={{ color: '#fb923c' }}>+1 Ember</strong>
+                  <span style={{ color: dg.streak >= 5 ? '#72b586' : '#c2b49a' }}>
+                    {dg.streak >= 5 ? '✓ ' : ''}Day 5: <strong style={{ color: '#de8747' }}>+1 Ember</strong>
                   </span>
-                  <span style={{ color: dg.streak >= 7 ? '#86efac' : '#b5acc2' }}>
-                    {dg.streak >= 7 ? '✓ ' : ''}Day 7: <strong style={{ color: '#fef08a' }}>+120 Dust &amp; Relic</strong>
+                  <span style={{ color: dg.streak >= 7 ? '#72b586' : '#c2b49a' }}>
+                    {dg.streak >= 7 ? '✓ ' : ''}Day 7: <strong style={{ color: '#e6c16c' }}>+120 Dust &amp; Relic</strong>
                   </span>
                 </div>
               </div>
@@ -408,10 +408,10 @@ export function GauntletDrawer({
             {/* Right Column: Live Daily Leaderboard & Haunted Ghosts */}
             <div className="rpg-well" style={{ padding: '8px 10px', display: 'flex', flexDirection: 'column', gap: '5px' }}>
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                <span style={{ fontSize: '9.5px', fontWeight: 700, color: '#fef08a', letterSpacing: '1px' }}>
+                <span style={{ fontSize: '10px', fontWeight: 700, color: '#e6c16c', letterSpacing: '1px' }}>
                   DAILY LEADERBOARD &amp; GHOSTS
                 </span>
-                <span style={{ fontSize: '9.5px', color: '#7dd3fc' }}>Up to 3 Ghosts</span>
+                <span style={{ fontSize: '10px', color: '#7ba7cf' }}>Up to 3 Ghosts</span>
               </div>
               <div style={{ display: 'flex', flexDirection: 'column', gap: '4px', maxHeight: '200px', overflowY: 'auto' }}>
                 {boardRows.slice(0, 8).map((row, idx) => (
@@ -428,23 +428,23 @@ export function GauntletDrawer({
                     }}
                   >
                     <div style={{ display: 'flex', alignItems: 'center', gap: '7px', minWidth: 0 }}>
-                      <span style={{ color: idx === 0 ? '#facc15' : '#9c92aa', fontWeight: 700, width: '18px' }}>
+                      <span style={{ color: idx === 0 ? '#e6c16c' : '#9c8d77', fontWeight: 700, width: '18px' }}>
                         #{idx + 1}
                       </span>
                       <div style={{ minWidth: 0 }}>
-                        <div style={{ color: row.isSelf ? '#fef08a' : '#e2dce9', fontWeight: 700, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+                        <div style={{ color: row.isSelf ? '#f0d794' : '#ebe1cd', fontWeight: 700, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
                           {row.name}
                         </div>
-                        <div style={{ fontSize: '9.5px', color: '#9c92aa' }}>{row.tag}</div>
+                        <div style={{ fontSize: '10px', color: '#9c8d77' }}>{row.tag}</div>
                       </div>
                     </div>
-                    <strong style={{ color: row.tier === 'gold' ? '#facc15' : row.tier === 'silver' ? '#e2e8f0' : '#fdba74' }}>
+                    <strong style={{ color: row.tier === 'gold' ? '#e6c16c' : row.tier === 'silver' ? '#d8d0c4' : '#de8747' }}>
                       {row.score.toLocaleString()}
                     </strong>
                   </div>
                 ))}
               </div>
-              <div style={{ fontSize: '10px', color: '#9c92aa', marginTop: 'auto', lineHeight: 1.3 }}>
+              <div style={{ fontSize: '10px', color: '#9c8d77', marginTop: 'auto', lineHeight: 1.3 }}>
                 Haunted Ghosts of today’s leaders &amp; your PB flicker through corridors (toggle in ESC Settings).
               </div>
             </div>
@@ -465,16 +465,16 @@ export function GauntletDrawer({
             }}
           >
             {officialUsedToday
-              ? `PRACTICE RUN — BEAT YOUR TIER FOR BONUS GOLD DELTA (OFFICIAL: ${dg.officialScore.toLocaleString()}) →`
-              : `ENTER TODAY’S OFFICIAL SUNKEN GAUNTLET (1 LIFE • 0 VAULT RISK) →`}
+              ? `PRACTICE GAUNTLET (OFFICIAL: ${dg.officialScore.toLocaleString()} PTS) →`
+              : `ENTER OFFICIAL DAILY GAUNTLET (0 VAULT RISK) →`}
           </button>
         </>
       ) : (
         /* TAB 2: WARDEN'S REVENGE BOUNTY BOARD & WEEKLY SERVER-WIDE WORLD OATH */
         <div style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
           {claimNotice && (
-            <div className="rpg-well" style={{ padding: '7px 12px', borderColor: '#4ade80', color: '#bbf7d0', fontSize: '11.5px', fontWeight: 700 }}>
-              ✦ {claimNotice}
+            <div className="rpg-well" style={{ padding: '7px 12px', borderColor: '#5b9a72', color: '#b7dec2', fontSize: '11.5px', fontWeight: 700 }}>
+              {claimNotice}
             </div>
           )}
 
@@ -484,7 +484,7 @@ export function GauntletDrawer({
               className="rpg-well"
               style={{
                 padding: '12px 14px',
-                borderColor: oathStatus.completed ? '#4ade80' : '#c89b3c',
+                borderColor: oathStatus.completed ? '#5b9a72' : '#9e7840',
                 background: 'linear-gradient(135deg, rgba(64,44,18,0.34) 0%, rgba(14,11,9,0.96) 65%)',
                 display: 'flex',
                 flexDirection: 'column',
@@ -493,10 +493,10 @@ export function GauntletDrawer({
             >
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
                 <div>
-                  <div style={{ fontSize: '9.5px', fontWeight: 700, color: '#facc15', letterSpacing: '1.4px' }}>
-                    ✦ WEEKLY WORLD OATH • {oathStatus.oath.weekKey} ({oathStatus.source === 'online' ? `${oathStatus.contributors} DELVERS` : 'LOCAL SANCTUARY'})
+                  <div style={{ fontSize: '10px', fontWeight: 700, color: '#d4a857', letterSpacing: '1.4px' }}>
+                    WEEKLY WORLD OATH • {oathStatus.oath.weekKey} ({oathStatus.source === 'online' ? `${oathStatus.contributors} DELVERS` : 'LOCAL SANCTUARY'})
                   </div>
-                  <div style={{ fontFamily: 'var(--font-title)', fontSize: '17px', color: '#fff6d6', marginTop: '2px' }}>
+                  <div style={{ fontFamily: 'var(--font-title)', fontSize: '17px', color: '#f5ebd6', marginTop: '2px' }}>
                     {oathStatus.oath.title.toUpperCase()}
                   </div>
                 </div>
@@ -504,15 +504,15 @@ export function GauntletDrawer({
                   PRESTIGE REWARD: &lt;{oathStatus.oath.rewardTitle}&gt;
                 </div>
               </div>
-              <div style={{ fontSize: '11.5px', color: '#dcd5e6' }}>{oathStatus.oath.subtitle}</div>
+              <div style={{ fontSize: '11.5px', color: '#c2b49a' }}>{oathStatus.oath.subtitle}</div>
               <div className="rpg-bar-track" style={{ height: '10px' }}>
                 <div
                   style={{
                     width: `${Math.min(100, (oathStatus.progress / Math.max(1, oathStatus.oath.goal)) * 100)}%`,
                     height: '100%',
                     background: oathStatus.completed
-                      ? 'linear-gradient(90deg, #15803d, #4ade80)'
-                      : 'linear-gradient(90deg, #9a6d2a, #facc15)',
+                      ? 'linear-gradient(90deg, #27593d, #72b586)'
+                      : 'linear-gradient(90deg, #7c5b28, #d4a857)',
                   }}
                 />
               </div>
@@ -522,7 +522,7 @@ export function GauntletDrawer({
                   {oathStatus.oath.metric === 'bosses' ? 'Raid Bosses Slain' : 'Monsters Slain'}
                 </span>
                 {oathClaimed ? (
-                  <span style={{ color: '#4ade80', fontWeight: 700 }}>✓ OATH TITLE CLAIMED</span>
+                  <span style={{ color: '#72b586', fontWeight: 700 }}>✓ OATH TITLE CLAIMED</span>
                 ) : oathStatus.completed ? (
                   <button
                     type="button"
@@ -541,9 +541,9 @@ export function GauntletDrawer({
 
           {/* Warden's Revenge Bounty Board */}
           <div className="rpg-iron-panel" style={{ padding: '11px 12px', display: 'flex', flexDirection: 'column', gap: '8px' }}>
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-              <div style={{ fontFamily: 'var(--font-title)', fontSize: '13.5px', color: '#fca5a5', letterSpacing: '1px', display: 'inline-flex', alignItems: 'center', gap: '6px' }}>
-                <SkullIcon size={13} color="#fca5a5" />
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
+              <div style={{ fontFamily: 'var(--font-title)', fontSize: '13.5px', color: '#de786d', letterSpacing: '1px', display: 'inline-flex', alignItems: 'center', gap: '6px' }}>
+                <SkullIcon size={13} color="#de786d" />
                 WARDEN’S REVENGE BOUNTY BOARD
               </div>
               <span style={{ fontSize: '10px', color: '#a89982' }}>
@@ -557,27 +557,27 @@ export function GauntletDrawer({
                   className="rpg-well"
                   style={{
                     padding: '9px 10px',
-                    borderColor: b.isLiveGrave ? 'rgba(239, 68, 68, 0.55)' : 'rgba(120, 104, 84, 0.45)',
+                    borderColor: b.isLiveGrave ? 'rgba(200, 75, 62, 0.58)' : 'rgba(120, 104, 84, 0.45)',
                     display: 'flex',
                     flexDirection: 'column',
                     gap: '5px',
                   }}
                 >
                   <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '4px' }}>
-                    <span style={{ fontFamily: 'var(--font-title)', fontSize: '12px', color: '#fef08a', fontWeight: 700 }}>
+                    <span style={{ fontFamily: 'var(--font-title)', fontSize: '12px', color: '#e6c16c', fontWeight: 700 }}>
                       {b.fallenHero}
                     </span>
-                    <span className="rpg-tag-iron" style={{ fontSize: '9px', padding: '1px 5px', color: '#fca5a5' }}>
-                      F-{b.floorNumber}
+                    <span className="rpg-tag-iron" style={{ fontSize: '10px', padding: '1px 5px', color: b.isLiveGrave ? '#de786d' : '#c2b49a' }}>
+                      {b.isLiveGrave ? `LIVE • F-${b.floorNumber}` : `LEGEND • F-${b.floorNumber}`}
                     </span>
                   </div>
                   <div style={{ fontSize: '10.5px', color: '#d4c6ae', lineHeight: 1.3 }}>
-                    Lv.{b.level} • Slain by <strong style={{ color: '#f87171' }}>{b.killerName}</strong>
+                    Lv.{b.level} • Slain by <strong style={{ color: '#de786d' }}>{b.killerName}</strong>
                   </div>
                   <div style={{ fontSize: '10px', color: '#a89982' }}>
                     Relic at Grave: <strong style={{ color: '#e6c16c' }}>{b.droppedItemName}</strong>
                   </div>
-                  <div style={{ fontSize: '10px', color: '#86efac', fontWeight: 700 }}>
+                  <div style={{ fontSize: '10px', color: '#72b586', fontWeight: 700 }}>
                     Consecrate: +{b.bonusKarma} Karma • 50% Gold Tribute
                   </div>
                   {onHuntBountyFloor && (
@@ -590,14 +590,14 @@ export function GauntletDrawer({
                         padding: '5px 8px',
                         fontSize: '10px',
                         fontWeight: 700,
-                        color: '#fef08a',
+                        color: '#f0d794',
                         display: 'inline-flex',
                         alignItems: 'center',
                         justifyContent: 'center',
                         gap: '5px',
                       }}
                     >
-                      <SwordIcon size={10} color="#facc15" />
+                      <SwordIcon size={10} color="#d4a857" />
                       STAGE FLOOR -{b.floorNumber} →
                     </button>
                   )}

@@ -479,6 +479,8 @@ export function applyDamageToPlayer(
     const manaDrained = Math.min(player.mana, manaNeeded);
     const damageBlocked = Math.min(finalDamage, Math.floor(manaDrained / 1.15));
     player.mana -= manaDrained;
+    player.hitFlashTimer = 0.14;
+    player.hitFlashMana = true;
     sim.emit({
       type: 'damage_dealt',
       target: 'player',
@@ -540,6 +542,7 @@ export function applyDamageToPlayer(
     if (overflow > 0) {
       player.hp = Math.max(0, player.hp - overflow);
       player.hitFlashTimer = 0.14;
+      player.hitFlashMana = false;
       sim.emit({
         type: 'damage_dealt',
         target: 'player',
@@ -553,6 +556,7 @@ export function applyDamageToPlayer(
   } else {
     player.hp = Math.max(0, player.hp - finalDamage);
     player.hitFlashTimer = 0.14;
+    player.hitFlashMana = false;
     sim.emit({
       type: 'damage_dealt',
       target: 'player',

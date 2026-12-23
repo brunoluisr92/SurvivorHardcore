@@ -153,7 +153,7 @@ export function LandingScreen({
               background: 'rgba(12, 10, 8, 0.84)',
               border: '1px solid rgba(158, 120, 64, 0.38)',
               fontSize: '10px',
-              color: '#c4bcd0',
+              color: '#c2b49a',
             }}
           >
             <span style={{ color: '#72b586', fontWeight: 700 }}>
@@ -161,11 +161,11 @@ export function LandingScreen({
             </span>
             {pulse.topGauntlet && (
               <span>
-                #1 GAUNTLET: <strong style={{ color: '#facc15' }}>{pulse.topGauntlet.heroName}</strong> ({pulse.topGauntlet.score.toLocaleString()} pts)
+                #1 GAUNTLET: <strong style={{ color: '#e6c16c' }}>{pulse.topGauntlet.heroName}</strong> ({pulse.topGauntlet.score.toLocaleString()} pts)
               </span>
             )}
             {pulse.latestGrave && (
-              <span style={{ color: '#fca5a5' }}>
+              <span style={{ color: '#d4665b' }}>
                 FALLEN: {pulse.latestGrave.heroName} (Lv.{pulse.latestGrave.level}, F-{pulse.latestGrave.floorNumber})
               </span>
             )}
@@ -246,8 +246,8 @@ export function LandingScreen({
             borderBottom: '1px solid rgba(158, 120, 64, 0.25)',
           }}
         >
-          Descend into cursed catacombs, outmaneuver relentless monster swarms, defeat brutal Raid
-          Bosses, and extract your relics alive — or leave your grave behind.
+          Descend into cursed catacombs, outlast relentless monster swarms, defeat brutal Raid
+          Bosses, and extract your relics alive.
         </p>
 
         {/* PRIMARY CTA (Single Unambiguous Focus!) */}
@@ -342,7 +342,7 @@ export function LandingScreen({
                   className="rpg-btn-iron rpg-cta"
                   style={{
                     padding: '9px 16px',
-                    color: '#c4bcd0',
+                    color: '#c2b49a',
                     fontFamily: 'var(--font-title)',
                     fontSize: '11px',
                     fontWeight: 700,
@@ -404,80 +404,72 @@ export function LandingScreen({
         </button>
       </div>
 
-      {/* BOTTOM: 3 Plain-English Hardcore Survival Pillars */}
+      {/* BOTTOM: Single-Row Dark-Fantasy Heraldic Crest Ribbon */}
       <div
-        className="rpg-landing-pillars"
+        className="rpg-frame rpg-landing-pillars"
         style={{
           position: 'relative',
           zIndex: 2,
           display: 'grid',
-          gridTemplateColumns: 'repeat(3, 1fr)',
-          gap: '12px',
-          maxWidth: '960px',
+          gridTemplateColumns: 'repeat(3, minmax(0, 1fr))',
+          alignItems: 'center',
+          maxWidth: '1040px',
           width: '100%',
+          padding: '10px 6px',
+          backgroundColor: 'rgba(13, 11, 10, 0.9)',
+          borderColor: 'rgba(158, 120, 64, 0.36)',
         }}
       >
+        <BaroqueCorners size={9} />
         {[
           {
-            title: 'TACTICAL SURVIVAL COMBAT',
-            body: 'Monsters physically block your escape and punish reckless positioning. Kite bosses, raise barriers, and manage every potion.',
+            title: 'TACTICAL SURVIVAL',
+            note: 'Solid collision, kiteable waves & telegraphed bosses',
             accent: '#c84b3e',
-            variant: 'blood' as const,
             icon: <ShieldIcon size={12} color="#c84b3e" />,
           },
           {
-            title: 'FOUR DISTINCT ORDERS',
-            body: 'Survive your novice trial to Level 8, then swear your permanent Oath as a Knight, Sorcerer, Paladin, or Druid.',
+            title: 'FOUR VOCATIONS',
+            note: 'Awaken at Lv.8 into Knight, Sorcerer, Paladin or Druid',
             accent: '#d4a857',
-            variant: 'brass' as const,
             icon: <StarIcon size={12} color="#d4a857" />,
           },
           {
-            title: 'TRUE EXTRACTION STAKES',
-            body: 'Extract past the Raid Boss to bank rare relics in Ashgate Depot and imbue your steel—or risk losing carried gear on death.',
-            accent: '#5b9a72',
-            variant: 'brass' as const,
+            title: 'HARDCORE EXTRACTION',
+            note: 'Bank relics in Ashgate Depot or risk carried gear on death',
+            accent: '#72b586',
             icon: <CrownIcon size={12} color="#72b586" />,
           },
-        ].map((card) => (
+        ].map((item, idx) => (
           <div
-            key={card.title}
-            className="rpg-iron-panel"
+            key={item.title}
             style={{
-              position: 'relative',
-              padding: '13px 16px',
-              backgroundColor: 'rgba(13, 11, 10, 0.92)',
-              borderTopColor: card.accent,
-              borderTopWidth: '2px',
+              display: 'flex',
+              flexDirection: 'column',
+              gap: '2px',
+              padding: '2px 16px',
+              textAlign: 'left',
+              borderLeft: idx > 0 ? '1px solid rgba(158, 120, 64, 0.28)' : undefined,
             }}
           >
-            <BaroqueCorners size={10} variant={card.variant} />
-            <div
+            <span
               style={{
                 fontFamily: 'var(--font-title)',
-                fontSize: '12px',
+                fontSize: '11px',
                 fontWeight: 700,
-                color: card.accent,
-                marginBottom: '6px',
+                color: item.accent,
                 letterSpacing: '1.1px',
                 display: 'inline-flex',
                 alignItems: 'center',
-                gap: '6px',
+                gap: '5px',
               }}
             >
-              {card.icon}
-              <span>{card.title}</span>
-            </div>
-            <div
-              style={{
-                fontFamily: 'var(--font-lore)',
-                fontSize: '15px',
-                color: '#d8cbb4',
-                lineHeight: 1.32,
-              }}
-            >
-              {card.body}
-            </div>
+              {item.icon}
+              {item.title}
+            </span>
+            <span style={{ fontFamily: 'var(--font-lore)', fontSize: '13.5px', color: '#c2b49a', lineHeight: 1.2 }}>
+              {item.note}
+            </span>
           </div>
         ))}
       </div>
@@ -501,7 +493,7 @@ export function LandingScreen({
           <div className="rpg-baroque-console" style={{ width: '500px', maxWidth: '94vw', padding: '18px', position: 'relative' }}>
             <BaroqueCorners size={14} />
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '10px' }}>
-              <h3 style={{ fontFamily: 'var(--font-title)', fontSize: '17px', color: '#fef08a', margin: 0 }}>
+              <h3 style={{ fontFamily: 'var(--font-title)', fontSize: '17px', color: '#e6c16c', margin: 0 }}>
                 RESTORE HERO RECOVERY RUNE
               </h3>
               <button type="button" onClick={() => setShowRestore(false)} className="rpg-btn-iron" style={{ padding: '4px 9px', fontSize: '10px' }}>

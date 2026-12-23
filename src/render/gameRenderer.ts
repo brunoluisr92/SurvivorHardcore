@@ -8,6 +8,7 @@ import {
   Texture,
 } from 'pixi.js';
 import { getItemDef } from '../data/items';
+import { getMonsterDef } from '../data/monsters';
 import { computeSealModifiers } from '../data/seals';
 import type { ElementType, VocationId } from '../data/types';
 import { computePlayerStats, hasStatus } from '../sim/combat';
@@ -156,7 +157,7 @@ export class GameRenderer {
   >();
   private propSprites = new Map<
     number,
-    { container: Container; sprite: Sprite; aura: Graphics; promptText?: Text }
+    { container: Container; sprite: Sprite; aura: Graphics; flameGfx: Graphics; promptText?: Text }
   >();
   private wallSprites: Sprite[] = [];
   private corpseSprites = new Map<number, { sprite: Sprite; stage: 'fresh' | 'bones' }>();
@@ -354,14 +355,6 @@ export class GameRenderer {
           : biome === 'sanctum'
             ? this.sprites.tileFloorSanctumHd
             : this.sprites.tileFloorHd;
-    const hdFloorVarBTex =
-      biome === 'necropolis'
-        ? this.sprites.tileFloorNecropolisVarBHd
-        : biome === 'caldera'
-          ? this.sprites.tileFloorCalderaVarBHd
-          : biome === 'sanctum'
-            ? this.sprites.tileFloorSanctumVarBHd
-            : this.sprites.tileFloorCatacombsVarBHd;
     const hdWallTex =
       biome === 'necropolis'
         ? this.sprites.tileWallNecropolisHd
@@ -398,17 +391,24 @@ export class GameRenderer {
             ? this.sprites.tileWallSanctum
             : this.sprites.tileWall;
 
-    // Multi-Variant Non-Repeating Macro-Chunk Floor Builder (16+ rotated/flipped stone patches — zero wallpaper grid!)
+    // Multi-Variant Non-Repeating Macro-Chunk Floor Builder (value-matched rotations — zero jarring dark checkerboard!)
     if (hdFloorTex) {
       const chunkPx = 128;
       const cols = Math.ceil(map.widthPx / chunkPx);
       const rows = Math.ceil(map.heightPx / chunkPx);
-      const stoneTints = [0xffffff, 0xf2eee8, 0xeae6e0, 0xf5f1eb, 0xe5e0da];
+      const stoneTints =
+        biome === 'necropolis'
+          ? [0xe4e8e2, 0xd8dfd8, 0xd2d8d3, 0xe0e6de]
+          : biome === 'caldera'
+            ? [0xf5dfd4, 0xebd2c5, 0xe3c6b8, 0xf2d8cb]
+            : biome === 'sanctum'
+              ? [0xeae0f2, 0xdfd4e8, 0xd8cde2, 0xe6dcf0]
+              : [0xffffff, 0xf2eee8, 0xeae6e0, 0xf5f1eb, 0xe5e0da];
       for (let cy = 0; cy < rows; cy++) {
         for (let cx = 0; cx < cols; cx++) {
           const h = ((cx * 73856093) ^ (cy * 19349663) ^ (sim.floor.floorNumber * 83492791)) >>> 0;
-          const useVarB = Boolean(hdFloorVarBTex) && (h & 3) === 1;
-          const tex = useVarB ? hdFloorVarBTex! : hdFloorTex;
+          // Use value-matched primary tile until Wave 5.1A generates value-locked Var B tiles (eliminates dark checkerboard seams!)
+          const tex = hdFloorTex;
           const sp = new Sprite(tex);
           sp.anchor.set(0.5);
           sp.x = cx * chunkPx + chunkPx * 0.5;
@@ -417,24 +417,78 @@ export class GameRenderer {
           const scY = (chunkPx / Math.max(1, tex.height)) * ((h & 4) ? -1 : 1);
           sp.scale.set(scX, scY);
           sp.rotation = (((h >>> 3) & 3) * Math.PI) / 2;
-          sp.tint =
-            useVarB && biome === 'catacombs'
-              ? 0xcbd2db
-              : stoneTints[(h >>> 5) % stoneTints.length]!;
+          sp.tint = stoneTints[(h >>> 5) % stoneTints.length]!;
           this.floorLayer.addChild(sp);
         }
       }
 
+      // Biome-specific architectural floor storytelling (distinct silhouettes per dungeon floor!)
+      const storyGfx = new Graphics();
+      const center = map.getCenterPx();
+      if (biome === 'catacombs') {
+        // Sunken Catacomb drainage ring & damp stone flagstones around central chamber
+        storyGfx.roundRect(center.x - 168, center.y - 124, 336, 248, 8);
+        storyGfx.stroke({ color: 0x0b0e12, width: 6, alpha: 0.45 });
+        storyGfx.roundRect(center.x - 162, center.y - 118, 324, 236, 6);
+        storyGfx.stroke({ color: 0x5c6670, width: 1.5, alpha: 0.22 });
+      } else if (biome === 'necropolis') {
+        // Ancient limestone ossuary chamber borders & faint cold crypt mist pools
+        storyGfx.roundRect(center.x - 210, center.y - 150, 420, 300, 4);
+        storyGfx.stroke({ color: 0x7a968c, width: 2, alpha: 0.24 });
+        storyGfx.roundRect(center.x - 196, center.y - 136, 392, 272, 2);
+        storyGfx.stroke({ color: 0x0b1718, width: 5, alpha: 0.48 });
+        for (let k = 0; k < 10; k++) {
+          const a = (k * Math.PI * 2) / 10;
+          storyGfx.ellipse(
+            center.x + Math.cos(a) * 260,
+            center.y + Math.sin(a) * 195,
+            88,
+            52,
+          );
+          storyGfx.fill({ color: 0x2d5450, alpha: 0.08 });
+        }
+      } else if (biome === 'caldera') {
+        // Glowing subterranean volcanic basalt rift fissures radiating through the caldera!
+        for (let r = 0; r < 8; r++) {
+          const a = (r * Math.PI * 2) / 8 + 0.28;
+          let rx = center.x + Math.cos(a) * 110;
+          let ry = center.y + Math.sin(a) * 90;
+          storyGfx.moveTo(rx, ry);
+          for (let seg = 1; seg <= 5; seg++) {
+            const jitter = Math.sin(r * 13 + seg * 7) * 24;
+            rx += Math.cos(a) * 62 - Math.sin(a) * jitter * 0.4;
+            ry += Math.sin(a) * 52 + Math.cos(a) * jitter * 0.4;
+            storyGfx.lineTo(rx, ry);
+          }
+          storyGfx.stroke({ color: 0xd94c1a, width: 7, alpha: 0.22 });
+          storyGfx.stroke({ color: 0xf97316, width: 2.5, alpha: 0.42 });
+        }
+      } else if (biome === 'sanctum') {
+        // Torn crimson-and-tarnished-gold cathedral nave runner & obsidian summoning seal
+        storyGfx.rect(center.x - 58, 96, 116, map.heightPx - 192);
+        storyGfx.fill({ color: 0x3b111a, alpha: 0.32 });
+        storyGfx.rect(center.x - 52, 96, 4, map.heightPx - 192);
+        storyGfx.rect(center.x + 48, 96, 4, map.heightPx - 192);
+        storyGfx.fill({ color: 0xc89b3c, alpha: 0.22 });
+        storyGfx.circle(center.x, center.y, 136);
+        storyGfx.stroke({ color: 0x8f56b3, width: 2.5, alpha: 0.28 });
+        storyGfx.circle(center.x, center.y, 94);
+        storyGfx.stroke({ color: 0xc89b3c, width: 1.5, alpha: 0.24 });
+      }
+      this.floorLayer.addChild(storyGfx);
+
       // Subtle low-alpha macro grime & damp shadow modulation blotches breaking up large open arenas
       const grimeGfx = new Graphics();
-      for (let i = 0; i < 28; i++) {
+      const grimeTint =
+        biome === 'necropolis' ? 0x071212 : biome === 'caldera' ? 0x160906 : biome === 'sanctum' ? 0x100716 : 0x090807;
+      for (let i = 0; i < 26; i++) {
         const h = ((i * 2654435761) ^ (sim.floor.floorNumber * 1013904223)) >>> 0;
         const gx = 96 + (h % Math.max(1, map.widthPx - 192));
         const gy = 96 + ((h >>> 11) % Math.max(1, map.heightPx - 192));
         const rx = 54 + (h % 68);
         const ry = 40 + ((h >>> 7) % 52);
         grimeGfx.ellipse(gx, gy, rx, ry);
-        grimeGfx.fill({ color: 0x090807, alpha: 0.08 + ((h >>> 4) % 7) * 0.01 });
+        grimeGfx.fill({ color: grimeTint, alpha: 0.08 + ((h >>> 4) % 6) * 0.01 });
       }
       this.floorLayer.addChild(grimeGfx);
     }
@@ -442,11 +496,27 @@ export class GameRenderer {
     // High-res hand-painted 2.5D oblique gothic stone wall texture + connected top-caps!
     const activeWallTex = hdWallTex ?? biomeWall;
     const floorAccentGfx = new Graphics();
-    const wallEdgeGfx = new Graphics();
     const isWallAt = (tx: number, ty: number) =>
       tx >= 0 && ty >= 0 && tx < map.widthTiles && ty < map.heightTiles && map.tiles[ty * map.widthTiles + tx] === TILE_WALL;
+    const edgeHiCol =
+      biome === 'necropolis'
+        ? 0x6f847c
+        : biome === 'caldera'
+          ? 0x8a5846
+          : biome === 'sanctum'
+            ? 0x7b638a
+            : 0x6b6054;
+    const edgeSideCol =
+      biome === 'necropolis'
+        ? 0x566b64
+        : biome === 'caldera'
+          ? 0x6e4436
+          : biome === 'sanctum'
+            ? 0x634d72
+            : 0x5c5247;
 
     for (let ty = 0; ty < map.heightTiles; ty++) {
+      let rowEdgeGfx: Graphics | null = null;
       for (let tx = 0; tx < map.widthTiles; tx++) {
         const tile = map.tiles[ty * map.widthTiles + tx]!;
         const cellHash = ((tx * 374761393) ^ (ty * 668265263) ^ (sim.floor.floorNumber * 1442695041)) >>> 0;
@@ -475,7 +545,7 @@ export class GameRenderer {
           grateSprite.alpha = 0.88;
           this.floorLayer.addChild(grateSprite);
         } else if (tile === TILE_MOSS) {
-          if (this.sprites.tileMossHd) {
+          if (this.sprites.tileMossHd && (biome === 'catacombs' || biome === 'necropolis')) {
             const mossSprite = new Sprite(this.sprites.tileMossHd);
             mossSprite.anchor.set(0.5);
             mossSprite.x = tx * ts + 16 + ((cellHash % 9) - 4);
@@ -483,16 +553,14 @@ export class GameRenderer {
             const msc = (30 + (cellHash % 10)) / Math.max(1, this.sprites.tileMossHd.width);
             mossSprite.scale.set(((cellHash & 1) ? 1 : -1) * msc, msc);
             mossSprite.rotation = ((cellHash >>> 6) % 360) * (Math.PI / 180);
-            mossSprite.alpha = 0.56;
-            if (biome === 'caldera') mossSprite.tint = 0x7c3412;
-            else if (biome === 'sanctum') mossSprite.tint = 0x5c3c6e;
-            else if (biome === 'necropolis') mossSprite.tint = 0x4d6b5d;
-            else mossSprite.tint = 0x4e6b44;
+            mossSprite.alpha = 0.54;
+            mossSprite.tint = biome === 'necropolis' ? 0x4b6e65 : 0x4e6b44;
             this.floorLayer.addChild(mossSprite);
           } else {
-            const mossCol = biome === 'caldera' ? 0x7c2d12 : biome === 'sanctum' ? 0x4c1d95 : 0x264428;
+            // Caldera & Sanctum use scorched basalt embers / abyssal rune soot instead of woodland moss!
+            const scorchCol = biome === 'caldera' ? 0x9a3412 : biome === 'sanctum' ? 0x4c1d95 : 0x264428;
             floorAccentGfx.ellipse(tx * ts + 16, ty * ts + 16, 13, 9);
-            floorAccentGfx.fill({ color: mossCol, alpha: 0.22 });
+            floorAccentGfx.fill({ color: scorchCol, alpha: biome === 'caldera' ? 0.28 : 0.22 });
           }
         } else if (tile === TILE_DIRT) {
           // Organic dark-medieval scatter decals (stone rubble, dried blood grime, ossuary bones, magma/ritual cracks!)
@@ -549,31 +617,36 @@ export class GameRenderer {
             this.wallSprites.push(wallSprite);
           }
 
-          // Crisp architectural stone-block outer edge bevels on exposed N/E/W faces
-          const wx0 = tx * ts;
-          const wy0 = ty * ts - 16;
-          if (!wallNorth) {
-            wallEdgeGfx.moveTo(wx0, wy0 + 1);
-            wallEdgeGfx.lineTo(wx0 + ts, wy0 + 1);
-            wallEdgeGfx.stroke({ color: 0x6b6054, width: 1, alpha: 0.42 });
-          }
-          if (!wallWest) {
-            wallEdgeGfx.moveTo(wx0 + 0.5, wy0);
-            wallEdgeGfx.lineTo(wx0 + 0.5, wy0 + (wallSouth ? ts : ts + 16));
-            wallEdgeGfx.stroke({ color: 0x5c5247, width: 1, alpha: 0.34 });
-          }
-          if (!wallEast) {
-            wallEdgeGfx.moveTo(wx0 + ts - 0.5, wy0);
-            wallEdgeGfx.lineTo(wx0 + ts - 0.5, wy0 + (wallSouth ? ts : ts + 16));
-            wallEdgeGfx.stroke({ color: 0x090807, width: 1.5, alpha: 0.72 });
+          // Per-row Y-sorted architectural bevels on exposed N/E/W faces (never draws on top of entities in front!)
+          if (!wallNorth || !wallWest || !wallEast) {
+            if (!rowEdgeGfx) {
+              rowEdgeGfx = new Graphics();
+              rowEdgeGfx.zIndex = (ty + 1) * ts + 0.5;
+              this.ySortedLayer.addChild(rowEdgeGfx);
+              this.wallSprites.push(rowEdgeGfx as unknown as Sprite);
+            }
+            const wx0 = tx * ts;
+            const wy0 = ty * ts - 16;
+            if (!wallNorth) {
+              rowEdgeGfx.moveTo(wx0, wy0 + 1);
+              rowEdgeGfx.lineTo(wx0 + ts, wy0 + 1);
+              rowEdgeGfx.stroke({ color: edgeHiCol, width: 1, alpha: 0.42 });
+            }
+            if (!wallWest) {
+              rowEdgeGfx.moveTo(wx0 + 0.5, wy0);
+              rowEdgeGfx.lineTo(wx0 + 0.5, wy0 + (wallSouth ? ts : ts + 16));
+              rowEdgeGfx.stroke({ color: edgeSideCol, width: 1, alpha: 0.34 });
+            }
+            if (!wallEast) {
+              rowEdgeGfx.moveTo(wx0 + ts - 0.5, wy0);
+              rowEdgeGfx.lineTo(wx0 + ts - 0.5, wy0 + (wallSouth ? ts : ts + 16));
+              rowEdgeGfx.stroke({ color: 0x090807, width: 1.5, alpha: 0.72 });
+            }
           }
         }
       }
     }
     this.floorLayer.addChild(floorAccentGfx);
-    wallEdgeGfx.zIndex = map.heightPx + 20;
-    this.ySortedLayer.addChild(wallEdgeGfx);
-    this.wallSprites.push(wallEdgeGfx as unknown as Sprite);
 
     // Rich 3-step Diablo II / Grim Dawn Multi-Directional Wall Cast Shadows & AO Base Skirting
     const wallShadow = new Graphics();
@@ -1741,7 +1814,7 @@ export class GameRenderer {
         }
 
         case 'cursed_chest_unlocked': {
-          this.spawnFloatingText('★ STRONGBOX UNLOCKED! ★', ev.x, ev.y - 42, '#FEF08A', 13, 1.5, 1.35);
+          this.spawnFloatingText('STRONGBOX UNLOCKED', ev.x, ev.y - 42, '#E4D5BC', 13, 1.5, 1.35);
           this.bursts.push({
             kind: 'radial',
             x: ev.x,
@@ -1749,24 +1822,24 @@ export class GameRenderer {
             angle: 0,
             range: 96,
             spread: 0,
-            color: 0xf0c75e,
-            glow: 0xfef9c3,
+            color: 0xd4a857,
+            glow: 0xebe1cd,
             age: 0,
             maxAge: 0.65,
           });
-          this.spawnParticles(ev.x, ev.y - 6, 26, 0xf0c75e, 0xfef9c3, 155, 'spark');
+          this.spawnParticles(ev.x, ev.y - 6, 26, 0xd4a857, 0xebe1cd, 155, 'spark');
           if (this.enableShake) this.triggerShake(4.2, 0.2);
           break;
         }
 
         case 'tombstone_resolved': {
           const isConsecrate = ev.choice === 'consecrate';
-          const col = isConsecrate ? 0xfacc15 : 0xf97316;
+          const col = isConsecrate ? 0xd4a857 : 0xde8747;
           this.spawnFloatingText(
-            isConsecrate ? `✦ GRAVE CONSECRATED! (+1 KARMA)` : `★ GRAVE PLUNDERED!`,
+            isConsecrate ? 'GRAVE CONSECRATED (+1 KARMA)' : 'GRAVE PLUNDERED',
             ev.x,
             ev.y - 46,
-            isConsecrate ? '#FEF08A' : '#FDBA74',
+            isConsecrate ? '#E4D5BC' : '#E89B62',
             12,
             1.6,
             1.35,
@@ -1783,13 +1856,13 @@ export class GameRenderer {
             age: 0,
             maxAge: 0.65,
           });
-          this.spawnParticles(ev.x, ev.y - 8, 24, col, 0xfef9c3, 130, 'spark');
+          this.spawnParticles(ev.x, ev.y - 8, 24, col, 0xebe1cd, 130, 'spark');
           break;
         }
 
         case 'keystone_proc': {
-          const col = Number.parseInt(ev.colorHex.replace('#', ''), 16) || 0xf0c75e;
-          this.spawnFloatingText(`✦ ${ev.name}`, ev.x, ev.y - 42, ev.colorHex, 12, 1.15, 1.4);
+          const col = Number.parseInt(ev.colorHex.replace('#', ''), 16) || 0xd4a857;
+          this.spawnFloatingText(ev.name, ev.x, ev.y - 42, ev.colorHex, 12, 1.15, 1.4);
           this.bursts.push({
             kind: 'radial',
             x: ev.x,
@@ -1909,49 +1982,135 @@ export class GameRenderer {
         }
 
         case 'molten_explosion': {
-          if (this.sprites.vfxFirePlume) {
-            const sc = 68 / Math.max(1, this.sprites.vfxFirePlume.width);
-            for (let k = 0; k < 6; k++) {
-              const a = (k * Math.PI * 2) / 6;
-              this.spawnSpriteVfx(this.sprites.vfxFirePlume, {
-                x: ev.x + Math.cos(a) * 14,
-                y: ev.y + Math.sin(a) * 14,
-                vx: Math.cos(a) * 165,
-                vy: Math.sin(a) * 165 - 18,
-                rotation: a + Math.PI / 2,
-                startScaleX: sc * 0.58,
-                endScaleX: sc * 1.18,
-                maxAge: 0.42,
-                additive: true,
-              });
+          const elem = ev.element ?? 'fire';
+          const isDeath = elem === 'death';
+          const mainCol = isDeath ? 0x9333ea : 0xf97316;
+          const glowCol = isDeath ? 0xe9d5ff : 0xfef08a;
+          const hShape = ev.shape ?? 'circle';
+
+          if (hShape === 'beam') {
+            const ang = ev.angle ?? 0;
+            const len = ev.length ?? 280;
+            const startOff = ev.startOffset ?? 28;
+            const ux = Math.cos(ang);
+            const uy = Math.sin(ang);
+            this.bursts.push({
+              kind: 'beam',
+              x: ev.x + ux * startOff,
+              y: ev.y + uy * startOff,
+              angle: ang,
+              range: Math.max(40, len - startOff),
+              spread: Math.max(22, ev.radius * 0.72),
+              color: mainCol,
+              glow: glowCol,
+              element: elem,
+              age: 0,
+              maxAge: 0.42,
+            });
+            const steps = 6;
+            for (let s = 0; s < steps; s++) {
+              const d = startOff + ((len - startOff) * (s + 0.5)) / steps;
+              const bx = ev.x + ux * d;
+              const by = ev.y + uy * d;
+              this.spawnParticles(bx, by - 4, 6, mainCol, glowCol, 120, 'spark');
+              if (!isDeath && this.sprites.vfxFirePlume) {
+                const sc = 56 / Math.max(1, this.sprites.vfxFirePlume.width);
+                this.spawnSpriteVfx(this.sprites.vfxFirePlume, {
+                  x: bx,
+                  y: by,
+                  vx: ux * 45,
+                  vy: uy * 45 - 14,
+                  rotation: ang + Math.PI / 2,
+                  startScaleX: sc * 0.55,
+                  endScaleX: sc * 1.05,
+                  maxAge: 0.36,
+                  additive: true,
+                });
+              }
             }
+          } else if (hShape === 'donut' || hShape === 'safe_nova') {
+            // Detonate strictly along the lethal outer ring — NEVER fill the safe center with orange fire!
+            const ringR = ((ev.innerRadius ?? ev.radius * 0.52) + ev.radius) * 0.5;
+            const nodeCount = 10;
+            for (let k = 0; k < nodeCount; k++) {
+              const a = (k * Math.PI * 2) / nodeCount;
+              const rx = ev.x + Math.cos(a) * ringR;
+              const ry = ev.y + Math.sin(a) * ringR;
+              this.spawnParticles(rx, ry - 4, 5, mainCol, glowCol, 130, 'spark');
+              const plumeTex = isDeath ? this.sprites.vfxDeathSkull : this.sprites.vfxFirePlume;
+              if (plumeTex) {
+                const sc = 52 / Math.max(1, plumeTex.width);
+                this.spawnSpriteVfx(plumeTex, {
+                  x: rx,
+                  y: ry,
+                  vx: Math.cos(a) * 55,
+                  vy: Math.sin(a) * 55 - 16,
+                  rotation: isDeath ? 0 : a + Math.PI / 2,
+                  startScaleX: sc * 0.52,
+                  endScaleX: sc * 1.08,
+                  maxAge: 0.42,
+                  additive: !isDeath,
+                });
+              }
+            }
+            this.bursts.push({
+              kind: 'shield_break',
+              x: ev.x,
+              y: ev.y,
+              angle: 0,
+              range: ev.radius,
+              spread: 0,
+              color: mainCol,
+              glow: glowCol,
+              element: elem,
+              age: 0,
+              maxAge: 0.46,
+            });
+          } else {
+            if (this.sprites.vfxFirePlume && !isDeath) {
+              const sc = 68 / Math.max(1, this.sprites.vfxFirePlume.width);
+              for (let k = 0; k < 6; k++) {
+                const a = (k * Math.PI * 2) / 6;
+                this.spawnSpriteVfx(this.sprites.vfxFirePlume, {
+                  x: ev.x + Math.cos(a) * 14,
+                  y: ev.y + Math.sin(a) * 14,
+                  vx: Math.cos(a) * 165,
+                  vy: Math.sin(a) * 165 - 18,
+                  rotation: a + Math.PI / 2,
+                  startScaleX: sc * 0.58,
+                  endScaleX: sc * 1.18,
+                  maxAge: 0.42,
+                  additive: true,
+                });
+              }
+            }
+            this.bursts.push({
+              kind: 'radial',
+              x: ev.x,
+              y: ev.y,
+              angle: 0,
+              range: ev.radius,
+              spread: 0,
+              color: mainCol,
+              glow: glowCol,
+              element: elem,
+              age: 0,
+              maxAge: 0.45,
+            });
+            this.spawnParticles(ev.x, ev.y - 6, 26, mainCol, glowCol, 165, 'spark');
           }
-          this.bursts.push({
-            kind: 'radial',
-            x: ev.x,
-            y: ev.y,
-            angle: 0,
-            range: ev.radius,
-            spread: 0,
-            color: 0xf97316,
-            glow: 0xfef08a,
-            element: 'fire',
-            age: 0,
-            maxAge: 0.45,
-          });
-          this.spawnParticles(ev.x, ev.y - 6, 26, 0xf97316, 0xfef08a, 165, 'spark');
           if (this.enableShake) this.triggerShake(4.8, 0.2);
           break;
         }
 
         case 'ring_swapped': {
-          this.spawnFloatingText(`✦ ${ev.label}`, ev.x, ev.y - 36, '#F0C75E', 10, 0.95, 1.2);
-          this.spawnParticles(ev.x, ev.y - 8, 8, 0xf0c75e, 0xfef9c3, 65, 'spark');
+          this.spawnFloatingText(ev.label, ev.x, ev.y - 36, '#D4A857', 10, 0.95, 1.2);
+          this.spawnParticles(ev.x, ev.y - 8, 8, 0xd4a857, 0xebe1cd, 65, 'spark');
           break;
         }
 
         case 'waygate_opened': {
-          this.spawnFloatingText('✦ CRACKED WAYGATE OPENED! ✦', ev.x, ev.y - 44, '#38BDF8', 12, 1.8, 1.3);
+          this.spawnFloatingText('CRACKED WAYGATE OPENED', ev.x, ev.y - 44, '#7BA7CF', 12, 1.8, 1.3);
           this.bursts.push({
             kind: 'radial',
             x: ev.x,
@@ -2504,11 +2663,21 @@ export class GameRenderer {
         g.lineTo(ap.targetX, ap.targetY);
         g.stroke({ color: col, width: 1.4, alpha: alphaStroke * 0.55 });
       } else if (ap.shape === 'tile_wall') {
-        const tx = Math.floor(ap.targetX / 32) * 32;
-        const ty = Math.floor(ap.targetY / 32) * 32;
-        g.rect(tx + 2, ty + 2, 28, 28);
-        g.fill({ color: col, alpha: alphaFill + 0.1 });
-        g.stroke({ color: col, width: 2, alpha: alphaStroke });
+        // Preview all 3 tiles of the M5.0B perpendicular corridor barricade!
+        const ts = 32;
+        const cx = Math.floor(ap.targetX / ts) * ts + ts * 0.5;
+        const cy = Math.floor(ap.targetY / ts) * ts + ts * 0.5;
+        const wallAngle = Math.atan2(cy - p.y, cx - p.x);
+        const perpX = Math.abs(Math.cos(wallAngle)) >= Math.abs(Math.sin(wallAngle)) ? 0 : ts;
+        const perpY = Math.abs(Math.cos(wallAngle)) >= Math.abs(Math.sin(wallAngle)) ? ts : 0;
+        for (const sign of [-1, 0, 1] as const) {
+          const fx = cx + perpX * sign;
+          const fy = cy + perpY * sign;
+          if (sign !== 0 && Math.hypot(fx - p.x, fy - p.y) <= p.radius + ts * 0.6) continue;
+          g.rect(fx - ts * 0.5 + 2, fy - ts * 0.5 + 2, 28, 28);
+          g.fill({ color: col, alpha: sign === 0 ? alphaFill + 0.12 : alphaFill + 0.04 });
+          g.stroke({ color: col, width: sign === 0 ? 2 : 1.5, alpha: alphaStroke });
+        }
       } else {
         const ex = p.x + Math.cos(ap.angle) * ap.range;
         const ey = p.y + Math.sin(ap.angle) * ap.range;
@@ -2578,7 +2747,14 @@ export class GameRenderer {
       (pScale / hitSquash) * breathScaleY * castStretch,
     );
     this.playerSprite.rotation = strideTilt + attackTilt;
-    this.playerSprite.tint = p.hitFlashTimer > 0 ? 0xff7777 : p.invulnTimer > 0 ? 0xfef08a : 0xffffff;
+    this.playerSprite.tint =
+      p.hitFlashTimer > 0
+        ? p.hitFlashMana
+          ? 0x60a5fa
+          : 0xff7777
+        : p.invulnTimer > 0
+          ? 0xfef08a
+          : 0xffffff;
     this.playerSprite.alpha = p.equipment.ring === 'stealth_ring' ? 0.52 : 1;
 
     // Periodic status-ailment particle emission on player & monsters
@@ -2798,8 +2974,10 @@ export class GameRenderer {
                               : (this.sprites.propShrineHeal ?? this.sprites.tileBlessingShrine ?? this.sprites.tileFloor);
         const sprite = new Sprite(propTex);
         sprite.anchor.set(0.5, prop.kind === 'abyssal_sigil' ? 0.5 : 0.78);
+        const flameGfx = new Graphics();
         container.addChild(aura);
         container.addChild(sprite);
+        container.addChild(flameGfx);
         let promptText: Text | undefined;
         if (prop.kind !== 'barrel') {
           promptText = new Text({
@@ -2840,7 +3018,7 @@ export class GameRenderer {
           container.addChild(promptText);
         }
         this.ySortedLayer.addChild(container);
-        entry = { container, sprite, aura, promptText };
+        entry = { container, sprite, aura, flameGfx, promptText };
         this.propSprites.set(prop.id, entry);
       }
 
@@ -2901,17 +3079,21 @@ export class GameRenderer {
 
       const ag = entry.aura;
       ag.clear();
+      entry.flameGfx.clear();
       ag.ellipse(0, 5, prop.kind === 'barrel' || prop.kind === 'oil_cask' ? 14 : 19, prop.kind === 'barrel' || prop.kind === 'oil_cask' ? 6 : 8);
       ag.fill({ color: 0x07050a, alpha: 0.52 });
 
-      // Lit Floor -2 Crypt Brazier emits a gleaming 190px Golden Sanctuary circle stripping -20% enemy resist!
+      // Lit Floor -2 Crypt Brazier emits a gleaming 190px Golden Sanctuary circle stripping -20% enemy resist + foreground flame!
       if (prop.kind === 'crypt_brazier' && prop.state === 'used') {
-        const pulse = 0.72 + Math.sin(sim.elapsedTime * 5 + prop.id) * 0.22;
+        const pulse = 0.78 + Math.sin(sim.elapsedTime * 5 + prop.id) * 0.2;
         ag.circle(0, 0, 190);
-        ag.fill({ color: 0xfacc15, alpha: 0.06 * pulse });
-        ag.stroke({ color: 0xfef08a, width: 1.8, alpha: 0.5 * pulse });
-        ag.circle(0, -18, 12 * pulse);
-        ag.fill({ color: 0xf97316, alpha: 0.45 });
+        ag.fill({ color: 0xd4a857, alpha: 0.06 * pulse });
+        ag.stroke({ color: 0xe6be63, width: 1.8, alpha: 0.52 * pulse });
+        // Render flickering golden flame IN FRONT of the brazier basin!
+        entry.flameGfx.circle(0, -28, 13 * pulse);
+        entry.flameGfx.fill({ color: 0xe87b24, alpha: 0.36 * pulse });
+        entry.flameGfx.circle(Math.sin(sim.elapsedTime * 12 + prop.id) * 1.4, -30, 7 * pulse);
+        entry.flameGfx.fill({ color: 0xfef08a, alpha: 0.72 * pulse });
       }
 
       if (prop.kind === 'abyssal_sigil') {
@@ -3175,15 +3357,19 @@ export class GameRenderer {
         offsetX = Math.cos(m.telegraph.angle) * recoil + tremor;
         offsetY = Math.sin(m.telegraph.angle) * recoil;
       } else if (m.attackAnimTimer && m.attackAnimTimer > 0 && m.attackAngle !== undefined) {
-        // Beat 2: Snappy forward strike lunge on release!
+        // Beat 2: Snappy forward strike lunge normalized to exact attackAnimTimer duration (zero 0.1s stall!)
         const mLunge =
-          Math.sin(Math.min(1, m.attackAnimTimer / (m.isBoss ? 0.45 : 0.25)) * Math.PI) *
+          Math.sin(Math.min(1, m.attackAnimTimer / (m.isBoss ? 0.55 : 0.3)) * Math.PI) *
           (m.isBoss ? 10 : 6);
         offsetX = Math.cos(m.attackAngle) * mLunge;
         offsetY = Math.sin(m.attackAngle) * mLunge;
       }
 
-      const targetHeight = m.isBoss ? 118 : m.radius >= 23 ? 78 : m.radius >= 18 ? 58 : 46;
+      const mDef = getMonsterDef(m.defId);
+      const baseHeight = m.isBoss
+        ? 118
+        : Math.max(46, Math.min(84, Math.round(mDef.spriteSize * 0.94)));
+      const targetHeight = !m.isBoss && m.eliteAffix ? Math.round(baseHeight * 1.12) : baseHeight;
       const mScale = targetHeight / Math.max(1, entry.sprite.texture.height);
       const hitPunch = m.hitFlashTimer > 0 ? 1.13 : m.telegraph ? 1 + telegraphProg * 0.08 : 1.0;
       entry.container.x = m.x + offsetX;
@@ -3289,7 +3475,11 @@ export class GameRenderer {
       // Classic Tibia overhead HP bar + accurately aligned red target-lock square (ZERO HP-bar collision!)
       const bar = entry.hpBar;
       bar.clear();
-      if (isInvis) continue;
+      if (isInvis) {
+        if (entry.eliteLabel) entry.eliteLabel.visible = false;
+        continue;
+      }
+      if (entry.eliteLabel) entry.eliteLabel.visible = true;
 
       const boxW = Math.max(m.radius + 7, targetHeight * 0.36);
       const boxTop = -Math.round(targetHeight * 0.72) - 4;
@@ -3365,38 +3555,63 @@ export class GameRenderer {
 
     const torchOuterCol =
       sim.floor.biome === 'caldera'
-        ? 0xd94c1a
+        ? 0xe8581a
         : sim.floor.biome === 'sanctum'
-          ? 0x8f56b3
+          ? 0x9b59c7
           : sim.floor.biome === 'necropolis'
-            ? 0xd48632
+            ? 0x4ca896
             : 0xd96b27;
     const torchCoreCol =
-      sim.floor.biome === 'sanctum' ? 0xe6c16c : 0xffcb78;
+      sim.floor.biome === 'sanctum'
+        ? 0xe6c16c
+        : sim.floor.biome === 'necropolis'
+          ? 0xa7f3d0
+          : 0xffcb78;
+    const flameOuterCol =
+      sim.floor.biome === 'necropolis'
+        ? 0x2d8a7a
+        : sim.floor.biome === 'sanctum'
+          ? 0x8b46b5
+          : 0xc85319;
+    const flameCoreCol =
+      sim.floor.biome === 'necropolis'
+        ? 0xa7f3d0
+        : sim.floor.biome === 'sanctum'
+          ? 0xe9d5ff
+          : 0xf2a649;
 
     // Subtle warm lantern rim wash around hero on damp flagstones
     const hasHeroLux = hasStatus(sim.player.statuses, 'light');
     drawSoftGlow(p.x, p.y + 4, hasHeroLux ? 185 : 112, 0xe8b96e, hasHeroLux ? 0.22 : 0.12);
 
-    // Subtle colored ground wash beneath active shrines & cursed chests
+    // Subtle colored ground wash beneath active shrines, cursed chests, waygates, sigils & lit crypt braziers
     for (const pr of sim.props) {
-      if (pr.kind === 'barrel' || pr.state !== 'intact') continue;
+      if (pr.kind === 'barrel') continue;
+      if (pr.kind === 'crypt_brazier' && pr.state === 'used') {
+        const flick = 1 + Math.sin(sim.elapsedTime * 7.5 + pr.id) * 0.06;
+        drawSoftGlow(pr.x, pr.y + 2, 195 * flick, 0xd4a857, 0.32 * flick);
+        drawSoftGlow(pr.x, pr.y - 12, 62 * flick, 0xfef08a, 0.34 * flick);
+        continue;
+      }
+      if (pr.state !== 'intact') continue;
       const pCol =
-        pr.kind === 'shrine_mana'
-          ? 0x6298b8
+        pr.kind === 'shrine_mana' || pr.kind === 'waygate'
+          ? 0x38bdf8
           : pr.kind === 'shrine_heal'
             ? 0x64ad7e
-            : pr.kind === 'cursed_chest'
+            : pr.kind === 'cursed_chest' || pr.kind === 'boss_bell'
               ? 0xc4362c
-              : pr.kind === 'tombstone'
-                ? 0x7ba7cf
-                : 0xd96b27;
-      drawSoftGlow(pr.x, pr.y + 2, 74, pCol, 0.24);
+              : pr.kind === 'abyssal_sigil'
+                ? 0xa855f7
+                : pr.kind === 'tombstone'
+                  ? 0x7ba7cf
+                  : 0xd96b27;
+      drawSoftGlow(pr.x, pr.y + 2, pr.kind === 'waygate' ? 92 : 74, pCol, 0.26);
     }
 
     for (const br of this.brazierEntries) {
       const flick = 1 + Math.sin(sim.elapsedTime * 8.5 + br.phase) * 0.07;
-      // Silky-smooth 2-layer warm radial Diablo II firelight pool across nearby damp flagstones
+      // Silky-smooth 2-layer biome-matched radial firelight pool across nearby damp flagstones
       drawSoftGlow(br.x, br.y + 4, 152 * flick, torchOuterCol, 0.34 * flick);
       drawSoftGlow(br.x, br.y - 4, 52 * flick, torchCoreCol, 0.32 * flick);
 
@@ -3406,9 +3621,9 @@ export class GameRenderer {
       fg.fill({ color: 0x070606, alpha: 0.62 });
       if (br.sprite) {
         fg.circle(0, -25, 13 * flick);
-        fg.fill({ color: 0xc85319, alpha: 0.22 * flick });
+        fg.fill({ color: flameOuterCol, alpha: 0.26 * flick });
         fg.circle(Math.sin(sim.elapsedTime * 13 + br.phase) * 1.1, -27, 6.2 * flick);
-        fg.fill({ color: 0xf2a649, alpha: 0.32 * flick });
+        fg.fill({ color: flameCoreCol, alpha: 0.38 * flick });
         const bsc = 40 / Math.max(1, br.sprite.texture.height);
         br.sprite.scale.set(bsc, bsc * (0.985 + Math.sin(sim.elapsedTime * 11 + br.phase) * 0.025));
       } else {
@@ -3419,11 +3634,11 @@ export class GameRenderer {
         fg.fill({ color: 0x26212e });
         fg.stroke({ color: 0x564e63, width: 1 });
         fg.ellipse(0, -6, 6 * flick, 3.2);
-        fg.fill({ color: 0xc2410c, alpha: 0.85 });
+        fg.fill({ color: flameOuterCol, alpha: 0.85 });
         fg.circle(0, -9, 4.2 * flick);
-        fg.fill({ color: 0xf59e3d, alpha: 0.9 });
+        fg.fill({ color: torchOuterCol, alpha: 0.9 });
         fg.circle(Math.sin(sim.elapsedTime * 14 + br.phase) * 1.2, -11, 2.2 * flick);
-        fg.fill({ color: 0xfef08a, alpha: 0.98 });
+        fg.fill({ color: flameCoreCol, alpha: 0.98 });
       }
     }
     for (let i = glowIdx; i < this.glowSpritePool.length; i++) {
@@ -3501,18 +3716,19 @@ export class GameRenderer {
 
   private getLootTexture(itemId: string, isGold: boolean): Texture | null {
     if (isGold) return this.sprites.lootGold;
-    if (itemId === 'cheese' || itemId === 'meat' || itemId === 'ham' || itemId === 'dragon_ham') {
-      return this.sprites.lootMeat;
-    }
-    if (itemId === 'health_potion' || itemId === 'strong_health_potion') {
-      return this.sprites.dropHpPotion;
-    }
-    if (itemId === 'mana_potion' || itemId === 'strong_mana_potion') {
-      return this.sprites.dropMpPotion;
-    }
+    if (itemId === 'cheese') return this.sprites.dropCheese ?? this.sprites.lootMeat;
+    if (itemId === 'ham') return this.sprites.dropHam ?? this.sprites.lootMeat;
+    if (itemId === 'dragon_ham') return this.sprites.dropDragonHam ?? this.sprites.lootMeat;
+    if (itemId === 'meat') return this.sprites.lootMeat;
+    if (itemId === 'strong_health_potion') return this.sprites.dropStrongHpPotion ?? this.sprites.dropHpPotion;
+    if (itemId === 'health_potion') return this.sprites.dropHpPotion;
+    if (itemId === 'strong_mana_potion') return this.sprites.dropStrongMpPotion ?? this.sprites.dropMpPotion;
+    if (itemId === 'mana_potion') return this.sprites.dropMpPotion;
     if (itemId === 'rune_death') return this.sprites.dropRuneDeath;
     if (itemId === 'rune_fireball') return this.sprites.dropRuneFire;
-    if (itemId === 'rune_barrier') return this.sprites.vfxArcaneWall;
+    if (itemId === 'rune_barrier') return this.sprites.dropRuneBarrier ?? this.sprites.lootBag;
+    if (itemId === 'rune_frost_nova') return this.sprites.dropRuneFrostNova ?? this.sprites.lootBag;
+    if (itemId === 'rune_vitality') return this.sprites.dropRuneVitality ?? this.sprites.lootBag;
     return this.sprites.lootBag;
   }
 
@@ -3777,9 +3993,17 @@ export class GameRenderer {
       const maxX = this.cameraX + halfW;
       const minY = this.cameraY - halfH;
       const maxY = this.cameraY + halfH;
+      const vyMult =
+        sim.floor.biome === 'caldera'
+          ? 2.15
+          : sim.floor.biome === 'necropolis'
+            ? -0.35
+            : sim.floor.biome === 'sanctum'
+              ? 0.72
+              : 0.9;
       for (const m of this.ambientMotes) {
-        m.x += (m.vx + Math.sin(sim.elapsedTime * 1.2 + m.phase) * 5) * dt;
-        m.y += m.vy * dt;
+        m.x += (m.vx + Math.sin(sim.elapsedTime * 1.2 + m.phase) * (sim.floor.biome === 'necropolis' ? 9 : 5)) * dt;
+        m.y += m.vy * vyMult * dt;
         if (m.y < minY) m.y = maxY - Math.random() * 18;
         if (m.y > maxY) m.y = minY + Math.random() * 18;
         if (m.x < minX) m.x = maxX - Math.random() * 18;
@@ -4027,10 +4251,19 @@ export class GameRenderer {
     ctx.globalCompositeOperation = 'source-over';
     ctx.clearRect(0, 0, lw, lh);
 
-    // Base ambient dungeon darkness (+ Seal of Pitch Black deep cathedral darkness!)
+    // Base biome-tinted ambient dungeon darkness (+ Seal of Pitch Black deep cathedral darkness!)
     const sealMods = computeSealModifiers(sim.activeSeals);
-    const effectiveDarkness = Math.min(0.92, sim.floor.ambientDarkness + 0.08 + sealMods.darknessBonus);
-    ctx.fillStyle = `rgba(9, 8, 7, ${effectiveDarkness})`;
+    const biomeDarkAdj = sim.floor.biome === 'caldera' ? -0.05 : 0.06;
+    const effectiveDarkness = Math.min(0.92, Math.max(0.28, sim.floor.ambientDarkness + biomeDarkAdj + sealMods.darknessBonus));
+    const darkRgb =
+      sim.floor.biome === 'necropolis'
+        ? '6, 13, 18'
+        : sim.floor.biome === 'caldera'
+          ? '18, 8, 6'
+          : sim.floor.biome === 'sanctum'
+            ? '12, 6, 18'
+            : '8, 11, 14';
+    ctx.fillStyle = `rgba(${darkRgb}, ${effectiveDarkness})`;
     ctx.fillRect(0, 0, lw, lh);
 
     // Cut soft warm radial pools for player lantern (+ utevo lux!) and wall torches
@@ -4070,11 +4303,34 @@ export class GameRenderer {
       ctx.fill();
     }
 
+    // Dynamic light pools for lit Floor -2 Crypt Braziers, Cracked Waygates & Abyssal Sigils!
+    for (const pr of sim.props) {
+      let worldRad = 0;
+      if (pr.kind === 'crypt_brazier' && pr.state === 'used') {
+        worldRad = 215 * (1 + Math.sin(sim.elapsedTime * 7 + pr.id) * 0.05);
+      } else if (pr.kind === 'waygate' && pr.state === 'intact') {
+        worldRad = 128;
+      } else if (pr.kind === 'abyssal_sigil') {
+        worldRad = 96;
+      }
+      if (worldRad <= 0) continue;
+      const pl2 = worldToLight(pr.x, pr.y);
+      const rad = worldRad * this.zoom * this.lightScale;
+      if (pl2.x + rad < 0 || pl2.x - rad > lw || pl2.y + rad < 0 || pl2.y - rad > lh) continue;
+      const g2 = ctx.createRadialGradient(pl2.x, pl2.y, rad * 0.12, pl2.x, pl2.y, rad);
+      g2.addColorStop(0, 'rgba(0,0,0,0.96)');
+      g2.addColorStop(1, 'rgba(0,0,0,0)');
+      ctx.fillStyle = g2;
+      ctx.beginPath();
+      ctx.arc(pl2.x, pl2.y, rad, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
     // Subtle Diablo II radial edge vignette deepening screen corners while keeping combat center razor-clear
     ctx.globalCompositeOperation = 'source-over';
     const vig = ctx.createRadialGradient(lw * 0.5, lh * 0.5, Math.min(lw, lh) * 0.34, lw * 0.5, lh * 0.5, Math.max(lw, lh) * 0.72);
-    vig.addColorStop(0, 'rgba(9, 8, 7, 0)');
-    vig.addColorStop(1, 'rgba(9, 8, 7, 0.32)');
+    vig.addColorStop(0, `rgba(${darkRgb}, 0)`);
+    vig.addColorStop(1, `rgba(${darkRgb}, 0.32)`);
     ctx.fillStyle = vig;
     ctx.fillRect(0, 0, lw, lh);
 

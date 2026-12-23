@@ -182,7 +182,7 @@ export const FLOORS: FloorDef[] = [
           { monsterId: 'venom_wyvern', weight: 38 },
           { monsterId: 'dragon', weight: 20 },
         ],
-        announcement: 'Molten heat radiates from the basalt — Frost Nova Runes shatter Fire-immunes!',
+        announcement: 'Molten heat radiates from the basalt — Frost Nova Runes shatter Fire-resistant foes!',
       },
       {
         startTime: 40,

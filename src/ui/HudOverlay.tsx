@@ -383,7 +383,7 @@ export function HudOverlay({
                       ? heroName
                       : `${heroName} • ${
                           hud.isPromoted
-                            ? `★ ${getVocationDef(hud.vocationId).promotedName}`
+                            ? getVocationDef(hud.vocationId).promotedName
                             : getVocationDef(hud.vocationId).name
                         }`}
                   </span>
@@ -460,7 +460,7 @@ export function HudOverlay({
                     }}
                     title="Blood Pact Frenzy active: +35% attack speed & 20% life leech until healed above 65% HP"
                   >
-                    ✦ BLOOD FRENZY
+                    BLOOD FRENZY
                   </span>
                 )}
                 {hud.shieldedHitsThisCycle > hud.stats.maxShieldTargets && (
@@ -610,7 +610,7 @@ export function HudOverlay({
                   boxShadow: '0 2px 10px rgba(0,0,0,0.82)',
                 }}
               >
-                ✦ {hud.gauntlet.isOfficial ? 'DAILY GAUNTLET' : 'GAUNTLET PRACTICE'} •{' '}
+                {hud.gauntlet.isOfficial ? 'DAILY GAUNTLET' : 'GAUNTLET PRACTICE'} •{' '}
                 {hud.gauntlet.score.toLocaleString()} PTS
                 {hud.gauntlet.tier !== 'none' ? ` • ${hud.gauntlet.tier.toUpperCase()}` : ''}
               </div>
@@ -637,7 +637,7 @@ export function HudOverlay({
                         cursor: 'help',
                       }}
                     >
-                      ✦ {seal.shortLabel}
+                      {seal.shortLabel}
                     </span>
                   );
                 })}
@@ -650,25 +650,181 @@ export function HudOverlay({
                   <span
                     key={im.slot}
                     title={`Active Temple Forge Imbuement (${im.slot.toUpperCase()}): ${im.name} ${im.roman}`}
+                    style={{
+                      fontSize: '9px',
+                      fontWeight: 700,
+                      letterSpacing: '0.6px',
+                      padding: '2px 7px',
+                      borderRadius: '2px',
+                      background: 'rgba(16, 13, 11, 0.94)',
+                      border: `1px solid ${im.colorHex}`,
+                      color: im.colorHex,
+                      boxShadow: '0 2px 6px rgba(0,0,0,0.65)',
+                      cursor: 'help',
+                      display: 'inline-flex',
+                      alignItems: 'center',
+                      gap: '4px',
+                    }}
+                  >
+                    <AnvilIcon size={9} color={im.colorHex} />
+                    {im.shortTag} {im.roman}
+                  </span>
+                ))}
+              </div>
+            )}
+
+            {/* In-Flow Raid Boss HP Bar (stacks cleanly below Floor/Seals/Imbuements with ZERO overlap!) */}
+            {hud.bossSpawned && !hud.bossDefeated && hud.bossMaxHp > 0 && hud.phase === 'playing' && (
+              <div
+                style={{
+                  width: isPortrait ? 'min(88vw, 320px)' : 'min(88vw, 410px)',
+                  pointerEvents: 'none',
+                  marginTop: '2px',
+                }}
+              >
+                <div
+                  className="rpg-gold-frame"
+                  style={{
+                    padding: isCompactViewport ? '5px 9px' : '7px 13px',
+                    backgroundColor: hud.bossPhase === 2 ? 'rgba(34, 10, 11, 0.96)' : 'rgba(18, 13, 11, 0.95)',
+                    boxShadow:
+                      hud.bossPhase === 2
+                        ? '0 0 22px rgba(200, 56, 46, 0.5)'
+                        : '0 6px 20px rgba(0, 0, 0, 0.72)',
+                    position: 'relative',
+                    display: 'flex',
+                    alignItems: 'center',
+                    gap: isCompactViewport ? '8px' : '11px',
+                  }}
+                >
+                  <BaroqueCorners size={9} />
+                  {hud.bossDefId && (
+                    <div
+                      className="rpg-well"
                       style={{
-                        fontSize: '8.5px',
-                        fontWeight: 700,
-                        letterSpacing: '0.6px',
-                        padding: '2px 7px',
-                        borderRadius: '4px',
-                        background: 'rgba(18, 12, 26, 0.92)',
-                        border: `1px solid ${im.colorHex}`,
-                        color: im.colorHex,
-                        boxShadow: '0 2px 6px rgba(0,0,0,0.65)',
-                        cursor: 'help',
-                        display: 'inline-flex',
-                        alignItems: 'center',
-                        gap: '4px',
+                        width: isCompactViewport ? '34px' : '44px',
+                        height: isCompactViewport ? '34px' : '44px',
+                        flexShrink: 0,
+                        display: 'grid',
+                        placeItems: 'center',
+                        borderColor: hud.bossPhase === 2 ? '#c84b3e' : '#9e7840',
+                        background: 'radial-gradient(circle, rgba(127,29,29,0.5) 0%, #0d0b0a 85%)',
                       }}
                     >
-                      <AnvilIcon size={9} color={im.colorHex} />
-                      {im.shortTag} {im.roman}
-                    </span>
+                      <img
+                        src={`/assets/sprites/${hud.bossDefId}.png`}
+                        alt={hud.bossName}
+                        style={{ width: isCompactViewport ? '28px' : '38px', height: isCompactViewport ? '28px' : '38px', objectFit: 'contain' }}
+                      />
+                    </div>
+                  )}
+                  <div style={{ flex: 1, minWidth: 0 }}>
+                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '3px', gap: '6px', flexWrap: 'wrap' }}>
+                      <span
+                        style={{
+                          display: 'inline-flex',
+                          alignItems: 'center',
+                          gap: '5px',
+                          fontFamily: 'var(--font-title)',
+                          fontSize: isCompactViewport ? '11px' : '13px',
+                          fontWeight: 700,
+                          letterSpacing: '0.6px',
+                          color: hud.bossPhase === 2 ? '#f0a69e' : '#de786d',
+                        }}
+                      >
+                        <SkullIcon size={11} color="#c84b3e" />
+                        {hud.bossName}
+                        {hud.bossPhase === 2 && (
+                          <span
+                            style={{
+                              fontFamily: 'var(--font-ui)',
+                              fontSize: '9px',
+                              padding: '1px 5px',
+                              background: hud.bossPhaseInvuln ? '#785016' : '#8c231e',
+                              border: `1px solid ${hud.bossPhaseInvuln ? '#d4a857' : '#de786d'}`,
+                              color: '#f5ebd6',
+                              letterSpacing: '0.4px',
+                            }}
+                          >
+                            {hud.bossPhaseInvuln ? 'INVULNERABLE' : 'PHASE II'}
+                          </span>
+                        )}
+                      </span>
+                      <span style={{ fontSize: '10px', color: '#ebe1cd', fontWeight: 700 }}>
+                        {hud.bossHp} / {hud.bossMaxHp}
+                      </span>
+                    </div>
+                    <div className="rpg-bar-track" style={{ height: isCompactViewport ? '8px' : '11px', position: 'relative' }}>
+                      <div
+                        style={{
+                          width: `${Math.max(0, (hud.bossHp / hud.bossMaxHp) * 100)}%`,
+                          height: '100%',
+                          background:
+                            hud.bossPhase === 2
+                              ? 'linear-gradient(90deg, #7f1d1d, #dc2626, #e6c16c)'
+                              : 'linear-gradient(90deg, #7f1d1d, #b8332a, #de8747)',
+                          transition: 'width 120ms linear',
+                        }}
+                      />
+                      <div
+                        style={{
+                          position: 'absolute',
+                          left: '50%',
+                          top: 0,
+                          bottom: 0,
+                          width: '2px',
+                          background: '#d4a857',
+                          opacity: 0.85,
+                        }}
+                      />
+                    </div>
+                  </div>
+                </div>
+              </div>
+            )}
+
+            {/* In-Flow Compact Touch Combat Toast Strip (never collides with Boss Bar!) */}
+            {touchControlsActive && isCompactViewport && serverLog.length > 0 && (
+              <div
+                style={{
+                  width: 'min(88vw, 330px)',
+                  display: 'flex',
+                  flexDirection: 'column',
+                  alignItems: 'center',
+                  gap: '2px',
+                  pointerEvents: 'none',
+                  marginTop: '1px',
+                }}
+              >
+                {serverLog.slice(-2).map((line) => (
+                  <div
+                    key={line.id}
+                    style={{
+                      background: 'rgba(11, 9, 8, 0.84)',
+                      border: `1px solid ${
+                        line.tone === 'loot'
+                          ? 'rgba(212, 168, 87, 0.55)'
+                          : line.tone === 'raid' || line.tone === 'danger'
+                            ? 'rgba(200, 75, 62, 0.65)'
+                            : 'rgba(120, 104, 84, 0.4)'
+                      }`,
+                      padding: '2px 8px',
+                      fontSize: '10px',
+                      color:
+                        line.tone === 'loot'
+                          ? 'var(--log-loot)'
+                          : line.tone === 'raid' || line.tone === 'danger'
+                            ? 'var(--log-raid)'
+                            : '#e6dcc8',
+                      textShadow: '1px 1px 2px #000',
+                      maxWidth: '100%',
+                      whiteSpace: 'nowrap',
+                      overflow: 'hidden',
+                      textOverflow: 'ellipsis',
+                    }}
+                  >
+                    {line.text}
+                  </div>
                 ))}
               </div>
             )}
@@ -741,10 +897,10 @@ export function HudOverlay({
                 style={{
                   width: '295px',
                   padding: '10px 12px',
-                  backgroundColor: 'rgba(15, 11, 21, 0.98)',
+                  backgroundColor: 'rgba(14, 12, 10, 0.98)',
                   fontFamily: 'var(--font-ui)',
                   fontSize: '12px',
-                  color: '#e2dce9',
+                  color: '#ebe1cd',
                   lineHeight: 1.4,
                   boxShadow: '0 10px 28px rgba(0,0,0,0.85)',
                 }}
@@ -1017,11 +1173,11 @@ export function HudOverlay({
                   <>
                     {/* Clean 6-Slot Visual Paper-Doll (matching Temple 1:1!) */}
                     <div>
-                      <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '11px', fontWeight: 700, color: '#d4cedb', marginBottom: '4px' }}>
+                      <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '11px', fontWeight: 700, color: '#d4c6ae', marginBottom: '4px' }}>
                         <span>EQUIPMENT</span>
                         <span
-                          style={{ color: '#f3d078', cursor: 'help' }}
-                          title="ARM reduces incoming physical hit damage; DEF determines Shield block strength against up to 2 surrounding attackers (3 for Elite Knight)."
+                          style={{ color: '#e6c16c', cursor: 'help' }}
+                          title={`ARM reduces incoming physical hit damage; DEF determines Shield block strength against up to ${hud.stats.maxShieldTargets} surrounding attackers per cycle.`}
                         >
                           ARM {hud.stats.armor} • DEF {hud.stats.shieldDef}
                         </span>
@@ -1035,7 +1191,7 @@ export function HudOverlay({
                               key={slot}
                               className="rpg-slot"
                               onMouseEnter={(e) =>
-                                def && setHoveredItem({ def, isFromBag: false, topPx: e.currentTarget.offsetTop })
+                                def && setHoveredItem({ def, isFromBag: false, topPx: e.currentTarget.getBoundingClientRect().top })
                               }
                               onMouseLeave={() => setHoveredItem(null)}
                               style={{
@@ -1083,7 +1239,7 @@ export function HudOverlay({
                                       type="button"
                                       onClick={() => onEquipFromBackpack(stack.itemId)}
                                       onMouseEnter={(e) =>
-                                        setHoveredItem({ def, isFromBag: true, topPx: e.currentTarget.offsetTop + 180 })
+                                        setHoveredItem({ def, isFromBag: true, topPx: e.currentTarget.getBoundingClientRect().top })
                                       }
                                       onMouseLeave={() => setHoveredItem(null)}
                                       style={{
@@ -1128,7 +1284,7 @@ export function HudOverlay({
                                 <div
                                   key={stack.itemId}
                                   onMouseEnter={(e) =>
-                                    setHoveredItem({ def, isFromBag: true, topPx: e.currentTarget.offsetTop + 210 })
+                                    setHoveredItem({ def, isFromBag: true, topPx: e.currentTarget.getBoundingClientRect().top })
                                   }
                                   onMouseLeave={() => setHoveredItem(null)}
                                   style={{
@@ -1272,8 +1428,8 @@ export function HudOverlay({
                                 marginBottom: '2px',
                               }}
                             >
-                              <span>{isKs ? `✦ ${def?.name ?? uid}` : (def?.name ?? uid)}</span>
-                              <span style={{ color: '#f0c75e' }}>{isKs ? 'KEYSTONE' : '★'.repeat(count)}</span>
+                              <span>{def?.name ?? uid}</span>
+                              <span style={{ color: '#d4a857' }}>{isKs ? 'KEYSTONE' : `${count}×`}</span>
                             </div>
                           );
                         })}
@@ -1285,56 +1441,6 @@ export function HudOverlay({
             )}
           </div>
         </div>
-
-        {/* COMPACT TOUCH COMBAT TOAST STRIP (Replaces Hidden Chronicle on Mobile so Elites/Loot/Shield Breaks stay visible!) */}
-        {touchControlsActive && isCompactViewport && serverLog.length > 0 && (
-          <div
-            style={{
-              position: 'fixed',
-              top: isPortrait ? 'max(114px, calc(env(safe-area-inset-top) + 108px))' : '46px',
-              left: '50%',
-              transform: 'translateX(-50%)',
-              width: 'min(90vw, 340px)',
-              display: 'flex',
-              flexDirection: 'column',
-              alignItems: 'center',
-              gap: '3px',
-              pointerEvents: 'none',
-              zIndex: 19,
-            }}
-          >
-            {serverLog.slice(-2).map((line) => (
-              <div
-                key={line.id}
-                style={{
-                  background: 'rgba(11, 9, 10, 0.82)',
-                  border: `1px solid ${
-                    line.tone === 'loot'
-                      ? 'rgba(240,199,94,0.6)'
-                      : line.tone === 'raid' || line.tone === 'danger'
-                        ? 'rgba(239,68,68,0.65)'
-                        : 'rgba(120,104,84,0.4)'
-                  }`,
-                  padding: '2px 8px',
-                  fontSize: '10.5px',
-                  color:
-                    line.tone === 'loot'
-                      ? 'var(--log-loot)'
-                      : line.tone === 'raid' || line.tone === 'danger'
-                        ? 'var(--log-raid)'
-                        : '#e6dcc8',
-                  textShadow: '1px 1px 2px #000',
-                  maxWidth: '100%',
-                  whiteSpace: 'nowrap',
-                  overflow: 'hidden',
-                  textOverflow: 'ellipsis',
-                }}
-              >
-                {line.text}
-              </div>
-            ))}
-          </div>
-        )}
 
         {/* BOTTOM-LEFT: Auto-Scrolling Translucent Combat Chronicle + Enter-Toggle Chat Input */}
         {!(touchControlsActive && isCompactViewport) && (
@@ -1429,124 +1535,6 @@ export function HudOverlay({
         )}
       </div>
 
-      {/* Independent Centered Raid Boss HP Bar (never squeezes Top-Left / Top-Right on Portrait or Landscape!) */}
-      {hud.bossSpawned && !hud.bossDefeated && hud.bossMaxHp > 0 && hud.phase === 'playing' && (
-        <div
-          style={{
-            position: 'fixed',
-            top: isPortrait
-              ? 'max(132px, calc(env(safe-area-inset-top) + 124px))'
-              : isCompactViewport
-                ? 'max(58px, calc(env(safe-area-inset-top) + 52px))'
-                : '82px',
-            left: '50%',
-            transform: 'translateX(-50%)',
-            zIndex: 17,
-            pointerEvents: 'none',
-            width: isPortrait ? 'min(92vw, 356px)' : 'min(90vw, 420px)',
-          }}
-        >
-          <div
-            className="rpg-gold-frame"
-            style={{
-              padding: isCompactViewport ? '6px 10px' : '8px 14px',
-              backgroundColor: hud.bossPhase === 2 ? 'rgba(34, 10, 14, 0.96)' : 'rgba(20, 12, 16, 0.95)',
-              boxShadow:
-                hud.bossPhase === 2
-                  ? '0 0 24px rgba(239, 68, 68, 0.55)'
-                  : '0 6px 20px rgba(0, 0, 0, 0.72)',
-              position: 'relative',
-              display: 'flex',
-              alignItems: 'center',
-              gap: isCompactViewport ? '8px' : '12px',
-            }}
-          >
-            <BaroqueCorners size={9} />
-            {hud.bossDefId && (
-              <div
-                className="rpg-well"
-                style={{
-                  width: isCompactViewport ? '36px' : '48px',
-                  height: isCompactViewport ? '36px' : '48px',
-                  flexShrink: 0,
-                  display: 'grid',
-                  placeItems: 'center',
-                  borderColor: hud.bossPhase === 2 ? '#ef4444' : '#c89b3c',
-                  background: 'radial-gradient(circle, rgba(127,29,29,0.55) 0%, #0d0911 85%)',
-                }}
-              >
-                <img
-                  src={`/assets/sprites/${hud.bossDefId}.png`}
-                  alt={hud.bossName}
-                  style={{ width: isCompactViewport ? '30px' : '42px', height: isCompactViewport ? '30px' : '42px', objectFit: 'contain' }}
-                />
-              </div>
-            )}
-            <div style={{ flex: 1, minWidth: 0 }}>
-              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '4px', gap: '6px', flexWrap: 'wrap' }}>
-                <span
-                  style={{
-                    display: 'inline-flex',
-                    alignItems: 'center',
-                    gap: '5px',
-                    fontFamily: 'var(--font-title)',
-                    fontSize: isCompactViewport ? '11px' : '13px',
-                    fontWeight: 700,
-                    letterSpacing: '0.6px',
-                    color: hud.bossPhase === 2 ? '#fca5a5' : '#ff6b6b',
-                  }}
-                >
-                  <SkullIcon size={11} color="#ff4d4d" />
-                  {hud.bossName}
-                  {hud.bossPhase === 2 && (
-                    <span
-                      style={{
-                        fontFamily: 'var(--font-ui)',
-                        fontSize: '8.5px',
-                        padding: '1px 5px',
-                        background: hud.bossPhaseInvuln ? '#854d0e' : '#991b1b',
-                        border: `1px solid ${hud.bossPhaseInvuln ? '#facc15' : '#f87171'}`,
-                        color: '#fef08a',
-                        letterSpacing: '0.4px',
-                      }}
-                    >
-                      {hud.bossPhaseInvuln ? 'INVULNERABLE' : 'PHASE II'}
-                    </span>
-                  )}
-                </span>
-                <span style={{ fontSize: '9.5px', color: '#f5efe6', fontWeight: 700 }}>
-                  {hud.bossHp} / {hud.bossMaxHp}
-                </span>
-              </div>
-              <div className="rpg-bar-track" style={{ height: isCompactViewport ? '9px' : '12px', position: 'relative' }}>
-                <div
-                  style={{
-                    width: `${Math.max(0, (hud.bossHp / hud.bossMaxHp) * 100)}%`,
-                    height: '100%',
-                    background:
-                      hud.bossPhase === 2
-                        ? 'linear-gradient(90deg, #7f1d1d, #ef4444, #facc15)'
-                        : 'linear-gradient(90deg, #7f1d1d, #dc2626, #f97316)',
-                    transition: 'width 120ms linear',
-                  }}
-                />
-                <div
-                  style={{
-                    position: 'absolute',
-                    left: '50%',
-                    top: 0,
-                    bottom: 0,
-                    width: '2px',
-                    background: '#f0c75e',
-                    opacity: 0.85,
-                  }}
-                />
-              </div>
-            </div>
-          </div>
-        </div>
-      )}
-
       {/* Unmistakable Shield Break Alert Banner when surrounded by 3+ enemies */}
       {hud.phase === 'playing' && hud.shieldedHitsThisCycle > hud.stats.maxShieldTargets && (
         <div
@@ -1625,9 +1613,17 @@ export function HudOverlay({
                 ? touchControlsActive
                   ? `STAND INSIDE RING (0.6s) — DISTURB ${hud.nearestPropLabel.toUpperCase()} (GUARDIAN AMBUSH!)`
                   : `STAND INSIDE RING (0.6s) OR PRESS [T] — DISTURB ${hud.nearestPropLabel.toUpperCase()} (ELITE GUARDIAN AMBUSH!)`
-                : touchControlsActive
-                  ? `WALK ONTO BASIN — ACTIVATE ${hud.nearestPropLabel.toUpperCase()}`
-                  : `WALK ONTO BASIN OR PRESS [T] — ACTIVATE ${hud.nearestPropLabel.toUpperCase()}`}
+                : hud.nearestPropKind === 'boss_bell'
+                  ? touchControlsActive
+                    ? `STAND INSIDE RING — RING ${hud.nearestPropLabel.toUpperCase()} (SUMMON BOSS)`
+                    : `STAND INSIDE RING OR PRESS [T] — RING ${hud.nearestPropLabel.toUpperCase()} (SUMMON BOSS)`
+                  : hud.nearestPropKind === 'waygate'
+                    ? `HOLD INSIDE RING (5s) — EXTRACT VIA ${hud.nearestPropLabel.toUpperCase()}`
+                    : hud.nearestPropKind === 'crypt_brazier'
+                      ? `WALK ONTO BRAZIER — IGNITE ${hud.nearestPropLabel.toUpperCase()}`
+                      : touchControlsActive
+                        ? `WALK ONTO BASIN — ACTIVATE ${hud.nearestPropLabel.toUpperCase()}`
+                        : `WALK ONTO BASIN OR PRESS [T] — ACTIVATE ${hud.nearestPropLabel.toUpperCase()}`}
           </div>
         </div>
       )}

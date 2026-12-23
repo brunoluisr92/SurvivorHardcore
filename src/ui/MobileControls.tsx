@@ -88,7 +88,9 @@ export function MobileControls({
   const hasSlot8 = Boolean(allSlots[7]);
   const arcSlots: string[] =
     skillPage === 0
-      ? [allSlots[1] ?? allSlots[0]!, allSlots[2] ?? 'rune_fireball', allSlots[3] ?? 'rune_barrier']
+      ? allSlots.length <= 1
+        ? ['rune_fireball', 'rune_barrier', 'rune_death']
+        : [allSlots[1]!, allSlots[2] ?? 'rune_fireball', allSlots[3] ?? 'rune_barrier']
       : skillPage === 1
         ? [
             allSlots[4] ?? 'rune_death',
@@ -300,7 +302,7 @@ export function MobileControls({
           style={{
             width: `${Math.round(size * 0.6)}px`,
             height: `${Math.round(size * 0.6)}px`,
-            imageRendering: 'pixelated',
+            objectFit: 'contain',
             pointerEvents: 'none',
             transform: isDraggingThis ? `translate(${dragVisual.dx * 0.35}px, ${dragVisual.dy * 0.35}px)` : undefined,
           }}
@@ -396,23 +398,23 @@ export function MobileControls({
 
   return (
     <>
-      {/* Gentle Rotate-to-Landscape Suggestion Positioned Cleanly Above Thumb Zone (Zero Top/Toast Overlap!) */}
+      {/* Gentle Rotate-to-Landscape Suggestion Positioned Cleanly Above Portrait Interact Banner */}
       {isPortrait && !dismissRotateHint && (
         <div
           className="rpg-gold-frame"
           style={{
             position: 'fixed',
-            bottom: 'max(214px, calc(env(safe-area-inset-bottom) + 210px))',
+            bottom: 'max(258px, calc(env(safe-area-inset-bottom) + 252px))',
             left: '50%',
             transform: 'translateX(-50%)',
             zIndex: 30,
             padding: '5px 10px',
-            background: 'rgba(18, 13, 22, 0.96)',
+            background: 'rgba(15, 13, 11, 0.96)',
             display: 'flex',
             alignItems: 'center',
             gap: '8px',
-            fontSize: '9.5px',
-            color: '#fef08a',
+            fontSize: '10px',
+            color: '#e6c16c',
             maxWidth: '92vw',
           }}
         >
@@ -420,13 +422,11 @@ export function MobileControls({
           <button
             type="button"
             onClick={() => setDismissRotateHint(true)}
+            className="rpg-btn-brass"
             style={{
-              background: '#2a2236',
-              border: '1px solid #c89b3c',
-              color: '#fef08a',
-              fontSize: '9px',
-              padding: '2px 6px',
-              cursor: 'pointer',
+              fontSize: '10px',
+              padding: '2px 7px',
+              fontWeight: 700,
             }}
           >
             OK
@@ -615,7 +615,7 @@ export function MobileControls({
             arcSlots[2]!,
             50,
             { right: '6px', bottom: '76px', pointerEvents: 'auto' },
-            skillPage === 0 ? '4' : skillPage === 1 ? '7' : 'SD',
+            skillPage === 0 ? '4' : skillPage === 1 ? '7' : 'DEATH',
           )}
 
           {/* 5. Prominent Emerald HEAL Orb (48px — or Vitality Rune on Page III!) */}
@@ -623,7 +623,7 @@ export function MobileControls({
             skillPage === 2 && vitalRunes > 0 ? 'rune_vitality' : healId,
             48,
             { right: '134px', bottom: '10px', pointerEvents: 'auto' },
-            skillPage === 2 && vitalRunes > 0 ? 'UH' : 'HEAL',
+            skillPage === 2 && vitalRunes > 0 ? 'VITAL' : 'HEAL',
             '#4ade80',
           )}
 
@@ -842,92 +842,73 @@ export function MobileControls({
                 zIndex: 25,
               }}
             >
-              <button
-                type="button"
-                aria-label={utilityOrbLabel}
-                onPointerDown={(e) => {
-                  e.stopPropagation();
-                  onTriggerAction(utilityOrbAction);
-                  setUtilTrayOpen(false);
-                }}
-                style={{
-                  width: '38px',
-                  height: '38px',
-                  borderRadius: '8px',
-                  background: '#16121c',
-                  border: '1.5px solid #38bdf8',
-                  display: 'grid',
-                  placeItems: 'center',
-                  cursor: 'pointer',
-                }}
-              >
-                <img src={getActionIconUrl(utilityOrbAction)} alt={utilityOrbLabel} style={{ width: '26px', height: '26px', objectFit: 'contain' }} />
-              </button>
-              <button
-                type="button"
-                aria-label="Radiant Lantern"
-                onPointerDown={(e) => {
-                  e.stopPropagation();
-                  onTriggerAction('lantern_light');
-                  setUtilTrayOpen(false);
-                }}
-                style={{
-                  width: '38px',
-                  height: '38px',
-                  borderRadius: '8px',
-                  background: lanternActive ? 'rgba(113,63,18,0.9)' : '#16121c',
-                  border: '1.5px solid #facc15',
-                  display: 'grid',
-                  placeItems: 'center',
-                  cursor: 'pointer',
-                }}
-              >
-                <img src={getActionIconUrl('lantern_light')} alt="Lantern" style={{ width: '26px', height: '26px', objectFit: 'contain' }} />
-              </button>
-              <button
-                type="button"
-                aria-label="Purify"
-                onPointerDown={(e) => {
-                  e.stopPropagation();
-                  onTriggerAction('cure_poison');
-                  setUtilTrayOpen(false);
-                }}
-                style={{
-                  width: '38px',
-                  height: '38px',
-                  borderRadius: '8px',
-                  background: '#122018',
-                  border: '1.5px solid #4ade80',
-                  display: 'grid',
-                  placeItems: 'center',
-                  cursor: 'pointer',
-                }}
-              >
-                <img src={getActionIconUrl('cure_poison')} alt="Purify" style={{ width: '26px', height: '26px', objectFit: 'contain' }} />
-              </button>
-              {hasExtraRing && (
-                <button
-                  type="button"
-                  aria-label="Quick Swap Ring"
-                  onPointerDown={(e) => {
-                    e.stopPropagation();
-                    onTriggerAction('quick_swap_ring');
-                    setUtilTrayOpen(false);
-                  }}
-                  style={{
-                    width: '38px',
-                    height: '38px',
-                    borderRadius: '8px',
-                    background: '#1c1528',
-                    border: '1.5px solid #c084fc',
-                    display: 'grid',
-                    placeItems: 'center',
-                    cursor: 'pointer',
-                  }}
-                >
-                  <img src={getActionIconUrl('quick_swap_ring')} alt="Ring" style={{ width: '26px', height: '26px', objectFit: 'contain' }} />
-                </button>
-              )}
+              {(
+                [
+                  { id: utilityOrbAction, label: utilityOrbLabel, border: '#5885b3', bg: '#151210' },
+                  {
+                    id: 'lantern_light',
+                    label: 'Radiant Lantern',
+                    border: '#d4a857',
+                    bg: lanternActive ? 'rgba(113,63,18,0.9)' : '#151210',
+                  },
+                  { id: 'cure_poison', label: 'Purify', border: '#5b9a72', bg: '#121c15' },
+                  ...(hasExtraRing
+                    ? [{ id: 'quick_swap_ring', label: 'Quick Swap Ring', border: '#8d63a8', bg: '#171319' }]
+                    : []),
+                ] as const
+              ).map((item) => {
+                const locked = isLockedSpell(item.id);
+                const cd = getCooldownLeft(item.id);
+                const sp = getSpellDef(item.id);
+                const noMana = sp ? hud.mana < Math.round(sp.manaCost * hud.stats.manaCostMult) : false;
+                const runeCnt = getRuneCount(item.id);
+                const noRune = runeCnt !== null && runeCnt <= 0;
+                return (
+                  <button
+                    key={item.id}
+                    type="button"
+                    aria-label={item.label}
+                    disabled={locked}
+                    onPointerDown={(e) => {
+                      e.stopPropagation();
+                      if (locked) return;
+                      onTriggerAction(item.id);
+                      setUtilTrayOpen(false);
+                    }}
+                    style={{
+                      position: 'relative',
+                      width: '38px',
+                      height: '38px',
+                      borderRadius: '8px',
+                      background: item.bg,
+                      border: `1.5px solid ${locked ? '#463d34' : item.border}`,
+                      opacity: locked || noMana || noRune ? 0.48 : 1,
+                      display: 'grid',
+                      placeItems: 'center',
+                      cursor: locked ? 'not-allowed' : 'pointer',
+                      overflow: 'hidden',
+                    }}
+                  >
+                    <img src={getActionIconUrl(item.id)} alt={item.label} style={{ width: '26px', height: '26px', objectFit: 'contain' }} />
+                    {cd > 0.05 && !locked && (
+                      <span
+                        style={{
+                          position: 'absolute',
+                          inset: 0,
+                          background: 'rgba(10, 8, 7, 0.76)',
+                          display: 'grid',
+                          placeItems: 'center',
+                          fontSize: '10px',
+                          fontWeight: 700,
+                          color: '#f0d794',
+                        }}
+                      >
+                        {cd.toFixed(1)}
+                      </span>
+                    )}
+                  </button>
+                );
+              })}
             </div>
           )}
         </div>

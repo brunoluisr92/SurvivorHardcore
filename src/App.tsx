@@ -770,6 +770,7 @@ export function App() {
         <LevelUpModal
           hud={hud}
           choices={hud.pendingUpgradeChoices}
+          keybindPreset={depot.settings.keybindPreset ?? 'classic'}
           onSelect={(upgradeId) => {
             if (simRef.current) {
               simRef.current.applyUpgradeChoice(upgradeId);

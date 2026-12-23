@@ -9,7 +9,8 @@ import {
 } from '../data/bestiary';
 import { getItemDef } from '../data/items';
 import { getMonsterDef } from '../data/monsters';
-import type { DepotState } from '../storage/persistence';
+import { getActiveCharacter, type DepotState } from '../storage/persistence';
+import { CrownIcon, StarIcon } from './PixelIcons';
 import { getItemIconUrl } from './spellIcons';
 
 interface BestiaryDrawerProps {
@@ -37,6 +38,8 @@ const TIER_LABEL: Record<0 | 1 | 2 | 3, { text: string; color: string }> = {
 export function BestiaryDrawer({ depot, onUpdateProfile, onInspectItem, onTabChange }: BestiaryDrawerProps) {
   const [tab, setTab] = useState<'monsters' | 'codex'>('monsters');
   const [nameDraft, setNameDraft] = useState(depot.heroName);
+  const activeChar = getActiveCharacter(depot);
+  const isOnlineLockedName = Boolean(activeChar?.nameToken);
 
   const switchTab = (next: 'monsters' | 'codex') => {
     setTab(next);
@@ -116,12 +119,14 @@ export function BestiaryDrawer({ depot, onUpdateProfile, onInspectItem, onTabCha
                   const pct = Math.min(100, (kills / Math.max(1, nextGoal)) * 100);
                   const tInfo = TIER_LABEL[tier];
 
-                  const immunities = Object.entries(def.resistances)
-                    .filter(([, v]) => (v ?? 0) >= 1)
-                    .map(([k]) => k.toUpperCase());
+                  const resistances = Object.entries(def.resistances)
+                    .filter(([, v]) => (v ?? 0) >= 0.25)
+                    .map(([k, v]) =>
+                      (v ?? 0) >= 1 ? `${k.toUpperCase()} IMMUNE` : `${k.toUpperCase()} ${Math.round((v ?? 0) * 100)}%`,
+                    );
                   const weaknesses = Object.entries(def.resistances)
                     .filter(([, v]) => (v ?? 0) < 0)
-                    .map(([k]) => k.toUpperCase());
+                    .map(([k, v]) => `${k.toUpperCase()} +${Math.round(Math.abs(v ?? 0) * 100)}%`);
 
                   return (
                     <div
@@ -160,16 +165,16 @@ export function BestiaryDrawer({ depot, onUpdateProfile, onInspectItem, onTabCha
 
                       <div style={{ flex: 1, minWidth: 0 }}>
                         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', gap: '6px' }}>
-                          <span style={{ fontFamily: 'var(--font-title)', fontSize: '13.5px', fontWeight: 700, color: def.isBoss ? '#de786d' : '#f2e5c6', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
-                            {def.isBoss ? '♛ ' : ''}
+                          <span style={{ fontFamily: 'var(--font-title)', fontSize: '13.5px', fontWeight: 700, color: def.isBoss ? '#de786d' : '#f2e5c6', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis', display: 'inline-flex', alignItems: 'center', gap: '5px' }}>
+                            {def.isBoss && <CrownIcon size={12} color="#d4a857" />}
                             {def.name}
                           </span>
-                          <span style={{ fontSize: '9.5px', fontWeight: 700, color: '#c2b49a', flexShrink: 0 }}>
+                          <span style={{ fontSize: '10px', fontWeight: 700, color: '#c2b49a', flexShrink: 0 }}>
                             {kills} / {nextGoal}
                           </span>
                         </div>
 
-                        <div style={{ fontSize: '8.5px', fontWeight: 700, letterSpacing: '0.5px', color: tInfo.color, marginTop: '2px' }}>
+                        <div style={{ fontSize: '10px', fontWeight: 700, letterSpacing: '0.4px', color: tInfo.color, marginTop: '2px' }}>
                           {tInfo.text}
                         </div>
 
@@ -189,8 +194,8 @@ export function BestiaryDrawer({ depot, onUpdateProfile, onInspectItem, onTabCha
                             {weaknesses.length > 0 && (
                               <span style={{ color: '#72b586' }}> • Weak: {weaknesses.join(', ')}</span>
                             )}
-                            {immunities.length > 0 && (
-                              <span style={{ color: '#d46b60' }}> • Immune: {immunities.join(', ')}</span>
+                            {resistances.length > 0 && (
+                              <span style={{ color: '#d46b60' }}> • Res: {resistances.join(', ')}</span>
                             )}
                           </div>
                         ) : (
@@ -214,8 +219,8 @@ export function BestiaryDrawer({ depot, onUpdateProfile, onInspectItem, onTabCha
               <span style={{ fontSize: '10px', color: 'var(--ui-gold-bright)' }}>
                 SANCTUARY IDENTITY &amp; HALL TITLES
               </span>
-              <form onSubmit={handleSaveName} style={{ display: 'flex', gap: '6px', alignItems: 'center' }}>
-                <label htmlFor="hero-name-input" style={{ fontSize: '8px', color: '#b5acc2' }}>
+              <form onSubmit={handleSaveName} style={{ display: 'flex', gap: '6px', alignItems: 'center', flexWrap: 'wrap' }}>
+                <label htmlFor="hero-name-input" style={{ fontSize: '10px', color: '#c2b49a', fontWeight: 700 }}>
                   HERO NAME:
                 </label>
                 <input
@@ -223,29 +228,38 @@ export function BestiaryDrawer({ depot, onUpdateProfile, onInspectItem, onTabCha
                   name="heroName"
                   type="text"
                   maxLength={18}
+                  disabled={isOnlineLockedName}
                   value={nameDraft}
                   onChange={(e) => setNameDraft(e.target.value)}
+                  title={isOnlineLockedName ? 'Registered online names are permanently locked to protect leaderboard identity.' : 'Change local hero name'}
                   style={{
                     background: '#0c0a09',
                     border: '1px solid #9e7840',
-                    color: '#f0d794',
+                    color: isOnlineLockedName ? '#9c8d77' : '#f0d794',
                     fontFamily: 'var(--font-ui)',
-                    fontSize: '10.5px',
+                    fontSize: '11px',
                     padding: '4px 8px',
                     width: '148px',
+                    opacity: isOnlineLockedName ? 0.72 : 1,
                   }}
                 />
-                <button
-                  type="submit"
-                  className="rpg-btn-brass"
-                  style={{ padding: '4px 10px', fontFamily: 'var(--font-title)', fontSize: '9px', fontWeight: 700 }}
-                >
-                  SAVE
-                </button>
+                {isOnlineLockedName ? (
+                  <span className="rpg-tag-iron" style={{ fontSize: '10px', color: '#d4a857' }}>
+                    REGISTERED ONLINE
+                  </span>
+                ) : (
+                  <button
+                    type="submit"
+                    className="rpg-btn-brass"
+                    style={{ padding: '4px 10px', fontFamily: 'var(--font-title)', fontSize: '10px', fontWeight: 700 }}
+                  >
+                    SAVE
+                  </button>
+                )}
               </form>
             </div>
 
-            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: '6px' }}>
+            <div className="rpg-grid-4" style={{ gap: '6px' }}>
               {SANCTUARY_TITLES.map((t) => {
                 const unlocked = t.isUnlocked({
                   bestiaryKills: depot.bestiaryKills,
@@ -262,17 +276,17 @@ export function BestiaryDrawer({ depot, onUpdateProfile, onInspectItem, onTabCha
                     onClick={() => unlocked && onUpdateProfile({ activeTitle: t.id })}
                     className={equipped ? 'rpg-gold-frame' : 'rpg-well'}
                     style={{
-                      padding: '6px',
+                      padding: '7px',
                       textAlign: 'left',
                       cursor: unlocked ? 'pointer' : 'not-allowed',
                       opacity: unlocked ? 1 : 0.45,
                     }}
                   >
-                    <div style={{ fontSize: '9px', color: unlocked ? t.color : '#7c728d' }}>
-                      {equipped ? '★ ' : ''}
+                    <div style={{ fontSize: '10px', fontWeight: 700, color: unlocked ? t.color : '#857867', display: 'inline-flex', alignItems: 'center', gap: '4px' }}>
+                      {equipped && <StarIcon size={10} color="#e6c16c" />}
                       {t.label}
                     </div>
-                    <div style={{ fontFamily: 'var(--font-log)', fontSize: '13px', color: '#b5acc2', marginTop: '2px', lineHeight: 1.1 }}>
+                    <div style={{ fontFamily: 'var(--font-log)', fontSize: '13.5px', color: '#c2b49a', marginTop: '2px', lineHeight: 1.15 }}>
                       {t.requirement}
                     </div>
                   </button>
@@ -286,7 +300,7 @@ export function BestiaryDrawer({ depot, onUpdateProfile, onInspectItem, onTabCha
             <div style={{ fontSize: '10px', color: 'var(--ui-gold-bright)', marginBottom: '8px' }}>
               DISCOVERED RELICS ({depot.discoveredRelics.length} / {CODEX_RELIC_IDS.length})
             </div>
-            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(6, 1fr)', gap: '6px' }}>
+            <div className="rpg-grid-6" style={{ gap: '6px' }}>
               {CODEX_RELIC_IDS.map((rid) => {
                 const def = getItemDef(rid);
                 if (!def) return null;

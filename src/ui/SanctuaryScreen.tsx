@@ -135,12 +135,20 @@ function formatItemStats(def: ItemDef): string {
     if (s.magicLevelBonus) parts.push(`+${s.magicLevelBonus} ML`);
     if (s.maxHpBonus) parts.push(`+${s.maxHpBonus} HP`);
     if (s.maxManaBonus) parts.push(`+${s.maxManaBonus} MP`);
-    if (s.speedBonus) parts.push(`+${s.speedBonus} SPD`);
+    if (s.speedBonus) parts.push(`${s.speedBonus > 0 ? '+' : ''}${s.speedBonus} SPD`);
     if (s.fireResist) parts.push(`+${Math.round(s.fireResist * 100)}% Fire Res`);
     if (s.earthResist) parts.push(`+${Math.round(s.earthResist * 100)}% Earth Res`);
+    if (s.energyResist) parts.push(`+${Math.round(s.energyResist * 100)}% Energy Res`);
+    if (s.deathResist) parts.push(`+${Math.round(s.deathResist * 100)}% Death Res`);
     if (s.physicalResist) parts.push(`+${Math.round(s.physicalResist * 100)}% Phys Res`);
-    if (s.hybridElement) parts.push(`50% ${s.hybridElement.toUpperCase()}`);
+    if (s.hpRegenBonus) parts.push(`+${s.hpRegenBonus} HP/s`);
+    if (s.manaRegenBonus) parts.push(`+${s.manaRegenBonus} MP/s`);
+    if (s.hybridElement) parts.push(`30% ${s.hybridElement.toUpperCase()}`);
     if (s.wandManaCost) parts.push(`${s.wandManaCost} MP/shot`);
+    if (s.grantsStealth) parts.push('Stealth (T1–2)');
+    if (s.magicShieldOnEquip) parts.push('Arcane Shield');
+    if (s.preventsDrunk) parts.push('Drunk Immune');
+    if (s.heavyArmor) parts.push('Heavy Plate');
   }
   return parts.join(' • ');
 }
@@ -170,6 +178,9 @@ export function SanctuaryScreen({
   const [bestiaryTab, setBestiaryTab] = useState<'monsters' | 'codex'>('monsters');
   const [merchantTab, setMerchantTab] = useState<'apothecary' | 'smuggler'>('apothecary');
   const [drawerNotice, setDrawerNotice] = useState('');
+  useEffect(() => {
+    setDrawerNotice('');
+  }, [activeDrawer]);
   const [selectedSeals, setSelectedSeals] = useState<AbyssalSealId[]>([]);
   const [chatExpanded, setChatExpanded] = useState(false);
   const [inspectedPeer, setInspectedPeer] = useState<SanctuaryPeer | null>(null);
@@ -881,7 +892,7 @@ export function SanctuaryScreen({
                     style={{ color: karmaTier.color, marginLeft: '5px', fontWeight: 700 }}
                     title={`Consecration Karma: ${depot.consecrationKarma} (${karmaTier.title}${karmaTier.shrineHealBonusPct > 0 ? ' • +5% Healing Fountain efficacy' : ''})`}
                   >
-                    ✦ {karmaTier.title}
+                    • {karmaTier.title}
                   </span>
                 )}
               </div>
@@ -898,12 +909,10 @@ export function SanctuaryScreen({
                   id: 'vocation' as const,
                   label: 'ORACLE',
                   badge: canAwakenAtOracle
-                    ? '✦ AWAKEN!'
+                    ? 'AWAKEN'
                     : vocationId === 'adventurer'
                       ? `LV.${activeHeroLevel}/8`
-                      : depot.promotedVocations.includes(vocationId)
-                        ? `★${voc.name.toUpperCase()}`
-                        : voc.name.toUpperCase(),
+                      : voc.name.toUpperCase(),
                 },
                 { id: 'blessings' as const, label: 'BLESSINGS', badge: `${depot.activeBlessings.length}/3` },
                 {
@@ -1012,7 +1021,7 @@ export function SanctuaryScreen({
                 type="button"
                 onClick={onToggleMusic}
                 className="rpg-icon-btn"
-                title={musicMuted ? 'Unmute Sanctuary Music' : 'Mute Sanctuary Music'}
+                title={musicMuted ? 'Unmute In-Run Dungeon Music' : 'Mute In-Run Dungeon Music'}
               >
                 <SoundIcon size={14} muted={musicMuted} />
               </button>
@@ -1702,10 +1711,10 @@ export function SanctuaryScreen({
                       {hasAoL ? <ShieldIcon size={12} color="#4ade80" /> : <SkullIcon size={12} color="#ff4d4d" />}
                       {hasAoL ? 'PROTECTED BY AMULET OF LOSS' : 'UNPROTECTED HARDCORE DESCENT'}
                     </div>
-                    <div style={{ fontFamily: 'var(--font-log)', fontSize: '14px', color: '#d4cedb', marginTop: '2px', lineHeight: 1.15 }}>
+                    <div style={{ fontFamily: 'var(--font-log)', fontSize: '14px', color: '#d4c6ae', marginTop: '2px', lineHeight: 1.18 }}>
                       {hasAoL
-                        ? 'Shatters on death to save all equipped gear & backpack items back to Vault.'
-                        : 'Dying destroys all risked gear, backpack loot, and unbanked Gold.'}
+                        ? 'Shatters on death to save equipped gear & backpack to Vault (Tier II–III Imbuements still need Vorak’s Soul-Anchor).'
+                        : 'Dying destroys risked gear, backpack loot, and unbanked Gold; Tier II–III Imbuements decay 1 tier without Soul-Anchor.'}
                     </div>
                   </div>
 
@@ -1772,14 +1781,14 @@ export function SanctuaryScreen({
                       <span style={{ fontSize: '12px', fontWeight: 700, color: 'var(--ui-gold-bright)' }}>{depot.gold.toLocaleString()} gp</span>
                     </div>
                     <div className="rpg-well" style={{ padding: '5px 10px', borderColor: '#7b5594', fontSize: '11px', fontWeight: 700, color: '#c4a1db' }}>
-                      ✦ {depot.forge.abyssalDust} DUST
+                      {depot.forge.abyssalDust} DUST
                     </div>
                   </div>
                 </div>
 
                 {drawerNotice && (
-                  <div className="rpg-well" style={{ padding: '7px 12px', borderColor: '#4ade80', color: '#bbf7d0', fontSize: '11.5px', fontWeight: 700 }}>
-                    ✦ {drawerNotice}
+                  <div className="rpg-well" style={{ padding: '7px 12px', borderColor: '#5b9a72', color: '#b7dec2', fontSize: '11.5px', fontWeight: 700 }}>
+                    {drawerNotice}
                   </div>
                 )}
 
@@ -1814,8 +1823,8 @@ export function SanctuaryScreen({
                           alignItems: 'center',
                           gap: '5px',
                           position: 'relative',
-                          borderColor: canAfford ? RARITY_BORDER[def.rarity] : 'rgba(105, 92, 126, 0.45)',
-                          background: 'rgba(18, 14, 24, 0.92)',
+                          borderColor: canAfford ? RARITY_BORDER[def.rarity] : 'rgba(105, 92, 78, 0.45)',
+                          background: 'rgba(18, 15, 12, 0.94)',
                         }}
                       >
                         {(vaultCount > 0 || packCount > 0) && (
@@ -1826,9 +1835,9 @@ export function SanctuaryScreen({
                               right: '6px',
                               fontSize: '10px',
                               fontWeight: 700,
-                              color: '#fef08a',
-                              background: 'rgba(12, 9, 18, 0.88)',
-                              border: '1px solid rgba(200,155,60,0.45)',
+                              color: '#e6c16c',
+                              background: 'rgba(12, 10, 8, 0.92)',
+                              border: '1px solid rgba(158, 120, 64, 0.45)',
                               padding: '1px 5px',
                             }}
                           >
@@ -1923,11 +1932,11 @@ export function SanctuaryScreen({
                     <div className="rpg-well" style={{ padding: '10px 12px', borderColor: '#c89b3c', display: 'flex', flexDirection: 'column', gap: '9px' }}>
                       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
                         <div>
-                          <div style={{ fontFamily: 'var(--font-title)', fontSize: '13px', fontWeight: 700, color: '#fef08a' }}>
-                            ✦ ASHGATE SMUGGLER — ROTATING RELIC CACHE
+                          <div style={{ fontFamily: 'var(--font-title)', fontSize: '13px', fontWeight: 700, color: '#e6c16c' }}>
+                            ASHGATE SMUGGLER — ROTATING RELIC CACHE
                           </div>
-                          <div style={{ fontSize: '10.5px', color: '#b5acc2' }}>
-                            Refreshes automatically after every extraction — or bribe the Smuggler to restock now.
+                          <div style={{ fontSize: '10.5px', color: '#c2b49a' }}>
+                            Refreshes automatically after every extraction, or bribe the Smuggler to restock now.
                           </div>
                         </div>
                         <button
@@ -1981,14 +1990,14 @@ export function SanctuaryScreen({
                                 flexDirection: 'column',
                                 alignItems: 'center',
                                 gap: '5px',
-                                background: 'rgba(16, 13, 22, 0.94)',
+                                background: 'rgba(17, 14, 11, 0.95)',
                               }}
                             >
                               <img src={getItemIconUrl(def.id)} alt={def.name} style={{ width: '36px', height: '36px', objectFit: 'contain' }} />
                               <div style={{ fontSize: '11.5px', fontWeight: 700, color: def.colorHex, textAlign: 'center' }}>
                                 {def.name}
                               </div>
-                              <div style={{ fontSize: '10px', color: '#c4bcd0', textAlign: 'center', minHeight: '24px' }}>
+                              <div style={{ fontSize: '10px', color: '#c2b49a', textAlign: 'center', minHeight: '24px' }}>
                                 {formatItemStats(def) || def.description.slice(0, 46)}
                               </div>
                               <button
@@ -1998,7 +2007,7 @@ export function SanctuaryScreen({
                                   const res = buySmugglerItem(depot, offer.itemId, offer.price, offer.slotKey);
                                   if (res.ok) {
                                     onUpdateDepot(res.nextDepot);
-                                    setDrawerNotice(`Smuggled ${def.name} into your Iron Vault!`);
+                                    setDrawerNotice(`Smuggled ${def.name} into your Iron Vault.`);
                                   } else {
                                     setDrawerNotice(res.reason ?? 'Cannot purchase.');
                                   }
@@ -2009,7 +2018,7 @@ export function SanctuaryScreen({
                                   padding: '5px 6px',
                                   fontSize: '10px',
                                   fontWeight: 700,
-                                  color: bought ? '#4ade80' : canAfford ? '#fef08a' : '#8f85a0',
+                                  color: bought ? '#72b586' : canAfford ? '#f6e6be' : '#9c8d77',
                                   opacity: bought || canAfford ? 1 : 0.55,
                                   cursor: canAfford ? 'pointer' : 'not-allowed',
                                 }}
@@ -2026,7 +2035,7 @@ export function SanctuaryScreen({
                         className="rpg-slot"
                         style={{
                           padding: '9px 12px',
-                          borderColor: '#a855f7',
+                          borderColor: '#8d63a8',
                           display: 'flex',
                           justifyContent: 'space-between',
                           alignItems: 'center',
@@ -2035,11 +2044,11 @@ export function SanctuaryScreen({
                         }}
                       >
                         <div>
-                          <div style={{ fontFamily: 'var(--font-title)', fontSize: '12px', fontWeight: 700, color: '#e9d5ff' }}>
-                            ✦ SMUGGLE UNOWNED CODEX RELIC ({unownedCodex.length} REMAINING)
+                          <div style={{ fontFamily: 'var(--font-title)', fontSize: '12px', fontWeight: 700, color: '#d8bceb' }}>
+                            SMUGGLE UNOWNED CODEX RELIC ({unownedCodex.length} REMAINING)
                           </div>
-                          <div style={{ fontSize: '10.5px', color: '#c4bcd0' }}>
-                            Guarantees a chase Relic you have never discovered before — directly into your Iron Vault &amp; Codex!
+                          <div style={{ fontSize: '10.5px', color: '#c2b49a' }}>
+                            Guarantees an undiscovered Codex Relic delivered straight to your Iron Vault.
                           </div>
                         </div>
                         <button
@@ -2072,9 +2081,9 @@ export function SanctuaryScreen({
                     </div>
 
                     {/* 4 ABYSSAL CONTRACTS */}
-                    <div className="rpg-well" style={{ padding: '10px 12px', borderColor: 'rgba(239,68,68,0.45)', display: 'flex', flexDirection: 'column', gap: '8px' }}>
-                      <div style={{ fontFamily: 'var(--font-title)', fontSize: '13px', fontWeight: 700, color: '#fca5a5' }}>
-                        ✦ ABYSSAL CONTRACTS — HIGH-STAKES BOUNTY LEDGER
+                    <div className="rpg-well" style={{ padding: '10px 12px', borderColor: 'rgba(180, 62, 54, 0.45)', display: 'flex', flexDirection: 'column', gap: '8px' }}>
+                      <div style={{ fontFamily: 'var(--font-title)', fontSize: '13px', fontWeight: 700, color: '#de786d' }}>
+                        ABYSSAL CONTRACTS — BOUNTY LEDGER
                       </div>
                       <div className="rpg-grid-2" style={{ gap: '8px' }}>
                         {ABYSSAL_CONTRACTS.map((c) => {
@@ -2163,19 +2172,19 @@ export function SanctuaryScreen({
                       gap: '14px',
                       flexWrap: 'wrap',
                       background:
-                        'linear-gradient(90deg, rgba(212,164,66,0.16) 0%, rgba(20,15,28,0.96) 100%)',
+                        'linear-gradient(90deg, rgba(158, 120, 64, 0.18) 0%, rgba(17, 14, 11, 0.96) 100%)',
                     }}
                   >
                     <div>
-                      <div style={{ fontFamily: 'var(--font-title)', fontSize: '14px', fontWeight: 700, color: '#fef08a' }}>
+                      <div style={{ fontFamily: 'var(--font-title)', fontSize: '14px', fontWeight: 700, color: '#e6c16c' }}>
                         {canAwakenAtOracle
-                          ? '✦ LEVEL 8 REACHED — THE ORACLE AWAITS YOUR OATH!'
+                          ? 'LEVEL 8 REACHED — THE ORACLE AWAITS YOUR OATH'
                           : `ASHGATE NOVICE TRIAL — LEVEL ${activeHeroLevel} / 8`}
                       </div>
-                      <div style={{ fontFamily: 'var(--font-log)', fontSize: '15px', color: '#dcd5e6', marginTop: '3px' }}>
+                      <div style={{ fontFamily: 'var(--font-log)', fontSize: '15px', color: '#d4c6ae', marginTop: '3px' }}>
                         {canAwakenAtOracle
-                          ? `${activeHeroName} is ready to permanently ascend into a Knight, Sorcerer, Paladin, or Druid!`
-                          : `Hunt in Floor -1 Sewers & Catacombs until Level 8 to awaken your permanent Vocation. Below are the Four Orders you may swear to:`}
+                          ? `${activeHeroName} is ready to permanently ascend into a Knight, Sorcerer, Paladin, or Druid.`
+                          : `Hunt in Floor -1 Sewers & Catacombs until Level 8 to awaken your permanent Vocation.`}
                       </div>
                     </div>
                     {canAwakenAtOracle ? (
@@ -2185,15 +2194,12 @@ export function SanctuaryScreen({
                           setActiveDrawer(null);
                           setShowOracleModal(true);
                         }}
-                        className="rpg-gold-frame rpg-cta"
+                        className="rpg-btn-crimson rpg-cta"
                         style={{
                           padding: '10px 18px',
-                          background: 'linear-gradient(180deg, #a82020 0%, #641010 100%)',
-                          color: '#fef08a',
                           fontFamily: 'var(--font-title)',
                           fontSize: '12px',
                           fontWeight: 700,
-                          cursor: 'pointer',
                         }}
                       >
                         AWAKEN VOCATION NOW →
@@ -2202,14 +2208,12 @@ export function SanctuaryScreen({
                       <button
                         type="button"
                         onClick={onOpenHeroes}
-                        className="rpg-well"
+                        className="rpg-btn-iron"
                         style={{
                           padding: '8px 14px',
                           fontSize: '10px',
                           fontWeight: 700,
-                          color: '#86efac',
-                          borderColor: 'rgba(134,239,172,0.5)',
-                          cursor: 'pointer',
+                          color: '#ebe1cd',
                         }}
                       >
                         SWITCH / CREATE HERO
@@ -2228,22 +2232,20 @@ export function SanctuaryScreen({
                       flexWrap: 'wrap',
                     }}
                   >
-                    <div style={{ fontFamily: 'var(--font-log)', fontSize: '15px', color: '#dcd5e6' }}>
-                      <strong style={{ color: '#fef08a' }}>{activeHeroName}</strong> is permanently sworn to the{' '}
+                    <div style={{ fontFamily: 'var(--font-log)', fontSize: '15px', color: '#d4c6ae' }}>
+                      <strong style={{ color: '#e6c16c' }}>{activeHeroName}</strong> is permanently sworn to the{' '}
                       <strong style={{ color: voc.accentColor }}>{voc.name}</strong> order (Lv.{activeHeroLevel}).
-                      Want to play another Vocation? Roll or switch to another Hero in your Roster!
+                      Want to play another Vocation? Switch or forge another Hero in your Roster.
                     </div>
                     <button
                       type="button"
                       onClick={onOpenHeroes}
-                      className="rpg-well"
+                      className="rpg-btn-iron"
                       style={{
                         padding: '7px 12px',
                         fontSize: '10px',
                         fontWeight: 700,
-                        color: '#86efac',
-                        borderColor: 'rgba(134,239,172,0.5)',
-                        cursor: 'pointer',
+                        color: '#ebe1cd',
                       }}
                     >
                       HERO ROSTER →
@@ -2285,24 +2287,24 @@ export function SanctuaryScreen({
                           gap: '7px',
                           opacity: activeChar && !selected && vocationId !== 'adventurer' ? 0.65 : 1,
                           background: selected
-                            ? 'radial-gradient(circle at 50% 35%, rgba(200,155,60,0.22) 0%, rgba(24,19,32,0.96) 72%)'
+                            ? 'radial-gradient(circle at 50% 35%, rgba(158, 120, 64, 0.22) 0%, rgba(20, 17, 14, 0.96) 72%)'
                             : undefined,
                         }}
                       >
-                        <div style={{ fontFamily: 'var(--font-title)', fontSize: '14px', fontWeight: 700, color: selected ? '#fef08a' : v.accentColor, letterSpacing: '1px', textAlign: 'center' }}>
-                          {promoted ? `★ ${promoInfo.title.toUpperCase()}` : v.name.toUpperCase()}
+                        <div style={{ fontFamily: 'var(--font-title)', fontSize: '14px', fontWeight: 700, color: selected ? '#e6c16c' : v.accentColor, letterSpacing: '1px', textAlign: 'center' }}>
+                          {promoted ? promoInfo.title.toUpperCase() : v.name.toUpperCase()}
                         </div>
                         <img
                           src={`/assets/sprites/${vid}.png`}
                           alt={v.name}
                           style={{ width: '82px', height: '82px', objectFit: 'contain' }}
                         />
-                        <div style={{ fontFamily: 'var(--font-log)', fontSize: '14px', color: '#d4cedb', textAlign: 'center', lineHeight: 1.2, minHeight: '46px' }}>
+                        <div style={{ fontFamily: 'var(--font-log)', fontSize: '14px', color: '#d4c6ae', textAlign: 'center', lineHeight: 1.2, minHeight: '46px' }}>
                           {v.tagline}
                         </div>
                         <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '4px', width: '100%', fontSize: '10px', fontWeight: 600, textAlign: 'center' }}>
-                          <div className="rpg-slot" style={{ padding: '3px', color: '#f87171' }}>HP {v.baseHp}</div>
-                          <div className="rpg-slot" style={{ padding: '3px', color: '#60a5fa' }}>MP {v.baseMana}</div>
+                          <div className="rpg-slot" style={{ padding: '3px', color: '#de786d' }}>HP {v.baseHp}</div>
+                          <div className="rpg-slot" style={{ padding: '3px', color: '#7ba7cf' }}>MP {v.baseMana}</div>
                         </div>
                         <div style={{ display: 'flex', gap: '4px', marginTop: '2px' }}>
                           {starterSpells.map((sp) => (
@@ -2317,9 +2319,9 @@ export function SanctuaryScreen({
                             </div>
                           ))}
                         </div>
-                        <div className="rpg-well" style={{ padding: '6px 7px', width: '100%', fontFamily: 'var(--font-log)', fontSize: '13.5px', color: promoted ? '#fef08a' : '#b5acc2', textAlign: 'center', lineHeight: 1.15, borderColor: promoted ? '#f0c75e' : undefined }}>
-                          <div style={{ fontSize: '9px', fontWeight: 700, color: promoted ? '#4ade80' : '#f0c75e', marginBottom: '2px' }}>
-                            {promoted ? '★ PROMOTED PERMANENTLY' : promoInfo.title.toUpperCase()}
+                        <div className="rpg-well" style={{ padding: '6px 7px', width: '100%', fontFamily: 'var(--font-log)', fontSize: '13.5px', color: promoted ? '#f0d794' : '#c2b49a', textAlign: 'center', lineHeight: 1.15, borderColor: promoted ? '#d4a857' : undefined }}>
+                          <div style={{ fontSize: '10px', fontWeight: 700, color: promoted ? '#72b586' : '#d4a857', marginBottom: '2px' }}>
+                            {promoted ? 'PROMOTED PERMANENTLY' : promoInfo.title.toUpperCase()}
                           </div>
                           {promoInfo.bonus}
                         </div>
@@ -2331,15 +2333,14 @@ export function SanctuaryScreen({
                               if (canPromote) purchasePromotion(vid);
                             }}
                             aria-disabled={!canPromote}
-                            className={canPromote ? 'rpg-gold-frame' : 'rpg-well'}
+                            className={canPromote ? 'rpg-btn-brass' : 'rpg-btn-iron'}
                             style={{
                               width: '100%',
                               padding: '6px 4px',
-                              fontSize: '9px',
+                              fontSize: '10px',
                               fontWeight: 700,
-                              color: canPromote ? '#fef08a' : '#9c92aa',
                               cursor: canPromote ? 'pointer' : 'not-allowed',
-                              opacity: canPromote ? 1 : 0.65,
+                              opacity: canPromote ? 1 : 0.6,
                             }}
                           >
                             {!promoEligible
@@ -2347,9 +2348,9 @@ export function SanctuaryScreen({
                               : `PROMOTE (${PROMOTION_COST} GP)`}
                           </button>
                         )}
-                        <div style={{ fontSize: '9px', fontWeight: 700, color: selected ? '#4ade80' : '#b5acc2' }}>
+                        <div style={{ fontSize: '10px', fontWeight: 700, color: selected ? '#72b586' : '#9c8d77' }}>
                           {selected
-                            ? '★ YOUR SWORN ORDER'
+                            ? 'YOUR SWORN ORDER'
                             : vocationId === 'adventurer'
                               ? 'AWAKEN AT LEVEL 8'
                               : 'OTHER ORDER'}
@@ -2364,11 +2365,11 @@ export function SanctuaryScreen({
                   <div className="rpg-iron-panel" style={{ padding: '12px 14px', display: 'flex', flexDirection: 'column', gap: '9px' }}>
                     <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '8px' }}>
                       <div>
-                        <div style={{ fontFamily: 'var(--font-title)', fontSize: '14px', fontWeight: 700, color: '#fef08a', letterSpacing: '0.8px' }}>
-                          ✦ PERMANENT {voc.name.toUpperCase()} MASTERIES (LV.12 / LV.16 / LV.20)
+                        <div style={{ fontFamily: 'var(--font-title)', fontSize: '14px', fontWeight: 700, color: '#e6c16c', letterSpacing: '0.8px' }}>
+                          PERMANENT {voc.name.toUpperCase()} MASTERIES (LV.12 / LV.16 / LV.20)
                         </div>
-                        <div style={{ fontSize: '11px', color: '#c4bcd0' }}>
-                          Choose 1 permanent passive per unlocked tier — free to re-attune at the Oracle anytime!
+                        <div style={{ fontSize: '11px', color: '#c2b49a' }}>
+                          Choose 1 permanent passive per unlocked tier — free to re-attune at the Oracle anytime.
                         </div>
                       </div>
                       <span className="rpg-tag-iron" style={{ fontSize: '10px', color: '#f0d794', padding: '3px 8px' }}>
@@ -2377,8 +2378,8 @@ export function SanctuaryScreen({
                     </div>
 
                     {drawerNotice && (
-                      <div className="rpg-well" style={{ padding: '6px 10px', borderColor: '#4ade80', color: '#bbf7d0', fontSize: '11px', fontWeight: 700 }}>
-                        ✦ {drawerNotice}
+                      <div className="rpg-well" style={{ padding: '6px 10px', borderColor: '#5b9a72', color: '#b7dec2', fontSize: '11px', fontWeight: 700 }}>
+                        {drawerNotice}
                       </div>
                     )}
 
@@ -2459,10 +2460,10 @@ export function SanctuaryScreen({
                     </div>
                   </div>
                   <div style={{ display: 'flex', gap: '6px', alignItems: 'center' }}>
-                    <div className="rpg-well" style={{ padding: '5px 10px', borderColor: '#facc15', fontSize: '11.5px', fontWeight: 700, color: '#fef08a' }}>
-                      ✦ {depot.consecrationKarma} KARMA{karmaDiscountPct > 0 ? ` (-${karmaDiscountPct}%)` : ''}
+                    <div className="rpg-well" style={{ padding: '5px 10px', borderColor: '#d4a857', fontSize: '11.5px', fontWeight: 700, color: '#e6c16c' }}>
+                      {depot.consecrationKarma} KARMA{karmaDiscountPct > 0 ? ` (-${karmaDiscountPct}%)` : ''}
                     </div>
-                    <div className="rpg-well" style={{ padding: '5px 10px', borderColor: '#c89b3c', display: 'flex', alignItems: 'center', gap: '6px' }}>
+                    <div className="rpg-well" style={{ padding: '5px 10px', borderColor: '#9e7840', display: 'flex', alignItems: 'center', gap: '6px' }}>
                       <img src="/assets/loot/loot_gold.png" alt="Gold" style={{ width: '18px', height: '18px', objectFit: 'contain' }} />
                       <span style={{ fontSize: '12px', fontWeight: 700, color: 'var(--ui-gold-bright)' }}>{depot.gold.toLocaleString()} gp</span>
                     </div>
@@ -2470,8 +2471,8 @@ export function SanctuaryScreen({
                 </div>
 
                 {drawerNotice && (
-                  <div className="rpg-well" style={{ padding: '7px 12px', borderColor: '#4ade80', color: '#bbf7d0', fontSize: '11.5px', fontWeight: 700 }}>
-                    ✦ {drawerNotice}
+                  <div className="rpg-well" style={{ padding: '7px 12px', borderColor: '#5b9a72', color: '#b7dec2', fontSize: '11.5px', fontWeight: 700 }}>
+                    {drawerNotice}
                   </div>
                 )}
 
@@ -2503,14 +2504,14 @@ export function SanctuaryScreen({
                           className={owned ? 'rpg-well' : canAfford ? 'rpg-gold-frame rpg-cta' : 'rpg-well'}
                           style={{
                             padding: '7px',
-                            fontSize: '9px',
-                            color: owned ? '#4ade80' : canAfford ? '#fef08a' : '#9c92aa',
+                            fontSize: '10px',
+                            color: owned ? '#72b586' : canAfford ? '#f6e6be' : '#9c8d77',
                             cursor: canAfford ? 'pointer' : 'default',
                             opacity: owned || canAfford ? 1 : 0.55,
                           }}
                         >
                           {owned
-                            ? '✦ BLESSING ACTIVE'
+                            ? '✓ BLESSING ACTIVE'
                             : karmaDiscountPct > 0
                               ? `RECEIVE (${effCost} GP • WAS ${b.cost})`
                               : `RECEIVE (${effCost} GP)`}
@@ -2525,8 +2526,8 @@ export function SanctuaryScreen({
                   className="rpg-well"
                   style={{
                     padding: '10px 14px',
-                    borderColor: '#facc15',
-                    background: 'linear-gradient(90deg, rgba(138, 98, 28, 0.24), rgba(14, 11, 18, 0.95))',
+                    borderColor: '#9e7840',
+                    background: 'linear-gradient(90deg, rgba(138, 98, 28, 0.22), rgba(14, 12, 10, 0.96))',
                     display: 'flex',
                     justifyContent: 'space-between',
                     alignItems: 'center',
@@ -2535,14 +2536,14 @@ export function SanctuaryScreen({
                   }}
                 >
                   <div>
-                    <div style={{ fontFamily: 'var(--font-title)', fontSize: '13px', fontWeight: 700, color: '#fef08a' }}>
-                      ✦ SANCTIFIED REROLL TOKEN (HELD: {activeChar?.rerollTokens ?? 0})
+                    <div style={{ fontFamily: 'var(--font-title)', fontSize: '13px', fontWeight: 700, color: '#e6c16c' }}>
+                      SANCTIFIED REROLL TOKEN (HELD: {activeChar?.rerollTokens ?? 0})
                     </div>
-                    <div style={{ fontSize: '11px', color: '#dcd5e6', marginTop: '2px' }}>
-                      Spend Consecration Karma from honored Fallen Hero Graves to reroll 3 Arcana / Keystone cards mid-run!
+                    <div style={{ fontSize: '11px', color: '#d4c6ae', marginTop: '2px' }}>
+                      Spend Consecration Karma from honored Fallen Hero Graves to reroll 3 Arcana or Keystone cards mid-run.
                       {karmaDiscountPct > 0
                         ? ` Current Karma Discount: -${karmaDiscountPct}% off Blessings (caps at -25%).`
-                        : ' Consecrate Fallen Hero Graves to earn Karma & unlock up to -25% Blessing discounts!'}
+                        : ' Consecrate Fallen Hero Graves to earn Karma & unlock up to -25% Blessing discounts.'}
                     </div>
                   </div>
                   <button
@@ -2662,18 +2663,18 @@ export function SanctuaryScreen({
                               opacity: maxed ? 0.45 : 1,
                               borderColor: active ? seal.accentColor : undefined,
                               background: active
-                                ? `linear-gradient(180deg, rgba(127, 29, 29, 0.36) 0%, rgba(18, 12, 22, 0.96) 100%)`
-                                : 'rgba(16, 12, 22, 0.9)',
+                                ? `linear-gradient(180deg, rgba(127, 29, 29, 0.36) 0%, rgba(16, 13, 11, 0.96) 100%)`
+                                : 'rgba(15, 13, 11, 0.92)',
                               display: 'flex',
                               flexDirection: 'column',
                               gap: '4px',
                             }}
                           >
                             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '6px' }}>
-                              <span style={{ fontFamily: 'var(--font-title)', fontSize: '12px', fontWeight: 700, color: active ? '#fef08a' : seal.accentColor }}>
-                                {active ? '✦ ' : ''}{seal.name.toUpperCase()}
+                              <span style={{ fontFamily: 'var(--font-title)', fontSize: '12px', fontWeight: 700, color: active ? '#e6c16c' : seal.accentColor }}>
+                                {active ? '✓ ' : ''}{seal.name.toUpperCase()}
                               </span>
-                              <span style={{ fontSize: '9px', fontWeight: 700, color: '#f0c75e', whiteSpace: 'nowrap' }}>
+                              <span style={{ fontSize: '10px', fontWeight: 700, color: '#d4a857', whiteSpace: 'nowrap' }}>
                                 +{Math.round(seal.goldBonus * 100)}% GP
                               </span>
                             </div>

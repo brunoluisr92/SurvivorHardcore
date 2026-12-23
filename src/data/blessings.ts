@@ -30,7 +30,7 @@ export const PROMOTION_PASSIVES: Record<VocationId, { title: string; bonus: stri
   },
   druid: {
     title: 'Elder Druid',
-    bonus: '+35% HP/MP regen • +20% Frost/Nature spell power & Briar Walls mend HP on enemy contact!',
+    bonus: '+35% HP/MP regen • +12% Frost/Nature spell power & Briar Walls mend HP on enemy contact.',
   },
 };
 
