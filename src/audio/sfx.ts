@@ -365,6 +365,22 @@ export class RetroSfxEngine {
         }
         break;
 
+      case 'boss_pattern_fired':
+        if (this.canPlay('boss_pattern', 280)) {
+          if (ev.pattern === 'death_ring') {
+            this.playTone(220, 98, 0.46, 'sawtooth', 0.28);
+            this.playTone(330, 147, 0.42, 'triangle', 0.22, 0.08);
+          } else if (ev.pattern === 'safe_nova') {
+            this.playTone(130, 58, 0.55, 'sawtooth', 0.32);
+            this.playTone(523, 392, 0.32, 'sine', 0.2, 0.08);
+            this.playNoise(0.32, 620, 0.26, 'lowpass');
+          } else {
+            this.playNoise(0.28, 720, 0.28, 'bandpass', 1.1);
+            this.playTone(174, 82, 0.38, 'sawtooth', 0.26);
+          }
+        }
+        break;
+
       case 'molten_explosion':
         if (this.canPlay('molten_boom', 120)) {
           this.playNoise(0.38, 360, 0.36, 'lowpass');

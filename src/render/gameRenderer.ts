@@ -208,6 +208,7 @@ export class GameRenderer {
   hitStopRemaining = 0;
   enableShake = true;
   enableHitStop = true;
+  reducedMotion = false;
   enableHauntedGhosts = true;
 
   private currentFloorKey = '';
@@ -680,7 +681,7 @@ export class GameRenderer {
   }
 
   private triggerShake(intensity: number, duration: number, kickX = 0, kickY = 0): void {
-    if (!this.enableShake) return;
+    if (!this.enableShake || this.reducedMotion) return;
     this.shakeIntensity = Math.max(this.shakeIntensity * 0.5, intensity);
     this.shakeTime = Math.max(this.shakeTime, duration);
     this.shakeDuration = Math.max(this.shakeTime, duration);
@@ -1130,8 +1131,10 @@ export class GameRenderer {
               ev.element === 'physical' ? 'dot' : 'spark',
             );
             if (ev.crit) {
-              if (this.enableHitStop) this.hitStopRemaining = Math.max(this.hitStopRemaining, 0.032);
-              if (this.enableShake) this.triggerShake(4.0, 0.13);
+              if (this.enableHitStop && !this.reducedMotion) {
+                this.hitStopRemaining = Math.max(this.hitStopRemaining, 0.042);
+              }
+              if (this.enableShake) this.triggerShake(4.2, 0.14);
             }
           }
           break;
@@ -1390,16 +1393,47 @@ export class GameRenderer {
             x: ev.x,
             y: ev.y,
             angle: 0,
-            range: 135,
+            range: 148,
             spread: 0,
             color: 0xdc2626,
             glow: 0xfef08a,
             age: 0,
-            maxAge: 0.72,
+            maxAge: 0.78,
           });
-          this.spawnParticles(ev.x, ev.y - 12, 34, 0xef4444, 0xfef08a, 185, 'spark');
-          if (this.enableHitStop) this.hitStopRemaining = Math.max(this.hitStopRemaining, 0.055);
-          if (this.enableShake) this.triggerShake(7.0, 0.34);
+          this.spawnParticles(ev.x, ev.y - 12, 38, 0xef4444, 0xfef08a, 195, 'spark');
+          if (this.enableHitStop && !this.reducedMotion) {
+            this.hitStopRemaining = Math.max(this.hitStopRemaining, 0.055);
+          }
+          if (this.enableShake) this.triggerShake(7.2, 0.36);
+          break;
+        }
+
+        case 'boss_pattern_fired': {
+          const callout =
+            ev.pattern === 'cross_beams'
+              ? 'CROSS-INFERNO!'
+              : ev.pattern === 'death_ring'
+                ? 'RING OF DEATH!'
+                : ev.pattern === 'magma_salvo'
+                  ? 'MAGMA SALVO!'
+                  : 'STEP INSIDE SAFE RING!';
+          const col =
+            ev.pattern === 'death_ring'
+              ? '#E879F9'
+              : ev.pattern === 'safe_nova'
+                ? '#4ADE80'
+                : '#FDE047';
+          this.spawnFloatingText(callout, ev.x, ev.y - 68, col, 13, 1.5, 1.38);
+          this.spawnParticles(
+            ev.x,
+            ev.y - 10,
+            20,
+            ev.element === 'death' ? 0x9333ea : 0xf97316,
+            0xfef08a,
+            140,
+            'spark',
+          );
+          if (this.enableShake) this.triggerShake(3.8, 0.18);
           break;
         }
 
@@ -1619,16 +1653,83 @@ export class GameRenderer {
     const g = this.telegraphGraphics;
     g.clear();
 
-    // Delayed Molten Death Nova / Boss Enrage Nova telegraphs (crystal-clear 1.2s countdown!)
+    // Delayed Boss Phase II Arena Telegraphs & Molten Death Novas (exact-edge timing fills!)
     for (const h of sim.delayedHazards) {
       const progress = Math.max(0, Math.min(1, 1 - h.remaining / Math.max(0.05, h.duration)));
-      const pulse = 0.72 + Math.sin(sim.elapsedTime * 24 + h.id) * 0.28;
-      g.circle(h.x, h.y, h.radius);
-      g.fill({ color: 0xdc2626, alpha: 0.14 + progress * 0.24 });
-      g.stroke({ color: 0xf97316, width: 2.5, alpha: 0.9 * pulse });
-      g.circle(h.x, h.y, h.radius * progress);
-      g.fill({ color: 0xfef08a, alpha: 0.22 + progress * 0.18 });
-      g.stroke({ color: 0xfef08a, width: 1.5, alpha: 0.9 });
+      const pulse = this.reducedMotion ? 0.9 : 0.72 + Math.sin(sim.elapsedTime * 22 + h.id) * 0.28;
+      const shape = h.shape ?? 'circle';
+      const dangerFill = h.element === 'death' ? 0x7e22ce : 0xdc2626;
+      const dangerEdge = h.element === 'death' ? 0xe879f9 : 0xf97316;
+      const chargeCol = h.element === 'death' ? 0xf5d0fe : 0xfef08a;
+
+      if (shape === 'beam') {
+        const ang = h.angle ?? 0;
+        const len = h.length ?? h.radius;
+        const hw = h.halfWidth ?? 22;
+        const ux = Math.cos(ang);
+        const uy = Math.sin(ang);
+        const px = -uy;
+        const py = ux;
+
+        // Outer exact danger corridor
+        g.moveTo(h.x + px * hw, h.y + py * hw);
+        g.lineTo(h.x + ux * len + px * hw, h.y + uy * len + py * hw);
+        g.lineTo(h.x + ux * len - px * hw, h.y + uy * len - py * hw);
+        g.lineTo(h.x - px * hw, h.y - py * hw);
+        g.closePath();
+        g.fill({ color: dangerFill, alpha: 0.16 + progress * 0.22 });
+        g.stroke({ color: dangerEdge, width: 2.2, alpha: 0.92 * pulse });
+
+        // Inner charging edge sweeping outward to exact width at detonation!
+        const chW = Math.max(2, hw * progress);
+        g.moveTo(h.x + px * chW, h.y + py * chW);
+        g.lineTo(h.x + ux * len + px * chW, h.y + uy * len + py * chW);
+        g.lineTo(h.x + ux * len - px * chW, h.y + uy * len - py * chW);
+        g.lineTo(h.x - px * chW, h.y - py * chW);
+        g.closePath();
+        g.fill({ color: chargeCol, alpha: 0.22 + progress * 0.28 });
+        g.stroke({ color: chargeCol, width: 1.5, alpha: 0.95 });
+      } else if (shape === 'donut') {
+        const inner = h.innerRadius ?? 72;
+        // Outer danger boundary + shaded danger band
+        g.circle(h.x, h.y, h.radius);
+        g.fill({ color: dangerFill, alpha: 0.14 + progress * 0.2 });
+        g.stroke({ color: dangerEdge, width: 2.5, alpha: 0.92 * pulse });
+
+        // Expanding detonation ring inside the donut band
+        const sweepR = inner + (h.radius - inner) * progress;
+        g.circle(h.x, h.y, sweepR);
+        g.stroke({ color: chargeCol, width: 3, alpha: 0.95 });
+
+        // Crystal-clear SAFE inner eye!
+        g.circle(h.x, h.y, inner);
+        g.fill({ color: 0x052e16, alpha: 0.42 });
+        g.stroke({ color: 0x4ade80, width: 2.2, alpha: 0.92 });
+      } else if (shape === 'safe_nova') {
+        const safeR = h.innerRadius ?? 96;
+        // Outer lethal arena blast
+        g.circle(h.x, h.y, h.radius);
+        g.fill({ color: dangerFill, alpha: 0.12 + progress * 0.2 });
+        g.stroke({ color: dangerEdge, width: 2.5, alpha: 0.85 * pulse });
+
+        // Inward-collapsing shockwave ring racing toward the safe sanctuary boundary!
+        const collapseR = h.radius - (h.radius - safeR) * progress;
+        g.circle(h.x, h.y, collapseR);
+        g.stroke({ color: chargeCol, width: 3.2, alpha: 0.95 });
+
+        // Gleaming Emerald-Gold SAFE Sanctuary Ring
+        g.circle(h.x, h.y, safeR);
+        g.fill({ color: 0x16a34a, alpha: 0.22 });
+        g.stroke({ color: 0x86efac, width: 3, alpha: 0.96 });
+      } else {
+        // Default exact-edge radial circle (Magma Meteor / Molten Nova)
+        g.circle(h.x, h.y, h.radius);
+        g.fill({ color: dangerFill, alpha: 0.15 + progress * 0.24 });
+        g.stroke({ color: dangerEdge, width: 2.5, alpha: 0.92 * pulse });
+        g.circle(h.x, h.y, h.radius * progress);
+        g.fill({ color: chargeCol, alpha: 0.22 + progress * 0.2 });
+        g.stroke({ color: chargeCol, width: 1.6, alpha: 0.95 });
+      }
     }
 
     // Enemy telegraphs — ALL 8 monster attack types with element-accurate colors & timing fill!
@@ -2357,10 +2458,16 @@ export class GameRenderer {
         }
 
         if (m.isBoss && m.bossPhase === 2) {
-          const bp = 0.7 + Math.sin(sim.elapsedTime * 9) * 0.3;
+          const bp = this.reducedMotion ? 0.85 : 0.7 + Math.sin(sim.elapsedTime * 9) * 0.3;
           this.decalGraphics.ellipse(m.x, m.y + 10, sRad + 16, (sRad + 16) * 0.46);
           this.decalGraphics.fill({ color: 0xdc2626, alpha: 0.24 * bp });
           this.decalGraphics.stroke({ color: 0xfacc15, width: 2.5, alpha: 0.9 * bp });
+          if ((m.phaseInvulnTimer ?? 0) > 0) {
+            // Golden invulnerable roar barrier while Boss transitions into Phase II!
+            this.decalGraphics.circle(m.x, m.y - 12, m.radius + 16);
+            this.decalGraphics.fill({ color: 0xfacc15, alpha: 0.16 });
+            this.decalGraphics.stroke({ color: 0xfef08a, width: 3, alpha: 0.95 });
+          }
           if (emitStatusTick) {
             this.spawnParticles(m.x, m.y - 16, 2, 0xef4444, 0xfef08a, 78, 'spark', -70);
           }

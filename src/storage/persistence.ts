@@ -1,4 +1,19 @@
 import {
+  computeDuplicateSalvagePlan,
+  createDefaultForgeState,
+  getSalvageDustValue,
+  IMBUEMENT_TIER_COSTS,
+  IMBUEMENTS,
+  isSalvageableEquipment,
+  isValidImbuementId,
+  isValidImbuementTier,
+  type ActiveImbuement,
+  type ForgeState,
+  type ImbuementId,
+  type ImbuementSlot,
+  type ImbuementTier,
+} from '../data/forge';
+import {
   getBountyDelta,
   getPreviousUtcDateKey,
   getUtcDateKey,
@@ -87,6 +102,7 @@ export interface UserSettings {
   musicVolume: number;
   screenShake: boolean;
   hitStop: boolean;
+  reducedMotion: boolean;
   autoLockTarget: boolean;
   showHauntedGhosts: boolean;
   touchControlsMode: TouchControlsMode;
@@ -124,6 +140,8 @@ export interface DepotState {
   fallenGraves: FallenHeroGrave[];
   /** Daily Seeded Sunken Gauntlet progress, Streak, Bounty & 24h Champion Crown */
   dailyGauntlet: DailyGauntletProfile;
+  /** Blacksmith Vorak's Temple Forge Dust, Boss Embers & Active Hardcore Imbuements */
+  forge: ForgeState;
 }
 
 const STORAGE_KEY = 'survivor_hardcore_depot_v1';
@@ -178,6 +196,7 @@ export function createDefaultDepot(): DepotState {
       musicVolume: 0.38,
       screenShake: true,
       hitStop: true,
+      reducedMotion: false,
       autoLockTarget: true,
       showHauntedGhosts: true,
       touchControlsMode: 'auto',
@@ -198,6 +217,7 @@ export function createDefaultDepot(): DepotState {
       lastStreakDate: '',
       crownExpiresAt: 0,
     },
+    forge: createDefaultForgeState(),
   };
 }
 
@@ -395,6 +415,29 @@ export function loadDepot(): DepotState {
               : undefined,
         };
       })(),
+      forge: (() => {
+        const fg = parsed.forge;
+        const cleanImb: Partial<Record<ImbuementSlot, ActiveImbuement>> = {};
+        if (fg?.activeImbuements && typeof fg.activeImbuements === 'object') {
+          for (const slot of ['weapon', 'armor', 'offhand'] as const) {
+            const entry = fg.activeImbuements[slot];
+            if (
+              entry &&
+              isValidImbuementId(entry.id) &&
+              IMBUEMENTS[entry.id].slot === slot &&
+              isValidImbuementTier(entry.tier)
+            ) {
+              cleanImb[slot] = { id: entry.id, tier: entry.tier };
+            }
+          }
+        }
+        return {
+          abyssalDust: clampFiniteInt(fg?.abyssalDust, 0, 999_999, 0),
+          bossEmbers: clampFiniteInt(fg?.bossEmbers, 0, 99_999, 0),
+          activeImbuements: cleanImb,
+          totalSalvaged: clampFiniteInt(fg?.totalSalvaged, 0, 999_999, 0),
+        };
+      })(),
     };
   } catch {
     return createDefaultDepot();
@@ -491,6 +534,7 @@ export function bankRunLootToDepot(
     runBestiaryKills?: Record<string, number>;
     runDiscoveredRelics?: string[];
     consecratedCount?: number;
+    bossEmbersEarned?: number;
     heroName?: string;
     characterProgress?: {
       vocationId: VocationId;
@@ -576,6 +620,16 @@ export function bankRunLootToDepot(
     99999,
     depot.consecrationKarma + Math.max(0, Math.floor(options?.consecratedCount ?? 0)),
   );
+  const prevForge = depot.forge ?? createDefaultForgeState();
+  const embersGained = Math.max(0, Math.floor(options?.bossEmbersEarned ?? 0));
+  // Hardcore Imbuement Stakes: Active Imbuements persist on extraction OR Amulet of Loss protection,
+  // and shatter on unblessed death! Boss Embers are soulbound trophies banked immediately on Boss slay.
+  const nextForge: ForgeState = {
+    abyssalDust: prevForge.abyssalDust,
+    bossEmbers: Math.min(99_999, prevForge.bossEmbers + embersGained),
+    activeImbuements: died && !saveItems ? {} : { ...prevForge.activeImbuements },
+    totalSalvaged: prevForge.totalSalvaged,
+  };
 
   // Record unprotected hardcore death as a Fallen Hero Grave for future runs!
   let fallenGraves = depot.fallenGraves;
@@ -618,6 +672,7 @@ export function bankRunLootToDepot(
     cinderlordDefeated,
     consecrationKarma,
     fallenGraves,
+    forge: nextForge,
     runHistory: [summary, ...depot.runHistory].slice(0, 20),
   };
   saveDepot(next);
@@ -706,4 +761,103 @@ export function recordDailyGauntletResult(
   };
   saveDepot(nextDepot);
   return { nextDepot, bountyAwarded, earnedCrown };
+}
+
+export function salvageEquipmentFromVault(
+  depot: DepotState,
+  itemId: string,
+  count = 1,
+): { nextDepot: DepotState; salvaged: number; dustGained: number } {
+  if (!isSalvageableEquipment(itemId) || count <= 0) {
+    return { nextDepot: depot, salvaged: 0, dustGained: 0 };
+  }
+  const available = depot.stash.find((s) => s.itemId === itemId)?.count ?? 0;
+  const salvaged = Math.min(available, Math.floor(count));
+  if (salvaged <= 0) return { nextDepot: depot, salvaged: 0, dustGained: 0 };
+
+  const dustGained = salvaged * getSalvageDustValue(itemId);
+  const prevForge = depot.forge ?? createDefaultForgeState();
+  const nextDepot: DepotState = {
+    ...depot,
+    stash: removeItemFromStash(depot.stash, itemId, salvaged),
+    forge: {
+      ...prevForge,
+      abyssalDust: Math.min(999_999, prevForge.abyssalDust + dustGained),
+      totalSalvaged: prevForge.totalSalvaged + salvaged,
+    },
+  };
+  saveDepot(nextDepot);
+  return { nextDepot, salvaged, dustGained };
+}
+
+export function salvageDuplicateEquipment(
+  depot: DepotState,
+): { nextDepot: DepotState; salvaged: number; dustGained: number } {
+  const plan = computeDuplicateSalvagePlan(depot.stash);
+  if (plan.totalItems <= 0) {
+    return { nextDepot: depot, salvaged: 0, dustGained: 0 };
+  }
+  let stash = depot.stash.map((s) => ({ ...s }));
+  for (const entry of plan.duplicates) {
+    stash = removeItemFromStash(stash, entry.itemId, entry.salvageCount);
+  }
+  const prevForge = depot.forge ?? createDefaultForgeState();
+  const nextDepot: DepotState = {
+    ...depot,
+    stash,
+    forge: {
+      ...prevForge,
+      abyssalDust: Math.min(999_999, prevForge.abyssalDust + plan.totalDust),
+      totalSalvaged: prevForge.totalSalvaged + plan.totalItems,
+    },
+  };
+  saveDepot(nextDepot);
+  return { nextDepot, salvaged: plan.totalItems, dustGained: plan.totalDust };
+}
+
+export function craftForgeImbuement(
+  depot: DepotState,
+  id: ImbuementId,
+  tier: ImbuementTier,
+): { nextDepot: DepotState; ok: boolean; reason?: string } {
+  const def = IMBUEMENTS[id];
+  const cost = IMBUEMENT_TIER_COSTS[tier];
+  if (!def || !cost) return { nextDepot: depot, ok: false, reason: 'Invalid imbuement' };
+  const prevForge = depot.forge ?? createDefaultForgeState();
+  const existing = prevForge.activeImbuements[def.slot];
+  if (existing && existing.id === id && existing.tier === tier) {
+    return { nextDepot: depot, ok: false, reason: 'Already imbued at this tier' };
+  }
+  if (depot.unlockedMaxFloor < cost.minUnlockedFloor) {
+    return {
+      nextDepot: depot,
+      ok: false,
+      reason: `Unlock Floor -${cost.minUnlockedFloor} to forge Tier ${cost.roman}`,
+    };
+  }
+  if (depot.gold < cost.gold) {
+    return { nextDepot: depot, ok: false, reason: `Needs ${cost.gold} gp` };
+  }
+  if (prevForge.abyssalDust < cost.dust) {
+    return { nextDepot: depot, ok: false, reason: `Needs ${cost.dust} Abyssal Dust` };
+  }
+  if (prevForge.bossEmbers < cost.embers) {
+    return { nextDepot: depot, ok: false, reason: `Needs ${cost.embers} Boss Ember${cost.embers > 1 ? 's' : ''}` };
+  }
+
+  const nextDepot: DepotState = {
+    ...depot,
+    gold: depot.gold - cost.gold,
+    forge: {
+      ...prevForge,
+      abyssalDust: prevForge.abyssalDust - cost.dust,
+      bossEmbers: prevForge.bossEmbers - cost.embers,
+      activeImbuements: {
+        ...prevForge.activeImbuements,
+        [def.slot]: { id, tier },
+      },
+    },
+  };
+  saveDepot(nextDepot);
+  return { nextDepot, ok: true };
 }

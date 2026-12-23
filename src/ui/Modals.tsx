@@ -1198,6 +1198,13 @@ export function PauseModal({
                 <TogglePill active={settings.hitStop} onClick={() => onUpdateSettings({ hitStop: !settings.hitStop })} />
               </div>
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                <span>REDUCED MOTION</span>
+                <TogglePill
+                  active={settings.reducedMotion}
+                  onClick={() => onUpdateSettings({ reducedMotion: !settings.reducedMotion })}
+                />
+              </div>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
                 <span>AUTO-LOCK NEAREST</span>
                 <TogglePill active={settings.autoLockTarget} onClick={() => onUpdateSettings({ autoLockTarget: !settings.autoLockTarget })} />
               </div>
@@ -1665,10 +1672,10 @@ export function RunEndModal({
             {hud.gauntlet
               ? 'Your Haunted Ghost trail has been recorded for today’s seed — replay in Practice mode anytime to beat your own Ghost!'
               : extracted
-                ? 'All Gold, extracted relics, supplies, and Hero progression have been safely banked into your Iron Vault!'
+                ? `All Gold, extracted relics, supplies, and Hero progression have been safely banked into your Iron Vault!${hud.bossEmbersEarned > 0 ? ` (+${hud.bossEmbersEarned} Boss Ember${hud.bossEmbersEarned > 1 ? 's' : ''} delivered to the Temple Forge!)` : ''}`
                 : hud.protectedByAoL
-                  ? `Your Amulet of Loss shattered to protect your equipped gear and backpack! (10% current-level XP penalty; Level ${hud.level} preserved.)`
-                  : `Carried gear, backpack loot, and unbanked Gold were lost to the Catacombs. (10% current-level XP penalty; Level ${hud.level} preserved.)`}
+                  ? `Your Amulet of Loss shattered to protect your equipped gear, backpack${hud.activeImbuements.length > 0 ? ', and active Forge Imbuements' : ''}! (10% current-level XP penalty; Level ${hud.level} preserved.)`
+                  : `Carried gear, backpack loot, unbanked Gold${hud.activeImbuements.length > 0 ? ', and active Forge Imbuements' : ''} were lost to the Catacombs. (10% current-level XP penalty; Level ${hud.level} preserved.)`}
           </div>
 
           <div

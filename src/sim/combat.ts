@@ -1,4 +1,5 @@
 import { getBestiaryDamageMult } from '../data/bestiary';
+import { computeImbuementModifiers } from '../data/forge';
 import { getItemDef } from '../data/items';
 import { getMonsterDef } from '../data/monsters';
 import { computeSealModifiers } from '../data/seals';
@@ -31,6 +32,8 @@ export interface DerivedPlayerStats {
   potionMult: number;
   maxShieldTargets: number;
   critChance: number;
+  critDamageBonus: number;
+  manaOnKill: number;
   weaponRangeMult: number;
   energyIceDamageMult: number;
   critLifeLeechPct: number;
@@ -130,7 +133,6 @@ export function computePlayerStats(player: PlayerState): DerivedPlayerStats {
   }
   speedMult = Math.max(0.32, speedMult);
 
-  const baseMaxHp = voc.baseHp + lvlBonus * voc.hpPerLevel + maxHpBonus;
   const phoenixMult = player.activeBlessings.includes('phoenix') ? 1.15 : 1.0;
 
   // Vocation Promotion signature passives!
@@ -161,21 +163,37 @@ export function computePlayerStats(player: PlayerState): DerivedPlayerStats {
 
   // Stackable Abyssal Seal Contracts
   const sealMods = computeSealModifiers(player.activeSeals ?? []);
-  const baseMaxShield = isEliteKnight ? 3 : 2;
+  // Blacksmith Vorak's Runic Imbuements (normal runs only)
+  const imb = computeImbuementModifiers(player.activeImbuements);
+  armor += imb.armorBonus;
+  shieldDef += imb.shieldDefBonus;
+  maxHpBonus += imb.maxHpBonus;
+  speedBonus += imb.speedBonus;
+  fireResist += imb.elemResist;
+  earthResist += imb.elemResist;
+  deathResist += imb.elemResist;
+  energyResist += imb.elemResist;
+  physicalResist += imb.physicalResistBonus;
+  manaRegenBonus += imb.manaRegenBonus;
+  magicLevelBonus += imb.magicLevelBonus;
+
+  const baseMaxShield = (isEliteKnight ? 3 : 2) + imb.extraShieldTargets;
   const maxShieldTargets =
     sealMods.maxShieldOverride !== null
       ? Math.min(baseMaxShield, sealMods.maxShieldOverride)
       : baseMaxShield;
 
-  const baseManaCostMult = (1 - manaConsUp * 0.12) * heavyPenaltyMana * (hasTempestSet ? 0.85 : 1.0);
+  const baseManaCostMult =
+    (1 - manaConsUp * 0.12) * heavyPenaltyMana * (hasTempestSet ? 0.85 : 1.0) * imb.manaCostMult;
   const baseCrit =
     (isRoyalPaladin ? 0.12 : 0) +
     (hasRadiantLantern ? 0.08 + sealMods.lanternCritBonus : 0) +
     (hasShrineFury ? 0.2 : 0) +
-    (hasWindwalkerSet ? 0.15 : 0);
+    (hasWindwalkerSet ? 0.15 : 0) +
+    imb.critChance;
 
   return {
-    maxHp: Math.round(baseMaxHp * phoenixMult),
+    maxHp: Math.round((voc.baseHp + lvlBonus * voc.hpPerLevel + maxHpBonus) * phoenixMult),
     maxMana: voc.baseMana + lvlBonus * voc.manaPerLevel + maxManaBonus,
     armor,
     shieldDef,
@@ -191,16 +209,19 @@ export function computePlayerStats(player: PlayerState): DerivedPlayerStats {
     energyResist: Math.min(0.85, energyResist),
     physicalResist: Math.min(0.75, physicalResist),
     manaRegenBonus: manaRegenBonus + (hasShrineMana ? 18 : 0),
-    attackSpeedMult: 1 + meleeUp * 0.08 + distUp * 0.09 + (player.bloodPactActive ? 0.35 : 0),
-    cooldownMult,
-    manaCostMult: Math.max(0.5, baseManaCostMult),
+    attackSpeedMult:
+      1 + meleeUp * 0.08 + distUp * 0.09 + (player.bloodPactActive ? 0.35 : 0) + imb.attackSpeedBonus,
+    cooldownMult: Math.max(0.48, cooldownMult * imb.cooldownMult),
+    manaCostMult: Math.max(0.45, baseManaCostMult),
     potionMult: 1 + discUp * 0.15,
     maxShieldTargets,
     critChance: Math.min(0.95, baseCrit),
+    critDamageBonus: imb.critDamageBonus,
+    manaOnKill: imb.manaOnKill,
     weaponRangeMult: (isRoyalPaladin ? 1.2 : 1.0) * (hasWindwalkerSet ? 1.2 : 1.0),
     energyIceDamageMult: hasTempestSet ? 1.25 : 1.0,
     critLifeLeechPct: hasSovereignSet ? 0.12 : 0,
-    hitLifeLeechPct: player.bloodPactActive ? 0.2 : 0,
+    hitLifeLeechPct: (player.bloodPactActive ? 0.2 : 0) + imb.hitLifeLeechPct,
     meleeIgniteBurn: hasDragonscaleSet,
     activeSets,
     elementalOverride,
@@ -547,6 +568,21 @@ export function applyDamageToMonster(
 ): number {
   if (monster.hp <= 0) return 0;
 
+  // Brief invulnerable roar window during Boss Phase II transition
+  if ((monster.phaseInvulnTimer ?? 0) > 0) {
+    sim.emit({
+      type: 'damage_dealt',
+      target: 'monster',
+      targetId: monster.id,
+      x: monster.x,
+      y: monster.y,
+      amount: 0,
+      element,
+      immune: true,
+    });
+    return 0;
+  }
+
   const def = getMonsterDef(monster.defId);
   const resist = def.resistances[element] ?? 0;
 
@@ -565,7 +601,9 @@ export function applyDamageToMonster(
   }
 
   const charmMult = getBestiaryDamageMult(monster.defId, sim.getSpeciesKills(monster.defId));
-  const finalDamage = Math.max(1, Math.round(rawDamage * (1 - resist) * charmMult));
+  const pStatsForDmg = computePlayerStats(sim.player);
+  const critBonusMult = isCrit ? 1 + pStatsForDmg.critDamageBonus : 1;
+  const finalDamage = Math.max(1, Math.round(rawDamage * (1 - resist) * charmMult * critBonusMult));
 
   // Arcane-Warded Elite barrier absorbs incoming damage before HP!
   let hpDamage = finalDamage;

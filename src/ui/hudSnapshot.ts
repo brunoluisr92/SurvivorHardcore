@@ -1,3 +1,9 @@
+import {
+  listActiveImbuements,
+  type ImbuementId,
+  type ImbuementSlot,
+  type ImbuementTier,
+} from '../data/forge';
 import { getGauntletTierForScore, type GauntletTier } from '../data/gauntlet';
 import type { FallenHeroGrave } from '../data/graves';
 import { getMonsterDef } from '../data/monsters';
@@ -45,6 +51,17 @@ export interface HudSnapshot {
   bossName: string;
   bossDefId: string;
   bossPhase: 1 | 2;
+  bossPhaseInvuln: boolean;
+  bossEmbersEarned: number;
+  activeImbuements: Array<{
+    slot: ImbuementSlot;
+    id: ImbuementId;
+    tier: ImbuementTier;
+    roman: 'I' | 'II' | 'III';
+    shortTag: string;
+    name: string;
+    colorHex: string;
+  }>;
   shieldedHitsThisCycle: number;
   unlockedSpells: string[];
   groupCooldowns: {
@@ -122,6 +139,17 @@ export function buildHudSnapshot(sim: GameSimulation): HudSnapshot {
     bossName: boss ? getMonsterDef(boss.defId).name.toUpperCase() : '',
     bossDefId: boss ? boss.defId : '',
     bossPhase: boss?.bossPhase ?? 1,
+    bossPhaseInvuln: Boolean(boss && (boss.phaseInvulnTimer ?? 0) > 0),
+    bossEmbersEarned: sim.bossEmbersEarned,
+    activeImbuements: listActiveImbuements(p.activeImbuements).map((entry) => ({
+      slot: entry.slot,
+      id: entry.def.id,
+      tier: entry.tier,
+      roman: entry.roman,
+      shortTag: entry.def.shortTag,
+      name: entry.def.name,
+      colorHex: entry.def.colorHex,
+    })),
     shieldedHitsThisCycle: p.shieldedHitsThisCycle,
     unlockedSpells: [...p.unlockedSpells],
     groupCooldowns: { ...p.groupCooldowns },

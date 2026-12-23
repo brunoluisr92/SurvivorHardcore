@@ -2,6 +2,11 @@ import { getBestiaryRareLootMult } from '../data/bestiary';
 import { getWaypointStartLevel } from '../data/blessings';
 import { getFloorDef } from '../data/floors';
 import {
+  getBossEmberDropCount,
+  type ActiveImbuement,
+  type ImbuementSlot,
+} from '../data/forge';
+import {
   buildPaceSetterGhosts,
   computeGauntletScore,
   getDailyGauntletSpec,
@@ -96,6 +101,8 @@ export interface RunStartOptions {
   activeBlessings?: BlessingId[];
   /** Optional 0–3 stackable Abyssal Seal Contracts selected at Stairs / Shrine */
   activeSeals?: AbyssalSealId[];
+  /** Active Blacksmith Vorak Runic Imbuements (ignored in Daily Gauntlet for pure skill parity!) */
+  activeImbuements?: Partial<Record<ImbuementSlot, ActiveImbuement>>;
   /** Existing account Bestiary kill counts (for live Tier II/III Charm bonuses!) */
   bestiaryKills?: Record<string, number>;
   /** Local + online Fallen Hero Graves eligible to spawn as Tombstones */
@@ -194,6 +201,7 @@ export class GameSimulation {
   availableGraves: FallenHeroGrave[] = [];
   consecrationKarma = 0;
   consecratedThisRun = 0;
+  bossEmbersEarned = 0;
   consecratedRemoteGraves: FallenHeroGrave[] = [];
   pendingTombstonePropId: number | null = null;
   readonly gauntletMeta: RunStartOptions['gauntletMeta'];
@@ -341,6 +349,7 @@ export class GameSimulation {
       isPromoted: options.vocationId !== 'adventurer' && Boolean(options.isPromoted),
       activeBlessings,
       activeSeals: [...this.activeSeals],
+      activeImbuements: this.gauntletMeta ? {} : { ...(options.activeImbuements ?? {}) },
       bloodPactActive: false,
       phoenixSparkAvailable: activeBlessings.includes('phoenix'),
       invulnTimer: 0,
@@ -1111,6 +1120,27 @@ export class GameSimulation {
         m.attackAnimTimer = Math.max(0, m.attackAnimTimer - dt);
       }
 
+      // Boss Phase II Enrage invulnerable roar pause (1.1s)
+      if ((m.phaseInvulnTimer ?? 0) > 0) {
+        m.phaseInvulnTimer = Math.max(0, m.phaseInvulnTimer! - dt);
+        m.vx *= 0.8;
+        m.vy *= 0.8;
+        m.x += m.vx * dt;
+        m.y += m.vy * dt;
+        this.map.resolveCircleCollision(m, m.radius);
+        continue;
+      }
+
+      // Boss Phase II signature telegraphed arena pattern cadence
+      if (m.isBoss && m.bossPhase === 2 && !m.telegraph) {
+        m.phasePatternCooldown = (m.phasePatternCooldown ?? 5.5) - dt;
+        if (m.phasePatternCooldown <= 0) {
+          this.triggerBossPhase2Pattern(m);
+          m.phasePatternCooldown =
+            m.defId === 'abyssal_overlord' ? 6.8 : m.defId === 'pyre_wyrm' ? 6.0 : 6.4;
+        }
+      }
+
       // Tick attack cooldowns (Hasted elites & Phase II Raid Bosses recover faster!)
       const cdRate = m.eliteAffix === 'hasted' ? 1.32 : m.isBoss && m.bossPhase === 2 ? 1.35 : 1.0;
       for (const atkId of Object.keys(m.attackCooldowns)) {
@@ -1778,11 +1808,50 @@ export class GameSimulation {
       const h = this.delayedHazards[i]!;
       h.remaining -= dt;
       if (h.remaining <= 0) {
-        const dist = Math.hypot(p.x - h.x, p.y - h.y);
-        if (dist <= h.radius + p.radius) {
+        const shape = h.shape ?? 'circle';
+        let hit = false;
+        const dx = p.x - h.x;
+        const dy = p.y - h.y;
+        const dist = Math.hypot(dx, dy);
+
+        if (shape === 'circle') {
+          hit = dist <= h.radius + p.radius;
+        } else if (shape === 'donut') {
+          const inner = h.innerRadius ?? 70;
+          hit = dist >= Math.max(0, inner - p.radius * 0.4) && dist <= h.radius + p.radius;
+        } else if (shape === 'safe_nova') {
+          const safeR = h.innerRadius ?? 94;
+          hit = dist > safeR - p.radius * 0.25 && dist <= h.radius + p.radius;
+        } else if (shape === 'beam') {
+          const ang = h.angle ?? 0;
+          const len = h.length ?? h.radius;
+          const hw = h.halfWidth ?? 22;
+          const ux = Math.cos(ang);
+          const uy = Math.sin(ang);
+          const along = dx * ux + dy * uy;
+          const perp = Math.abs(-dx * uy + dy * ux);
+          hit = along >= -p.radius && along <= len + p.radius && perp <= hw + p.radius;
+        }
+
+        if (hit) {
           applyDamageToPlayer(this, h.damage, h.element, false, h.label);
         }
-        this.emit({ type: 'molten_explosion', x: h.x, y: h.y, radius: h.radius });
+        if (h.spawnMagmaPool) {
+          this.groundFields.push({
+            id: this.nextEntityId++,
+            owner: 'monster',
+            x: h.x,
+            y: h.y,
+            radius: Math.max(34, h.radius * 0.78),
+            element: 'fire',
+            damagePerTick: 16 + this.floor.floorNumber * 6,
+            tickInterval: 0.75,
+            tickTimer: 0.3,
+            remaining: 4.5,
+            appliesStatus: { type: 'burn', duration: 3.5, magnitude: 10 },
+          });
+        }
+        this.emit({ type: 'molten_explosion', x: h.x, y: h.y, radius: shape === 'beam' ? 46 : h.radius });
         this.delayedHazards.splice(i, 1);
       }
     }
@@ -1791,18 +1860,32 @@ export class GameSimulation {
   triggerBossPhase2(boss: MonsterEntity): void {
     if (!boss.isBoss || boss.bossPhase === 2) return;
     boss.bossPhase = 2;
+    boss.phaseInvulnTimer = 1.1;
+    boss.phasePatternStep = 0;
+    boss.phasePatternCooldown = 6.2;
+    boss.telegraph = null;
     const def = getMonsterDef(boss.defId);
     for (const k of Object.keys(boss.attackCooldowns)) {
       boss.attackCooldowns[k] = (boss.attackCooldowns[k] ?? 0) * 0.45;
     }
     this.emit({ type: 'boss_phase2', monsterId: boss.defId, name: def.name, x: boss.x, y: boss.y });
+
+    const patternNote =
+      boss.defId === 'cinderlord'
+        ? 'Rotating Cross-Inferno Beams unleashed!'
+        : boss.defId === 'arch_lich'
+          ? 'Expanding Ring-of-Death & Soul Orbs awakened!'
+          : boss.defId === 'pyre_wyrm'
+            ? '5-Tile Magma Meteor Salvo rains down!'
+            : 'Shrinking Safe-Zone Nova & Twin Hell-Cross — step inside the sanctuary ring!';
+
     this.emit({
       type: 'server_log',
       tone: 'raid',
-      text: `${def.name.toUpperCase()} ENRAGES (PHASE II)! Attack speed & fury intensified!`,
+      text: `${def.name.toUpperCase()} ENRAGES (PHASE II)! ${patternNote}`,
     });
 
-    // Phase II signature surge: bosses summon reinforcements or unleash a telegraphed flame blast!
+    // Classic necromantic / demonic Phase II reinforcements alongside signature arena patterns!
     const minionId =
       boss.defId === 'arch_lich'
         ? 'skeleton'
@@ -1815,20 +1898,154 @@ export class GameSimulation {
         const a = this.rng.range(0, Math.PI * 2);
         this.spawnMonster(minionId, boss.x + Math.cos(a) * 56, boss.y + Math.sin(a) * 56);
       }
-    } else {
-      // Cinderlord / Pyre Wyrm unleash a telegraphed Molten Shockwave around themselves!
+    }
+
+    // Immediately prime the signature Phase II telegraphed arena pattern!
+    this.triggerBossPhase2Pattern(boss);
+  }
+
+  /**
+   * Unleashes each Floor Raid Boss's signature telegraphed Phase II arena mechanic:
+   * - Cinderlord: Rotating 4-way Cross-Inferno Beams (alternates cardinal/diagonal!)
+   * - Arch-Lich Malakor: Expanding Ring-of-Death Donut + 6 radial Soul Orbs
+   * - Pyre Wyrm Ignis: 5-Tile Staggered Magma Meteor Salvo leaving burning pools
+   * - Abyssal Overlord: Shrinking Safe-Zone Sanctuary Nova + Twin Hell-Cross
+   */
+  triggerBossPhase2Pattern(boss: MonsterEntity): void {
+    const def = getMonsterDef(boss.defId);
+    const step = boss.phasePatternStep ?? 0;
+    boss.phasePatternStep = step + 1;
+    boss.attackAnimTimer = 0.6;
+
+    if (boss.defId === 'cinderlord') {
+      const baseAngle = (step % 2) * (Math.PI / 4);
+      for (let i = 0; i < 4; i++) {
+        const a = baseAngle + i * (Math.PI / 2);
+        this.delayedHazards.push({
+          id: this.nextEntityId++,
+          x: boss.x,
+          y: boss.y,
+          radius: 330,
+          shape: 'beam',
+          angle: a,
+          length: 330,
+          halfWidth: 22,
+          remaining: 1.25,
+          duration: 1.25,
+          damage: 62,
+          element: 'fire',
+          label: `${def.name}'s Cross-Inferno Beam`,
+        });
+      }
+      this.emit({ type: 'boss_pattern_fired', pattern: 'cross_beams', x: boss.x, y: boss.y, element: 'fire' });
+      return;
+    }
+
+    if (boss.defId === 'arch_lich') {
       this.delayedHazards.push({
         id: this.nextEntityId++,
         x: boss.x,
         y: boss.y,
-        radius: 108,
-        remaining: 1.15,
-        duration: 1.15,
-        damage: 44 + this.floor.floorNumber * 12,
-        element: 'fire',
-        label: `${def.name}'s Enrage Nova`,
+        radius: 196,
+        innerRadius: 72,
+        shape: 'donut',
+        remaining: 1.3,
+        duration: 1.3,
+        damage: 82,
+        element: 'death',
+        label: `${def.name}'s Ring of Death`,
+      });
+      const orbCount = 6;
+      const offset = step * 0.45;
+      for (let i = 0; i < orbCount; i++) {
+        const a = offset + (i * Math.PI * 2) / orbCount;
+        this.projectiles.push({
+          id: this.nextEntityId++,
+          owner: 'monster',
+          x: boss.x + Math.cos(a) * (boss.radius + 10),
+          y: boss.y + Math.sin(a) * (boss.radius + 10),
+          vx: Math.cos(a) * 172,
+          vy: Math.sin(a) * 172,
+          radius: 11,
+          damage: 44,
+          element: 'death',
+          remainingDist: 380,
+          colorHex: '#a855f7',
+          glowHex: '#f5d0fe',
+          kind: 'sd',
+          sourceName: `${def.name}'s Soul Orb`,
+        });
+      }
+      this.emit({ type: 'boss_pattern_fired', pattern: 'death_ring', x: boss.x, y: boss.y, element: 'death' });
+      return;
+    }
+
+    if (boss.defId === 'pyre_wyrm') {
+      const p = this.player;
+      const targets: Array<{ x: number; y: number }> = [{ x: p.x, y: p.y }];
+      const baseA = Math.atan2(p.y - boss.y, p.x - boss.x);
+      for (let i = 0; i < 4; i++) {
+        const a = baseA + (i * Math.PI) / 2 + 0.35 * step;
+        const dist = 88 + (i % 2) * 44;
+        targets.push({
+          x: Math.max(48, Math.min(this.map.widthPx - 48, p.x + Math.cos(a) * dist)),
+          y: Math.max(48, Math.min(this.map.heightPx - 48, p.y + Math.sin(a) * dist)),
+        });
+      }
+      targets.forEach((pt, idx) => {
+        const dur = 0.95 + idx * 0.14;
+        this.delayedHazards.push({
+          id: this.nextEntityId++,
+          x: pt.x,
+          y: pt.y,
+          radius: 54,
+          shape: 'circle',
+          remaining: dur,
+          duration: dur,
+          damage: 92,
+          element: 'fire',
+          label: `${def.name}'s Magma Meteor`,
+          spawnMagmaPool: true,
+        });
+      });
+      this.emit({ type: 'boss_pattern_fired', pattern: 'magma_salvo', x: p.x, y: p.y, element: 'fire' });
+      return;
+    }
+
+    // Floor -4 Abyssal Overlord: Shrinking Safe-Zone Sanctuary Nova + Twin Hell-Cross!
+    this.delayedHazards.push({
+      id: this.nextEntityId++,
+      x: boss.x,
+      y: boss.y,
+      radius: 380,
+      innerRadius: 96,
+      shape: 'safe_nova',
+      remaining: 1.65,
+      duration: 1.65,
+      damage: 118,
+      element: 'fire',
+      label: `${def.name}'s Abyssal Nova`,
+    });
+    const crossBase = Math.PI / 4 + (step % 2) * (Math.PI / 4);
+    for (let i = 0; i < 4; i++) {
+      const a = crossBase + i * (Math.PI / 2);
+      this.delayedHazards.push({
+        id: this.nextEntityId++,
+        x: boss.x,
+        y: boss.y,
+        radius: 360,
+        shape: 'beam',
+        angle: a,
+        length: 360,
+        halfWidth: 22,
+        remaining: 1.35,
+        duration: 1.35,
+        damage: 88,
+        element: 'death',
+        label: `${def.name}'s Twin Hell-Cross`,
       });
     }
+    this.emit({ type: 'boss_pattern_fired', pattern: 'safe_nova', x: boss.x, y: boss.y, element: 'fire' });
   }
 
   handleMonsterKilled(m: MonsterEntity): void {
@@ -1845,10 +2062,11 @@ export class GameSimulation {
       handleCursedGuardianKilled(this, m.cursedChestId);
     }
 
-    // Kill leech upgrades + Seal of Arcane Drought (+12 MP on kill!)
+    // Kill leech upgrades + Seal of Arcane Drought (+12 MP) + Arcane Siphon Imbuement!
     const manaLeech = p.upgradeStacks['mana_leech'] ?? 0;
     const lifeLeech = p.upgradeStacks['life_leech'] ?? 0;
-    const totalManaGain = manaLeech * 8 + sealMods.manaOnKill;
+    const pStatsKill = computePlayerStats(p);
+    const totalManaGain = manaLeech * 8 + sealMods.manaOnKill + pStatsKill.manaOnKill;
     if (totalManaGain > 0) p.mana = Math.min(p.maxMana, p.mana + totalManaGain);
     if (lifeLeech > 0) p.hp = Math.min(p.maxHp, p.hp + lifeLeech * 7);
 
@@ -2066,13 +2284,20 @@ export class GameSimulation {
       handleTombstoneGuardianKilled(this, m.tombstonePropId);
     }
 
-    // Check Boss victory -> open Shrine / Extract vs. Descend!
+    // Check Boss victory -> award Boss Embers & open Shrine / Extract vs. Descend!
     if (def.isBoss) {
       this.bossDefeated = true;
+      const embers = this.gauntletMeta ? 0 : getBossEmberDropCount(this.floor.floorNumber);
+      if (embers > 0) {
+        this.bossEmbersEarned += embers;
+      }
       this.emit({
         type: 'server_log',
         tone: 'raid',
-        text: `${def.name} has been slain! The Sanctuary Shrine is open — collect your loot!`,
+        text:
+          embers > 0
+            ? `${def.name} has been slain! +${embers} Boss Ember${embers > 1 ? 's' : ''} claimed for the Temple Forge — collect your loot!`
+            : `${def.name} has been slain! The Sanctuary Shrine is open — collect your loot!`,
       });
       this.emit({ type: 'floor_cleared', floorNumber: this.floor.floorNumber });
     }

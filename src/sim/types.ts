@@ -1,3 +1,4 @@
+import type { ActiveImbuement, ImbuementSlot } from '../data/forge';
 import type { FallenHeroGrave } from '../data/graves';
 import type {
   AbyssalSealId,
@@ -82,6 +83,8 @@ export interface PlayerState {
   activeBlessings: BlessingId[];
   /** Active stackable Abyssal Seal Contracts for this run */
   activeSeals: AbyssalSealId[];
+  /** Active Blacksmith Vorak Runic Imbuements (normal runs only; never in Daily Gauntlet) */
+  activeImbuements?: Partial<Record<ImbuementSlot, ActiveImbuement>>;
   /** True when Blood Pact Frenzy Keystone is active (<40% HP trigger, >65% HP release) */
   bloodPactActive: boolean;
   /** 1-time Cheat-Death Spark granted by Blessing of the Phoenix */
@@ -123,6 +126,14 @@ export interface DelayedHazardEntity {
   damage: number;
   element: ElementType;
   label: string;
+  /** Geometry shape for exact-edge Boss Phase II telegraphs (defaults to 'circle') */
+  shape?: 'circle' | 'donut' | 'beam' | 'safe_nova';
+  innerRadius?: number;
+  angle?: number;
+  length?: number;
+  halfWidth?: number;
+  /** When true, detonation leaves behind a burning magma pool */
+  spawnMagmaPool?: boolean;
 }
 
 export interface MonsterEntity {
@@ -154,6 +165,12 @@ export interface MonsterEntity {
   moltenTrailTimer?: number;
   /** Raid Boss Phase (1 -> 2 Enrage at 50% HP!) */
   bossPhase?: 1 | 2;
+  /** Brief 1.1s invulnerable roar window on Phase 2 transition */
+  phaseInvulnTimer?: number;
+  /** Cooldown until next signature Phase 2 telegraphed arena pattern */
+  phasePatternCooldown?: number;
+  /** Alternates Cross-Beam rotations & pattern variants */
+  phasePatternStep?: number;
   attackCooldowns: Record<string, number>;
   telegraph: TelegraphState | null;
   statuses: ActiveStatusEffect[];
@@ -373,6 +390,13 @@ export type SimEvent =
   | { type: 'level_up'; level: number; choices: UpgradeDef[] }
   | { type: 'boss_spawned'; monsterId: string; name: string; announcement: string }
   | { type: 'boss_phase2'; monsterId: string; name: string; x: number; y: number }
+  | {
+      type: 'boss_pattern_fired';
+      pattern: 'cross_beams' | 'death_ring' | 'magma_salvo' | 'safe_nova';
+      x: number;
+      y: number;
+      element: ElementType;
+    }
   | { type: 'elite_spawned'; monsterId: number; name: string; affix: EliteAffix; x: number; y: number }
   | { type: 'molten_explosion'; x: number; y: number; radius: number }
   | { type: 'floor_cleared'; floorNumber: number }

@@ -569,6 +569,31 @@ export function HudOverlay({
               </div>
             )}
 
+            {hud.activeImbuements.length > 0 && !hud.gauntlet && (
+              <div style={{ display: 'flex', flexWrap: 'wrap', justifyContent: 'center', gap: '5px' }}>
+                {hud.activeImbuements.map((im) => (
+                  <span
+                    key={im.slot}
+                    title={`Active Temple Forge Imbuement (${im.slot.toUpperCase()}): ${im.name} ${im.roman}`}
+                    style={{
+                      fontSize: '8.5px',
+                      fontWeight: 700,
+                      letterSpacing: '0.6px',
+                      padding: '2px 7px',
+                      borderRadius: '4px',
+                      background: 'rgba(18, 12, 26, 0.92)',
+                      border: `1px solid ${im.colorHex}`,
+                      color: im.colorHex,
+                      boxShadow: '0 2px 6px rgba(0,0,0,0.65)',
+                      cursor: 'help',
+                    }}
+                  >
+                    ⚒ {im.shortTag} {im.roman}
+                  </span>
+                ))}
+              </div>
+            )}
+
             {hud.bossSpawned && !hud.bossDefeated && hud.bossMaxHp > 0 && (
               <div
                 className="rpg-gold-frame"
@@ -630,13 +655,13 @@ export function HudOverlay({
                             fontFamily: 'var(--font-ui)',
                             fontSize: '9px',
                             padding: '1px 5px',
-                            background: '#991b1b',
-                            border: '1px solid #f87171',
+                            background: hud.bossPhaseInvuln ? '#854d0e' : '#991b1b',
+                            border: `1px solid ${hud.bossPhaseInvuln ? '#facc15' : '#f87171'}`,
                             color: '#fef08a',
                             letterSpacing: '0.5px',
                           }}
                         >
-                          PHASE II • ENRAGED
+                          {hud.bossPhaseInvuln ? 'INVULNERABLE ROAR' : 'PHASE II • ENRAGED'}
                         </span>
                       )}
                     </span>

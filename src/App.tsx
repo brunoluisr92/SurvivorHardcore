@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { DarkMedievalMusicEngine, type MusicTheme } from './audio/music';
 import { RetroSfxEngine } from './audio/sfx';
 import { getFloorDef } from './data/floors';
+import type { ActiveImbuement, ImbuementSlot } from './data/forge';
 import {
   getDailyGauntletSpec,
   getGauntletTierForScore,
@@ -61,6 +62,7 @@ interface ActiveRunConfig {
   isPromoted: boolean;
   activeBlessings: BlessingId[];
   activeSeals: AbyssalSealId[];
+  activeImbuements?: Partial<Record<ImbuementSlot, ActiveImbuement>>;
   gauntletMeta?: {
     dateKey: string;
     seedCode: string;
@@ -139,6 +141,7 @@ export function App() {
     if (rendererRef.current) {
       rendererRef.current.enableShake = depot.settings.screenShake;
       rendererRef.current.enableHitStop = depot.settings.hitStop;
+      rendererRef.current.reducedMotion = depot.settings.reducedMotion;
       rendererRef.current.enableHauntedGhosts = depot.settings.showHauntedGhosts;
     }
     if (simRef.current) {
@@ -228,6 +231,7 @@ export function App() {
       isPromoted: activeRun.isPromoted,
       activeBlessings: activeRun.activeBlessings,
       activeSeals: activeRun.activeSeals,
+      activeImbuements: activeRun.activeImbuements,
       bestiaryKills: depot.bestiaryKills,
       availableGraves: [...onlineGraves, ...depot.fallenGraves],
       consecrationKarma: depot.consecrationKarma,
@@ -270,6 +274,7 @@ export function App() {
       rendererRef.current = renderer;
       renderer.enableShake = settingsRef.current.screenShake;
       renderer.enableHitStop = settingsRef.current.hitStop;
+      renderer.reducedMotion = settingsRef.current.reducedMotion;
       renderer.enableHauntedGhosts = settingsRef.current.showHauntedGhosts;
 
       detachInput = inputRef.current.attach(
@@ -399,6 +404,7 @@ export function App() {
                     runBestiaryKills: sim.runBestiaryKills,
                     runDiscoveredRelics: [...sim.runDiscoveredRelics],
                     consecratedCount: sim.consecratedThisRun,
+                    bossEmbersEarned: sim.bossEmbersEarned,
                     heroName: activeRun.heroName,
                     characterProgress: {
                       level: sim.player.level,
@@ -478,6 +484,7 @@ export function App() {
       isPromoted: vocToUse !== 'adventurer' && depot.promotedVocations.includes(vocToUse),
       activeBlessings: [...depot.activeBlessings],
       activeSeals,
+      activeImbuements: { ...depot.forge.activeImbuements },
       runId: Date.now(),
     });
   };

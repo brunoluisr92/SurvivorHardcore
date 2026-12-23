@@ -46,6 +46,7 @@ import {
 import { BaroqueCorners } from './BaroqueFrame';
 import { BestiaryDrawer } from './BestiaryDrawer';
 import { FloatingJoystick } from './FloatingJoystick';
+import { ForgeDrawer } from './ForgeDrawer';
 import { GauntletDrawer } from './GauntletDrawer';
 import { VocationAwakeningModal } from './Modals';
 import { ShieldIcon, SkullIcon, SoundIcon, SwordIcon } from './PixelIcons';
@@ -55,7 +56,7 @@ export interface SanctuaryScreenProps {
   depot: DepotState;
   touchControlsActive?: boolean;
   musicMuted?: boolean;
-  initialDrawer?: SanctuaryStationId | 'gauntlet' | null;
+  initialDrawer?: SanctuaryStationId | 'gauntlet' | 'forge' | null;
   onToggleMusic?: () => void;
   onBackToTitle: () => void;
   onOpenHeroes: () => void;
@@ -70,7 +71,7 @@ export interface SanctuaryScreenProps {
   onStartGauntlet: (isOfficial: boolean, onlineEntries: GauntletLeaderboardEntry[]) => void;
 }
 
-type DrawerId = SanctuaryStationId | 'gauntlet' | null;
+type DrawerId = SanctuaryStationId | 'gauntlet' | 'forge' | null;
 
 const TEMPLE_SHOP_IDS = [
   'health_potion',
@@ -780,6 +781,17 @@ export function SanctuaryScreen({
                         : voc.name.slice(0, 3).toUpperCase(),
                 },
                 { id: 'blessings' as const, label: 'BLESSINGS', accent: '#f97316', badge: `${depot.activeBlessings.length}/3` },
+                {
+                  id: 'forge' as const,
+                  label: 'FORGE',
+                  accent: '#fb923c',
+                  badge:
+                    Object.keys(depot.forge.activeImbuements).length > 0
+                      ? `${Object.keys(depot.forge.activeImbuements).length}/3`
+                      : depot.forge.bossEmbers > 0
+                        ? `🔥${depot.forge.bossEmbers}`
+                        : null,
+                },
                 { id: 'bestiary' as const, label: 'BESTIARY', accent: '#c084fc', badge: null },
                 {
                   id: 'gauntlet' as const,
@@ -1137,7 +1149,9 @@ export function SanctuaryScreen({
                         ? 'url(/assets/sanctuary/blessings_banner.jpg)'
                         : activeDrawer === 'vocation'
                           ? 'url(/assets/sanctuary/oracle_banner.jpg)'
-                          : 'url(/assets/sanctuary/ashgate_cathedral_bg.jpg)',
+                          : activeDrawer === 'forge'
+                            ? 'radial-gradient(circle at 82% 68%, rgba(251,146,60,0.48) 0%, rgba(185,28,28,0.28) 38%, rgba(12,7,18,0.88) 76%), url(/assets/sanctuary/vault_banner.jpg)'
+                            : 'url(/assets/sanctuary/ashgate_cathedral_bg.jpg)',
                 padding: '16px 18px',
                 display: 'flex',
                 justifyContent: 'space-between',
@@ -1163,13 +1177,15 @@ export function SanctuaryScreen({
                       ? 'MERCHANT ALDRIC — TEMPLE APOTHECARY'
                       : activeDrawer === 'blessings'
                         ? 'PRIESTESS LYSSA — BLESSINGS SHRINE'
-                        : activeDrawer === 'bestiary'
-                          ? 'BESTIARY TOME & RELIC CODEX'
-                          : activeDrawer === 'gauntlet'
-                            ? 'DAILY SUNKEN GAUNTLET — SEEDED TRIAL'
-                            : activeDrawer === 'stairs'
-                              ? 'CATACOMBS STAIRS — CHOOSE DESCENT FLOOR'
-                              : 'THE ORACLE OF ASHGATE — VOCATIONS & PROMOTION'}
+                        : activeDrawer === 'forge'
+                          ? 'BLACKSMITH VORAK — TEMPLE FORGE & IMBUEMENTS'
+                          : activeDrawer === 'bestiary'
+                            ? 'BESTIARY TOME & RELIC CODEX'
+                            : activeDrawer === 'gauntlet'
+                              ? 'DAILY SUNKEN GAUNTLET — SEEDED TRIAL'
+                              : activeDrawer === 'stairs'
+                                ? 'CATACOMBS STAIRS — CHOOSE DESCENT FLOOR'
+                                : 'THE ORACLE OF ASHGATE — VOCATIONS & PROMOTION'}
                 </h2>
                 <div style={{ fontSize: '11.5px', fontWeight: 500, color: '#e5ddcf', marginTop: '3px', textShadow: '0 1px 6px #000' }}>
                   {activeDrawer === 'vault'
@@ -1178,13 +1194,15 @@ export function SanctuaryScreen({
                       ? 'Every potion, rune, and Amulet of Loss is delivered safely to your Iron Vault'
                       : activeDrawer === 'blessings'
                         ? 'Per-run divine protections — consumed only if you fall in the depths'
-                        : activeDrawer === 'bestiary'
-                          ? 'Permanent account progression — master monsters for +10% damage & +15% rare loot'
-                          : activeDrawer === 'gauntlet'
-                            ? 'Shared UTC Seed • Balanced Lv.10 Mirror Kit • Haunted Run Ghosts • Zero Vault Gear Risked'
-                            : activeDrawer === 'stairs'
-                              ? 'Descend directly to any unlocked biome or Ironman from Floor -1'
-                              : 'Reach Level 8 to swear your Vocation Oath, or Level 20 / slay Cinderlord to purchase Promotion'}
+                        : activeDrawer === 'forge'
+                          ? 'Salvage duplicate Vault relics into Abyssal Dust & forge Tier I–III Runic Imbuements with Boss Embers'
+                          : activeDrawer === 'bestiary'
+                            ? 'Permanent account progression — master monsters for +10% damage & +15% rare loot'
+                            : activeDrawer === 'gauntlet'
+                              ? 'Shared UTC Seed • Balanced Lv.10 Mirror Kit • Haunted Run Ghosts • Zero Vault Gear Risked'
+                              : activeDrawer === 'stairs'
+                                ? 'Descend directly to any unlocked biome or Ironman from Floor -1'
+                                : 'Reach Level 8 to swear your Vocation Oath, or Level 20 / slay Cinderlord to purchase Promotion'}
                 </div>
               </div>
 
@@ -2033,6 +2051,10 @@ export function SanctuaryScreen({
                 heroName={activeHeroName}
                 onStartGauntlet={onStartGauntlet}
               />
+            )}
+
+            {activeDrawer === 'forge' && (
+              <ForgeDrawer depot={depot} onUpdateDepot={onUpdateDepot} />
             )}
 
             {/* Shared Gilded Item / Spell Inspector Bar (shown only on drawers that support hover inspection!) */}
