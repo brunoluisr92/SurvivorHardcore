@@ -50,7 +50,6 @@ import {
 import { DungeonMap } from './mapGrid';
 import { GhostRecorder } from './ghosts';
 import {
-  findNearestInteractableProp,
   handleCursedGuardianKilled,
   handleTombstoneGuardianKilled,
   spawnFloorProps,
@@ -123,8 +122,8 @@ export interface RunStartOptions {
 
 export function computeXpToNext(level: number, vocationId: VocationId): number {
   if (vocationId === 'adventurer' && level < 8) {
-    // Classic Rookgaard pacing: Lv.1 -> Lv.8 reachable in 1-2 tense Floor -1 starter hunts (~4-6 mins)
-    return Math.round(72 * Math.pow(1.24, Math.max(0, level - 1)));
+    // Classic Rookgaard pacing: snappy Lv.1->2 (90 XP) ramping to ~2,281 cum XP for Lv.8 (1–2 Floor -1 hunts)
+    return Math.round(90 * Math.pow(1.42, Math.max(0, level - 1)));
   }
   if (level <= 1) return 100;
   return Math.round(135 * Math.pow(1.35, level - 1));
@@ -195,7 +194,17 @@ export class GameSimulation {
   private lastCastFailTime = -10;
   private briarHealCooldown = 0;
   stormConduitCooldown = 0;
+  bastionRiposteCooldown = 0;
   diagonalDuelistCooldown = 0;
+  shieldedAttackerIds = new Set<number>();
+  private pendingBossOrbs: Array<{
+    remaining: number;
+    x: number;
+    y: number;
+    radius: number;
+    offset: number;
+    bossName: string;
+  }> = [];
   private frostShatterDepth = 0;
   activeSeals: AbyssalSealId[] = [];
   availableGraves: FallenHeroGrave[] = [];
@@ -500,7 +509,7 @@ export class GameSimulation {
 
   closeShrine(): void {
     if (this.phase === 'shrine') {
-      this.phase = 'playing';
+      this.phase = this.pendingTombstonePropId !== null ? 'tombstone_choice' : 'playing';
     }
   }
 
@@ -565,15 +574,8 @@ export class GameSimulation {
       }
     }
 
-    // 3. Process incoming actions & 100ms input buffer (Contextual [E] opens nearby Chest/Shrine cleanly!)
-    let consumedContextualE = false;
+    // 3. Process incoming actions & 100ms input buffer (never hijack [E] Mana Potion near chests!)
     for (const actionId of input.actions) {
-      if (actionId === 'use_mp_potion' && !consumedContextualE && findNearestInteractableProp(this, 88)) {
-        if (tryInteractNearestProp(this)) {
-          consumedContextualE = true;
-          continue;
-        }
-      }
       const overrideAim = input.actionAimOverrides?.[actionId];
       this.actionBuffer.push({ actionId, remaining: INPUT_BUFFER_WINDOW, overrideAim });
     }
@@ -629,6 +631,7 @@ export class GameSimulation {
     if (p.shieldCycleTimer <= 0) {
       p.shieldCycleTimer = 1.0;
       p.shieldedHitsThisCycle = 0;
+      this.shieldedAttackerIds.clear();
     }
 
     if (p.hitFlashTimer > 0) p.hitFlashTimer = Math.max(0, p.hitFlashTimer - dt);
@@ -636,6 +639,7 @@ export class GameSimulation {
     if (p.invulnTimer > 0) p.invulnTimer = Math.max(0, p.invulnTimer - dt);
     if (this.briarHealCooldown > 0) this.briarHealCooldown = Math.max(0, this.briarHealCooldown - dt);
     if (this.stormConduitCooldown > 0) this.stormConduitCooldown = Math.max(0, this.stormConduitCooldown - dt);
+    if (this.bastionRiposteCooldown > 0) this.bastionRiposteCooldown = Math.max(0, this.bastionRiposteCooldown - dt);
     if (this.diagonalDuelistCooldown > 0) this.diagonalDuelistCooldown = Math.max(0, this.diagonalDuelistCooldown - dt);
     if (this.manualUnlockTimer > 0) this.manualUnlockTimer = Math.max(0, this.manualUnlockTimer - dt);
 
@@ -671,10 +675,12 @@ export class GameSimulation {
       else p.spellCooldowns[id] = next;
     }
 
-    // Whispering Boots passive arcane regen (works even when hungry!)
+    // Passive mana regen (Whispering Boots / Arcane Siphon / Mana Shrine) & dedicated HP regen (Whispering Boots only!)
     if (stats.manaRegenBonus > 0) {
       p.mana = Math.min(p.maxMana, p.mana + stats.manaRegenBonus * dt);
-      p.hp = Math.min(p.maxHp, p.hp + 3.0 * dt);
+    }
+    if (stats.hpRegenBonus > 0) {
+      p.hp = Math.min(p.maxHp, p.hp + stats.hpRegenBonus * dt);
     }
 
     // Food regeneration (authentic Tibia slow sustain + Promotion 1.35x bonus!) + Vampiric Imbuement passive HP regen
@@ -712,7 +718,7 @@ export class GameSimulation {
         if (st.tickTimer <= 0) {
           st.tickTimer = 1.0;
           const elem = st.type === 'poison' ? 'earth' : 'fire';
-          applyDamageToPlayer(this, st.magnitude, elem, false, st.type === 'poison' ? 'Poison' : 'Fire');
+          applyDamageToPlayer(this, st.magnitude, elem, false, st.type === 'poison' ? 'Poison' : 'Fire', undefined, true);
         }
       } else if (st.type === 'regen') {
         st.tickTimer -= dt;
@@ -962,7 +968,8 @@ export class GameSimulation {
         return;
       }
       p.mana -= wandMana;
-      p.magicLevel += wandMana * 0.003;
+      const trainMult = p.activeBlessings.includes('wisdom') ? 1.25 : 1.0;
+      p.magicLevel += wandMana * 0.003 * trainMult;
     }
 
     p.autoAttackTimer = voc.autoAttack.interval;
@@ -988,6 +995,9 @@ export class GameSimulation {
     if ((element === 'energy' || element === 'ice') && stats.energyIceDamageMult > 1) {
       dmg *= stats.energyIceDamageMult;
     }
+    if (!voc.autoAttack.isRanged && stats.meleeDamageMult > 1) {
+      dmg *= stats.meleeDamageMult;
+    }
 
     // Critical Strike chance (Royal Paladin + Radiant Lantern + Windwalker Set + Diagonal Duelist) applies to auto-attacks!
     const diagCrit = evaluateDiagonalDuelist(this, target);
@@ -999,9 +1009,10 @@ export class GameSimulation {
 
     const effAttackRange = voc.autoAttack.range * stats.weaponRangeMult;
 
+    const trainMult = p.activeBlessings.includes('wisdom') ? 1.25 : 1.0;
     if (voc.autoAttack.isRanged) {
       if (isPaladin) {
-        p.distanceSkill += 0.04;
+        p.distanceSkill += 0.04 * trainMult;
       }
       this.emit({
         type: 'auto_attack',
@@ -1052,7 +1063,7 @@ export class GameSimulation {
             : undefined,
       });
     } else {
-      p.meleeSkill += 0.035;
+      p.meleeSkill += 0.035 * trainMult;
       const extraTargets = (voc.autoAttack.cleaveTargets ?? 1) - 1;
       this.emit({
         type: 'auto_attack',
@@ -1066,21 +1077,16 @@ export class GameSimulation {
         crit: isCrit,
       });
       const dealMelee = (m: MonsterEntity, amount: number, hitAngle: number, kb: number) => {
-        let dealt = 0;
         if (stats.hybridElement) {
-          // 70% Physical / 30% Elemental so elemental swords never lose half their DPS to elemental immunes
+          // 70% Physical / 30% Elemental — propagate isCrit cleanly to both halves!
           const physPart = Math.round(amount * 0.7);
           const elemPart = Math.max(1, amount - physPart);
-          dealt += applyDamageToMonster(this, m, physPart, element, hitAngle, kb, isCrit);
+          applyDamageToMonster(this, m, physPart, element, hitAngle, kb, isCrit);
           if (m.hp > 0) {
-            dealt += applyDamageToMonster(this, m, elemPart, stats.hybridElement, hitAngle, 0, false);
+            applyDamageToMonster(this, m, elemPart, stats.hybridElement, hitAngle, 0, isCrit);
           }
         } else {
-          dealt = applyDamageToMonster(this, m, amount, element, hitAngle, kb, isCrit);
-        }
-        // Dragonscale Vanguard 2pc Set Bonus: melee hits ignite Burn (16/s)!
-        if (dealt > 0 && m.hp > 0 && stats.meleeIgniteBurn) {
-          applyStatus(m.statuses, 'burn', 3.5, 16);
+          applyDamageToMonster(this, m, amount, element, hitAngle, kb, isCrit);
         }
       };
 
@@ -1186,7 +1192,15 @@ export class GameSimulation {
         const st = m.statuses[s]!;
         st.remaining -= dt;
         if (st.type === 'haste') speedMult += st.magnitude;
-        if (st.type === 'chill') speedMult -= st.magnitude;
+        if (st.type === 'chill') {
+          // Cap Chill slow on Raid Bosses (20%) & Elites (30%) so bosses remain genuinely threatening!
+          const effChill = m.isBoss
+            ? Math.min(0.2, st.magnitude)
+            : m.eliteAffix
+              ? Math.min(0.3, st.magnitude)
+              : st.magnitude;
+          speedMult -= effChill;
+        }
         if (st.type === 'burn' || st.type === 'poison') {
           st.tickTimer -= dt;
           if (st.tickTimer <= 0) {
@@ -1316,7 +1330,7 @@ export class GameSimulation {
           (m.eliteAffix ? 1.18 : 1.0) *
           (m.isBoss && m.bossPhase === 2 ? 1.16 : 1.0);
         const raw = Math.round(this.rng.range(atk.minDamage, atk.maxDamage) * dmgScale);
-        const dealt = applyDamageToPlayer(this, raw, atk.element, true, def.name);
+        const dealt = applyDamageToPlayer(this, raw, atk.element, true, def.name, m.id);
         if (dealt > 0 && m.eliteAffix === 'vampiric') {
           const leech = Math.max(4, Math.round(dealt * 0.35));
           m.hp = Math.min(m.maxHp, m.hp + leech);
@@ -1338,7 +1352,9 @@ export class GameSimulation {
 
       m.attackCooldowns[atk.id] = atk.cooldown;
       const teleDur =
-        m.isBoss && m.bossPhase === 2 ? Math.max(0.42, atk.telegraphDuration * 0.84) : atk.telegraphDuration;
+        m.isBoss && m.bossPhase === 2
+          ? Math.min(atk.telegraphDuration, Math.max(0.28, atk.telegraphDuration * 0.84))
+          : atk.telegraphDuration;
       m.telegraph = {
         attackId: atk.id,
         kind: atk.kind,
@@ -1397,7 +1413,10 @@ export class GameSimulation {
         const angleToP = Math.atan2(dy, dx);
         const delta = Math.abs(normalizeAngle(angleToP - telegraph.angle));
         if (delta <= atk.spread && this.map.hasLineOfSight(m.x, m.y, p.x, p.y)) {
-          const dmgScale = this.floor.floorNumber <= 4 ? 1.0 : 1 + (this.floor.floorNumber - 4) * 0.15;
+          const dmgScale =
+            (this.floor.floorNumber <= 4 ? 1.0 : 1 + (this.floor.floorNumber - 4) * 0.15) *
+            (m.eliteAffix ? 1.15 : 1.0) *
+            (m.isBoss && m.bossPhase === 2 ? 1.12 : 1.0);
           const raw = Math.round(this.rng.range(atk.minDamage, atk.maxDamage) * dmgScale);
           const waveNoun =
             atk.element === 'death'
@@ -1424,8 +1443,12 @@ export class GameSimulation {
     if (atk.kind === 'projectile') {
       const isArrow = atk.element === 'physical';
       const isEnergy = atk.element === 'energy';
-      const speed = isArrow ? 360 : 290;
-      const dmgScale = this.floor.floorNumber <= 4 ? 1.0 : 1 + (this.floor.floorNumber - 4) * 0.15;
+      const sealProjMult = computeSealModifiers(this.activeSeals).monsterProjSpeedMult;
+      const speed = (isArrow ? 360 : 290) * sealProjMult;
+      const dmgScale =
+        (this.floor.floorNumber <= 4 ? 1.0 : 1 + (this.floor.floorNumber - 4) * 0.15) *
+        (m.eliteAffix ? 1.15 : 1.0) *
+        (m.isBoss && m.bossPhase === 2 ? 1.12 : 1.0);
       const raw = Math.round(this.rng.range(atk.minDamage, atk.maxDamage) * dmgScale);
       const attackNoun = isArrow ? 'Bolt' : isEnergy ? 'Arcane Orb' : 'Fireball';
       this.spawnProjectile({
@@ -1468,7 +1491,10 @@ export class GameSimulation {
       const dx = p.x - m.x;
       const dy = p.y - m.y;
       if (Math.hypot(dx, dy) <= atk.range + 32 && this.map.hasLineOfSight(m.x, m.y, p.x, p.y)) {
-        const dmgScale = this.floor.floorNumber <= 4 ? 1.0 : 1 + (this.floor.floorNumber - 4) * 0.12;
+        const dmgScale =
+          (this.floor.floorNumber <= 4 ? 1.0 : 1 + (this.floor.floorNumber - 4) * 0.12) *
+          (m.eliteAffix ? 1.15 : 1.0) *
+          (m.isBoss && m.bossPhase === 2 ? 1.12 : 1.0);
         const raw = Math.round(this.rng.range(atk.minDamage, atk.maxDamage) * dmgScale);
         const dealt = applyDamageToPlayer(this, raw, 'death', false, `${def.name}'s Life Drain`);
         if (dealt > 0) {
@@ -1660,6 +1686,15 @@ export class GameSimulation {
                 }
               }
             }
+            // Diagonal Duelist applies to projectile spells hitting Elites/Bosses too!
+            let projIsCrit = Boolean(proj.crit);
+            if (!projIsCrit) {
+              const diagBonus = evaluateDiagonalDuelist(this, target);
+              if (diagBonus > 0 && this.rng.chance(diagBonus)) {
+                projIsCrit = true;
+                dmg = Math.round(dmg * 1.6);
+              }
+            }
             let dealt = 0;
             if (proj.hybridElement) {
               const physPart = Math.round(dmg * 0.7);
@@ -1671,10 +1706,10 @@ export class GameSimulation {
                 proj.element,
                 angle,
                 kb,
-                Boolean(proj.crit) || proj.kind === 'sd',
+                projIsCrit,
               );
               if (target.hp > 0) {
-                dealt += applyDamageToMonster(this, target, elemPart, proj.hybridElement, angle, 0, false);
+                dealt += applyDamageToMonster(this, target, elemPart, proj.hybridElement, angle, 0, projIsCrit);
               }
             } else {
               dealt = applyDamageToMonster(
@@ -1684,7 +1719,7 @@ export class GameSimulation {
                 proj.element,
                 angle,
                 kb,
-                Boolean(proj.crit) || proj.kind === 'sd',
+                projIsCrit,
               );
             }
             if (dealt > 0 && proj.appliesStatus) {
@@ -1804,6 +1839,35 @@ export class GameSimulation {
 
   private updateDelayedHazards(dt: number): void {
     const p = this.player;
+    // Tick delayed Arch-Lich Soul Orb volleys (0.45s fair melee dodge window!)
+    for (let i = this.pendingBossOrbs.length - 1; i >= 0; i--) {
+      const o = this.pendingBossOrbs[i]!;
+      o.remaining -= dt;
+      if (o.remaining <= 0) {
+        const orbCount = 6;
+        for (let k = 0; k < orbCount; k++) {
+          const a = o.offset + (k * Math.PI * 2) / orbCount;
+          this.projectiles.push({
+            id: this.nextEntityId++,
+            owner: 'monster',
+            x: o.x + Math.cos(a) * (o.radius + 14),
+            y: o.y + Math.sin(a) * (o.radius + 14),
+            vx: Math.cos(a) * 168,
+            vy: Math.sin(a) * 168,
+            radius: 10,
+            damage: 44,
+            element: 'death',
+            remainingDist: 380,
+            colorHex: '#a855f7',
+            glowHex: '#f5d0fe',
+            kind: 'sd',
+            sourceName: `${o.bossName}'s Soul Orb`,
+          });
+        }
+        this.pendingBossOrbs.splice(i, 1);
+      }
+    }
+
     for (let i = this.delayedHazards.length - 1; i >= 0; i--) {
       const h = this.delayedHazards[i]!;
       h.remaining -= dt;
@@ -1817,20 +1881,21 @@ export class GameSimulation {
         if (shape === 'circle') {
           hit = dist <= h.radius + p.radius;
         } else if (shape === 'donut') {
-          const inner = h.innerRadius ?? 70;
+          const inner = h.innerRadius ?? 72;
           hit = dist >= Math.max(0, inner - p.radius * 0.4) && dist <= h.radius + p.radius;
         } else if (shape === 'safe_nova') {
-          const safeR = h.innerRadius ?? 94;
+          const safeR = h.innerRadius ?? 124;
           hit = dist > safeR - p.radius * 0.25 && dist <= h.radius + p.radius;
         } else if (shape === 'beam') {
           const ang = h.angle ?? 0;
           const len = h.length ?? h.radius;
-          const hw = h.halfWidth ?? 22;
+          const hw = h.halfWidth ?? 18;
+          const startOff = h.startOffset ?? 0;
           const ux = Math.cos(ang);
           const uy = Math.sin(ang);
           const along = dx * ux + dy * uy;
           const perp = Math.abs(-dx * uy + dy * ux);
-          hit = along >= -p.radius && along <= len + p.radius && perp <= hw + p.radius;
+          hit = along >= startOff - p.radius * 0.35 && along <= len + p.radius && perp <= hw + p.radius;
         }
 
         if (hit) {
@@ -1929,7 +1994,8 @@ export class GameSimulation {
           shape: 'beam',
           angle: a,
           length: 330,
-          halfWidth: 22,
+          halfWidth: 18,
+          startOffset: Math.max(24, boss.radius - 4),
           remaining: 1.25,
           duration: 1.25,
           damage: 62,
@@ -1955,27 +2021,15 @@ export class GameSimulation {
         element: 'death',
         label: `${def.name}'s Ring of Death`,
       });
-      const orbCount = 6;
-      const offset = step * 0.45;
-      for (let i = 0; i < orbCount; i++) {
-        const a = offset + (i * Math.PI * 2) / orbCount;
-        this.projectiles.push({
-          id: this.nextEntityId++,
-          owner: 'monster',
-          x: boss.x + Math.cos(a) * (boss.radius + 10),
-          y: boss.y + Math.sin(a) * (boss.radius + 10),
-          vx: Math.cos(a) * 172,
-          vy: Math.sin(a) * 172,
-          radius: 11,
-          damage: 44,
-          element: 'death',
-          remainingDist: 380,
-          colorHex: '#a855f7',
-          glowHex: '#f5d0fe',
-          kind: 'sd',
-          sourceName: `${def.name}'s Soul Orb`,
-        });
-      }
+      // Give melee players a fair 0.45s windup before 6 radial Soul Orbs launch!
+      this.pendingBossOrbs.push({
+        remaining: 0.45,
+        x: boss.x,
+        y: boss.y,
+        radius: boss.radius,
+        offset: step * 0.45,
+        bossName: def.name,
+      });
       this.emit({ type: 'boss_pattern_fired', pattern: 'death_ring', x: boss.x, y: boss.y, element: 'death' });
       return;
     }
@@ -2012,13 +2066,13 @@ export class GameSimulation {
       return;
     }
 
-    // Floor -4 Abyssal Overlord: Shrinking Safe-Zone Sanctuary Nova + Twin Hell-Cross!
+    // Floor -4 Abyssal Overlord: Wide 124px Safe-Zone Sanctuary Nova + Staggered Twin Hell-Cross (+0.55s after Nova!)
     this.delayedHazards.push({
       id: this.nextEntityId++,
       x: boss.x,
       y: boss.y,
       radius: 380,
-      innerRadius: 96,
+      innerRadius: 124,
       shape: 'safe_nova',
       remaining: 1.65,
       duration: 1.65,
@@ -2037,9 +2091,10 @@ export class GameSimulation {
         shape: 'beam',
         angle: a,
         length: 360,
-        halfWidth: 22,
-        remaining: 1.35,
-        duration: 1.35,
+        halfWidth: 18,
+        startOffset: Math.max(32, boss.radius - 4),
+        remaining: 2.2,
+        duration: 2.2,
         damage: 88,
         element: 'death',
         label: `${def.name}'s Twin Hell-Cross`,
@@ -2070,20 +2125,21 @@ export class GameSimulation {
     if (totalManaGain > 0) p.mana = Math.min(p.maxMana, p.mana + totalManaGain);
     if (lifeLeech > 0) p.hp = Math.min(p.maxHp, p.hp + lifeLeech * 7);
 
-    // Frost Shatter Keystone: slaying a Chilled foe shatters them in a 95px Ice nova (55% max HP)!
+    // Frost Shatter Keystone: slaying a Chilled foe shatters in a 95px Ice nova (32% max HP, capped 220 vs Bosses, no double-chain!)
     if (
       (p.upgradeStacks['keystone_frost_shatter'] ?? 0) > 0 &&
       hasStatus(m.statuses, 'chill') &&
-      this.frostShatterDepth < 2
+      this.frostShatterDepth < 1
     ) {
       this.frostShatterDepth += 1;
-      const shatterDmg = Math.max(20, Math.round(m.maxHp * 0.55));
+      const shatterDmg = Math.max(20, Math.round(m.maxHp * 0.32));
       const nearby: MonsterEntity[] = [];
       this.spatialHash.queryRadius(m.x, m.y, 95, nearby);
       for (const other of nearby) {
         if (other.id === m.id || other.hp <= 0) continue;
         const ang = Math.atan2(other.y - m.y, other.x - m.x);
-        const dealt = applyDamageToMonster(this, other, shatterDmg, 'ice', ang, 105, false);
+        const effDmg = other.isBoss ? Math.min(220, shatterDmg) : shatterDmg;
+        const dealt = applyDamageToMonster(this, other, effDmg, 'ice', ang, 105, false, true);
         if (dealt > 0 && other.hp > 0) {
           applyStatus(other.statuses, 'chill', 2.4, 0.35);
         }
@@ -2450,7 +2506,7 @@ export class GameSimulation {
     this.pendingTombstonePropId = null;
 
     if (!tomb || !tomb.grave) {
-      this.phase = 'playing';
+      this.phase = this.pendingTombstonePropId !== null ? 'tombstone_choice' : 'playing';
       return;
     }
 
@@ -2478,7 +2534,7 @@ export class GameSimulation {
         tone: 'loot',
         text: `Plundered ${grave.heroName}'s grave — claimed ${relicDef?.name ?? 'Relic'} and ${goldAmt} gp!`,
       });
-      this.phase = 'playing';
+      this.phase = this.pendingTombstonePropId !== null ? 'tombstone_choice' : 'playing';
       return;
     }
 
@@ -2509,7 +2565,7 @@ export class GameSimulation {
         grave.isRemotePlayer ? ` (${Math.round(grave.goldValue * 0.5)} gp tribute sent to Ashgate Temple!)` : ''
       }`,
     });
-    this.phase = 'playing';
+    this.phase = this.pendingTombstonePropId !== null ? 'tombstone_choice' : 'playing';
     this.grantXp(xpReward);
   }
 
@@ -2542,11 +2598,12 @@ export class GameSimulation {
       delete p.equipment.shield;
     }
 
-    // Ensure baseline vocation skills meet or exceed the vocation's starting floor
-    p.meleeSkill = Math.max(p.meleeSkill, voc.baseMeleeSkill);
-    p.distanceSkill = Math.max(p.distanceSkill, voc.baseDistanceSkill);
-    p.shieldingSkill = Math.max(p.shieldingSkill, voc.baseShieldingSkill);
-    p.magicLevel = Math.max(p.magicLevel, voc.baseMagicLevel);
+    // Ensure newly awakened Lv.8 heroes reach fair Lv.8 skill parity (eliminates -10 skill deficit!)
+    const lvlBonus = Math.max(0, p.level - 1);
+    p.meleeSkill = Math.max(p.meleeSkill, voc.baseMeleeSkill + lvlBonus * 1.2);
+    p.distanceSkill = Math.max(p.distanceSkill, voc.baseDistanceSkill + lvlBonus * 1.2);
+    p.shieldingSkill = Math.max(p.shieldingSkill, voc.baseShieldingSkill + lvlBonus * 1.0);
+    p.magicLevel = Math.max(p.magicLevel, voc.baseMagicLevel + lvlBonus * 1.1);
 
     // Unlock all vocation + shared spells up to current level (replace Adventurer novice spells)
     const nextSpells = [...voc.startingSpells];
@@ -2572,7 +2629,7 @@ export class GameSimulation {
     p.hp = p.maxHp;
     p.mana = p.maxMana;
 
-    this.phase = 'playing';
+    this.phase = this.pendingTombstonePropId !== null ? 'tombstone_choice' : 'playing';
     this.emit({
       type: 'level_up',
       level: p.level,
@@ -2872,6 +2929,8 @@ export class GameSimulation {
     this.projectiles = [];
     this.groundFields = [];
     this.delayedHazards = [];
+    this.pendingBossOrbs = [];
+    this.pendingTombstonePropId = null;
     this.corpses = [];
     this.lootDrops = [];
     spawnFloorProps(this);
@@ -2880,7 +2939,7 @@ export class GameSimulation {
     this.bossSpawned = false;
     this.bossDefeated = false;
     this.lastWavePhaseIdx = -1;
-    this.phase = 'playing';
+    this.phase = this.pendingTombstonePropId !== null ? 'tombstone_choice' : 'playing';
     this.emit({
       type: 'server_log',
       tone: 'raid',

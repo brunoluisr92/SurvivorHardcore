@@ -132,6 +132,8 @@ export interface DelayedHazardEntity {
   angle?: number;
   length?: number;
   halfWidth?: number;
+  /** Offset along beam ray from origin so melee 45° pockets around the boss remain strictly fair */
+  startOffset?: number;
   /** When true, detonation leaves behind a burning magma pool */
   spawnMagmaPool?: boolean;
 }
@@ -331,6 +333,7 @@ export type SimEvent =
       amount: number;
       element: ElementType;
       immune?: boolean;
+      invulnerable?: boolean;
       manaAbsorbed?: boolean;
       crit?: boolean;
     }

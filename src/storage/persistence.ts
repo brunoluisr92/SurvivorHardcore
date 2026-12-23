@@ -334,15 +334,75 @@ export function loadDepot(): DepotState {
       }
     }
 
+    const cleanRunHistory: RunSummary[] = [];
+    if (Array.isArray(parsed.runHistory)) {
+      for (const r of parsed.runHistory.slice(0, 20)) {
+        if (!r || typeof r !== 'object') continue;
+        cleanRunHistory.push({
+          vocationId: isValidVocation(r.vocationId) ? r.vocationId : 'knight',
+          level: clampFiniteInt(r.level, 1, 200, 1),
+          elapsedSeconds: clampFiniteInt(r.elapsedSeconds, 0, 86400, 0),
+          kills: clampFiniteInt(r.kills, 0, 999_999, 0),
+          gold: clampFiniteInt(r.gold, 0, 9_999_999, 0),
+          floorNumber: clampFiniteInt(r.floorNumber, 1, 50, 1),
+          bossDefeated: Boolean(r.bossDefeated),
+          ...(typeof r.killerName === 'string' ? { killerName: r.killerName.slice(0, 48) } : {}),
+          ...(typeof r.protectedByAoL === 'boolean' ? { protectedByAoL: r.protectedByAoL } : {}),
+        });
+      }
+    }
+
+    const rawSettings = (parsed.settings && typeof parsed.settings === 'object'
+      ? parsed.settings
+      : {}) as Partial<UserSettings>;
+    const cleanSettings: UserSettings = {
+      muted: typeof rawSettings.muted === 'boolean' ? rawSettings.muted : base.settings.muted,
+      sfxVolume: clampFiniteFloat(rawSettings.sfxVolume, 0, 1, base.settings.sfxVolume),
+      musicMuted:
+        typeof rawSettings.musicMuted === 'boolean' ? rawSettings.musicMuted : base.settings.musicMuted,
+      musicVolume: clampFiniteFloat(rawSettings.musicVolume, 0, 1, base.settings.musicVolume),
+      screenShake:
+        typeof rawSettings.screenShake === 'boolean' ? rawSettings.screenShake : base.settings.screenShake,
+      hitStop: typeof rawSettings.hitStop === 'boolean' ? rawSettings.hitStop : base.settings.hitStop,
+      reducedMotion:
+        typeof rawSettings.reducedMotion === 'boolean'
+          ? rawSettings.reducedMotion
+          : base.settings.reducedMotion,
+      autoLockTarget:
+        typeof rawSettings.autoLockTarget === 'boolean'
+          ? rawSettings.autoLockTarget
+          : base.settings.autoLockTarget,
+      showHauntedGhosts:
+        typeof rawSettings.showHauntedGhosts === 'boolean'
+          ? rawSettings.showHauntedGhosts
+          : base.settings.showHauntedGhosts,
+      touchControlsMode:
+        rawSettings.touchControlsMode === 'on' || rawSettings.touchControlsMode === 'off'
+          ? rawSettings.touchControlsMode
+          : 'auto',
+    };
+
+    const dedupChars: CharacterProfile[] = [];
+    const seenCharIds = new Set<string>();
+    for (const c of characters) {
+      if (seenCharIds.has(c.id)) continue;
+      seenCharIds.add(c.id);
+      dedupChars.push(c);
+    }
+
     return {
       version: 1,
       gold: clampFiniteInt(parsed.gold, 0, 9_999_999, base.gold),
       stash,
       bestiaryKills: cleanBestiary,
-      discoveredRelics: Array.isArray(parsed.discoveredRelics)
-        ? parsed.discoveredRelics.filter((x): x is string => typeof x === 'string' && Boolean(getItemDef(x)))
-        : [],
-      characters,
+      discoveredRelics: Array.from(
+        new Set(
+          Array.isArray(parsed.discoveredRelics)
+            ? parsed.discoveredRelics.filter((x): x is string => typeof x === 'string' && Boolean(getItemDef(x)))
+            : [],
+        ),
+      ),
+      characters: dedupChars,
       activeCharacterId,
       heroName:
         activeChar?.name ??
@@ -352,23 +412,28 @@ export function loadDepot(): DepotState {
       activeTitle:
         activeChar?.activeTitle ??
         (typeof parsed.activeTitle === 'string' ? parsed.activeTitle.slice(0, 24) : ''),
-      runHistory: Array.isArray(parsed.runHistory) ? parsed.runHistory.slice(0, 20) : [],
-      settings: { ...base.settings, ...(parsed.settings ?? {}) },
+      runHistory: cleanRunHistory,
+      settings: cleanSettings,
       lastVocation: activeChar?.vocationId ?? (isValidVocation(parsed.lastVocation) ? parsed.lastVocation : 'adventurer'),
-      promotedVocations: Array.isArray(parsed.promotedVocations)
-        ? (parsed.promotedVocations.filter(
-            (v) => v === 'knight' || v === 'sorcerer' || v === 'paladin' || v === 'druid',
-          ) as VocationId[])
-        : [],
-      activeBlessings: Array.isArray(parsed.activeBlessings)
-        ? (parsed.activeBlessings.filter(
-            (b) => b === 'preservation' || b === 'phoenix' || b === 'wisdom',
-          ) as BlessingId[])
-        : [],
-      unlockedMaxFloor:
-        typeof parsed.unlockedMaxFloor === 'number'
-          ? Math.max(1, Math.min(4, Math.floor(parsed.unlockedMaxFloor)))
-          : 1,
+      promotedVocations: Array.from(
+        new Set(
+          Array.isArray(parsed.promotedVocations)
+            ? (parsed.promotedVocations.filter(
+                (v) => v === 'knight' || v === 'sorcerer' || v === 'paladin' || v === 'druid',
+              ) as VocationId[])
+            : [],
+        ),
+      ),
+      activeBlessings: Array.from(
+        new Set(
+          Array.isArray(parsed.activeBlessings)
+            ? (parsed.activeBlessings.filter(
+                (b) => b === 'preservation' || b === 'phoenix' || b === 'wisdom',
+              ) as BlessingId[])
+            : [],
+        ),
+      ),
+      unlockedMaxFloor: clampFiniteInt(parsed.unlockedMaxFloor, 1, 4, 1),
       cinderlordDefeated: Boolean(parsed.cinderlordDefeated),
       consecrationKarma: clampFiniteInt(parsed.consecrationKarma, 0, 99999, 0),
       fallenGraves: Array.isArray(parsed.fallenGraves)
@@ -401,18 +466,75 @@ export function loadDepot(): DepotState {
         const dg = parsed.dailyGauntlet;
         const validTier = (t: unknown): GauntletTier =>
           t === 'bronze' || t === 'silver' || t === 'gold' ? t : 'none';
+        const validDate = (d: unknown): string =>
+          typeof d === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(d) ? d : '';
+        const maxCrown = Date.now() + 24 * 60 * 60 * 1000;
+        let savedGhost: HauntedGhostTrail | undefined;
+        if (dg?.savedGhost && typeof dg.savedGhost === 'object' && Array.isArray(dg.savedGhost.samples)) {
+          const cleanSamples: HauntedGhostTrail['samples'] = [];
+          let lastT = -1;
+          for (const s of dg.savedGhost.samples.slice(0, 960)) {
+            if (!s || typeof s !== 'object') continue;
+            const t = clampFiniteFloat(s.t, 0, 600, -1);
+            const x = clampFiniteFloat(s.x, 0, 2400, -1);
+            const y = clampFiniteFloat(s.y, 0, 2400, -1);
+            if (t < 0 || x < 0 || y < 0 || t < lastT) continue;
+            lastT = t;
+            cleanSamples.push({
+              t,
+              x,
+              y,
+              facing:
+                s.facing === 'up' || s.facing === 'left' || s.facing === 'right' ? s.facing : 'down',
+              floor: clampFiniteInt(s.floor, 1, 8, 1),
+            });
+          }
+          if (cleanSamples.length > 2) {
+            savedGhost = {
+              id: typeof dg.savedGhost.id === 'string' ? dg.savedGhost.id.slice(0, 48) : 'pb_ghost',
+              heroName:
+                typeof dg.savedGhost.heroName === 'string'
+                  ? dg.savedGhost.heroName.slice(0, 18)
+                  : 'Hero',
+              vocationId:
+                dg.savedGhost.vocationId === 'sorcerer' ||
+                dg.savedGhost.vocationId === 'paladin' ||
+                dg.savedGhost.vocationId === 'druid'
+                  ? dg.savedGhost.vocationId
+                  : 'knight',
+              score: clampFiniteInt(dg.savedGhost.score, 0, 250_000, 0),
+              tier: validTier(dg.savedGhost.tier),
+              isPersonalBest: Boolean(dg.savedGhost.isPersonalBest),
+              ...(dg.savedGhost.diedAt &&
+              typeof dg.savedGhost.diedAt === 'object' &&
+              Number.isFinite(dg.savedGhost.diedAt.x) &&
+              Number.isFinite(dg.savedGhost.diedAt.y)
+                ? {
+                    diedAt: {
+                      x: clampFiniteFloat(dg.savedGhost.diedAt.x, 0, 2400, 0),
+                      y: clampFiniteFloat(dg.savedGhost.diedAt.y, 0, 2400, 0),
+                      floor: clampFiniteInt(dg.savedGhost.diedAt.floor, 1, 8, 1),
+                      killerName:
+                        typeof dg.savedGhost.diedAt.killerName === 'string'
+                          ? dg.savedGhost.diedAt.killerName.slice(0, 40)
+                          : 'Catacombs',
+                      t: clampFiniteFloat(dg.savedGhost.diedAt.t, 0, 600, 0),
+                    },
+                  }
+                : {}),
+              samples: cleanSamples,
+            };
+          }
+        }
         return {
-          lastOfficialDate: typeof dg?.lastOfficialDate === 'string' ? dg.lastOfficialDate.slice(0, 12) : '',
+          lastOfficialDate: validDate(dg?.lastOfficialDate),
           officialScore: clampFiniteInt(dg?.officialScore, 0, 999_999, 0),
           bestTodayScore: clampFiniteInt(dg?.bestTodayScore, 0, 999_999, 0),
           claimedTier: validTier(dg?.claimedTier),
           streak: clampFiniteInt(dg?.streak, 0, 9999, 0),
-          lastStreakDate: typeof dg?.lastStreakDate === 'string' ? dg.lastStreakDate.slice(0, 12) : '',
-          crownExpiresAt: clampFiniteInt(dg?.crownExpiresAt, 0, Number.MAX_SAFE_INTEGER, 0),
-          savedGhost:
-            dg?.savedGhost && Array.isArray(dg.savedGhost.samples)
-              ? { ...dg.savedGhost, samples: dg.savedGhost.samples.slice(0, 960) }
-              : undefined,
+          lastStreakDate: validDate(dg?.lastStreakDate),
+          crownExpiresAt: clampFiniteInt(dg?.crownExpiresAt, 0, maxCrown, 0),
+          savedGhost,
         };
       })(),
       forge: (() => {
@@ -444,19 +566,33 @@ export function loadDepot(): DepotState {
   }
 }
 
-export function saveDepot(depot: DepotState): void {
+export function saveDepot(depot: DepotState): boolean {
   try {
     window.localStorage.setItem(STORAGE_KEY, JSON.stringify(depot));
+    return true;
   } catch {
-    // Ignore storage quota errors gracefully
+    // QuotaExceededError fallback: prune heavy ghost samples & trim history to protect core hero/stash save!
+    try {
+      const trimmed: DepotState = {
+        ...depot,
+        runHistory: depot.runHistory.slice(0, 8),
+        dailyGauntlet: { ...depot.dailyGauntlet, savedGhost: undefined },
+      };
+      window.localStorage.setItem(STORAGE_KEY, JSON.stringify(trimmed));
+      return true;
+    } catch {
+      return false;
+    }
   }
 }
 
 export function addItemToStash(stash: InventoryStack[], itemId: string, count = 1): InventoryStack[] {
+  const safeCount = clampFiniteInt(count, 0, 999, 0);
+  if (safeCount <= 0 || !getItemDef(itemId)) return stash.map((s) => ({ ...s }));
   const next = stash.map((s) => ({ ...s }));
   const found = next.find((s) => s.itemId === itemId);
-  if (found) found.count += count;
-  else next.push({ itemId, count });
+  if (found) found.count = Math.min(999, found.count + safeCount);
+  else next.push({ itemId, count: safeCount });
   return next;
 }
 
@@ -465,10 +601,12 @@ export function removeItemFromStash(
   itemId: string,
   count = 1,
 ): InventoryStack[] {
+  const safeCount = clampFiniteInt(count, 0, 999, 0);
+  if (safeCount <= 0) return stash.map((s) => ({ ...s }));
   const next = stash.map((s) => ({ ...s }));
   const idx = next.findIndex((s) => s.itemId === itemId);
   if (idx === -1) return next;
-  next[idx]!.count -= count;
+  next[idx]!.count -= safeCount;
   if (next[idx]!.count <= 0) next.splice(idx, 1);
   return next;
 }
@@ -484,7 +622,6 @@ const STARTER_ITEM_IDS = new Set([
   'spellbook_enlightenment',
   'spirit_cloak',
   'hunting_spear',
-  'hunting_bow',
   'ranger_jerkin',
   'hailstorm_rod',
   'mossbound_robe',
@@ -568,8 +705,9 @@ export function bankRunLootToDepot(
     if (itemId && !STARTER_ITEM_IDS.has(itemId)) relicSet.add(itemId);
   }
 
+  const safeGoldEarned = clampFiniteInt(goldEarned, 0, 9_999_999, 0);
   if (saveItems) {
-    gold += goldEarned;
+    gold = Math.min(9_999_999, gold + safeGoldEarned);
     for (const itemId of Object.values(equipment)) {
       if (!itemId) continue;
       if (!STARTER_ITEM_IDS.has(itemId)) {
@@ -582,7 +720,7 @@ export function bankRunLootToDepot(
       }
     }
   } else if (preservation) {
-    gold += Math.floor(goldEarned * 0.5);
+    gold = Math.min(9_999_999, gold + Math.floor(safeGoldEarned * 0.5));
     const wep = equipment.weapon;
     if (wep && !STARTER_ITEM_IDS.has(wep)) {
       stash = addItemToStash(stash, wep, 1);
@@ -707,7 +845,8 @@ export function recordDailyGauntletResult(
   const dateKey = result.dateKey ?? getUtcDateKey();
   const nowMs = result.nowMs ?? Date.now();
   const prev = depot.dailyGauntlet;
-  const isNewDay = prev.lastOfficialDate !== dateKey;
+  // Require strict forward calendar date to prevent clock-rollback bounty re-claims!
+  const isNewDay = prev.lastOfficialDate === '' || dateKey > prev.lastOfficialDate;
 
   const prevClaimedTier: GauntletTier = isNewDay ? 'none' : prev.claimedTier;
   const prevBestToday = isNewDay ? 0 : prev.bestTodayScore;
@@ -768,11 +907,12 @@ export function salvageEquipmentFromVault(
   itemId: string,
   count = 1,
 ): { nextDepot: DepotState; salvaged: number; dustGained: number } {
-  if (!isSalvageableEquipment(itemId) || count <= 0) {
+  const requested = clampFiniteInt(count, 0, 999, 0);
+  if (!isSalvageableEquipment(itemId) || requested <= 0) {
     return { nextDepot: depot, salvaged: 0, dustGained: 0 };
   }
   const available = depot.stash.find((s) => s.itemId === itemId)?.count ?? 0;
-  const salvaged = Math.min(available, Math.floor(count));
+  const salvaged = Math.min(available, requested);
   if (salvaged <= 0) return { nextDepot: depot, salvaged: 0, dustGained: 0 };
 
   const dustGained = salvaged * getSalvageDustValue(itemId);
@@ -783,7 +923,7 @@ export function salvageEquipmentFromVault(
     forge: {
       ...prevForge,
       abyssalDust: Math.min(999_999, prevForge.abyssalDust + dustGained),
-      totalSalvaged: prevForge.totalSalvaged + salvaged,
+      totalSalvaged: Math.min(999_999, prevForge.totalSalvaged + salvaged),
     },
   };
   saveDepot(nextDepot);
@@ -792,8 +932,9 @@ export function salvageEquipmentFromVault(
 
 export function salvageDuplicateEquipment(
   depot: DepotState,
+  sourceStash?: InventoryStack[],
 ): { nextDepot: DepotState; salvaged: number; dustGained: number } {
-  const plan = computeDuplicateSalvagePlan(depot.stash);
+  const plan = computeDuplicateSalvagePlan(sourceStash ?? depot.stash);
   if (plan.totalItems <= 0) {
     return { nextDepot: depot, salvaged: 0, dustGained: 0 };
   }
@@ -808,7 +949,7 @@ export function salvageDuplicateEquipment(
     forge: {
       ...prevForge,
       abyssalDust: Math.min(999_999, prevForge.abyssalDust + plan.totalDust),
-      totalSalvaged: prevForge.totalSalvaged + plan.totalItems,
+      totalSalvaged: Math.min(999_999, prevForge.totalSalvaged + plan.totalItems),
     },
   };
   saveDepot(nextDepot);
@@ -820,15 +961,25 @@ export function craftForgeImbuement(
   id: ImbuementId,
   tier: ImbuementTier,
 ): { nextDepot: DepotState; ok: boolean; reason?: string } {
+  if (!isValidImbuementId(id) || !isValidImbuementTier(tier)) {
+    return { nextDepot: depot, ok: false, reason: 'Invalid imbuement' };
+  }
   const def = IMBUEMENTS[id];
   const cost = IMBUEMENT_TIER_COSTS[tier];
-  if (!def || !cost) return { nextDepot: depot, ok: false, reason: 'Invalid imbuement' };
   const prevForge = depot.forge ?? createDefaultForgeState();
   const existing = prevForge.activeImbuements[def.slot];
-  if (existing && existing.id === id && existing.tier === tier) {
-    return { nextDepot: depot, ok: false, reason: 'Already imbued at this tier' };
+  if (existing && existing.id === id && existing.tier >= tier) {
+    return {
+      nextDepot: depot,
+      ok: false,
+      reason:
+        existing.tier === tier
+          ? 'Already imbued at this tier'
+          : `Already active at higher Tier ${IMBUEMENT_TIER_COSTS[existing.tier].roman}`,
+    };
   }
-  if (depot.unlockedMaxFloor < cost.minUnlockedFloor) {
+  const safeUnlocked = clampFiniteInt(depot.unlockedMaxFloor, 1, 4, 1);
+  if (safeUnlocked < cost.minUnlockedFloor) {
     return {
       nextDepot: depot,
       ok: false,

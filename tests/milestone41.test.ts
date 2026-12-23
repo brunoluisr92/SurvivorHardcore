@@ -196,9 +196,9 @@ describe('Milestone 4.1 — 2-Piece Relic Sets & Abyssal Seal Contracts', () => 
     const evs = sim.drainEvents();
     expect(evs.some((e) => e.type === 'shield_broken')).toBe(true);
 
-    // Pitch Black boosts Radiant Lantern crit chance by +25% (0.08 base + 0.25 seal = 0.33)
+    // Pitch Black boosts Radiant Lantern crit chance by +12% (0.08 base + 0.12 seal = 0.20)
     applyStatus(sim.player.statuses, 'light', 20, 1);
-    expect(computePlayerStats(sim.player).critChance).toBeCloseTo(0.33, 2);
+    expect(computePlayerStats(sim.player).critChance).toBeCloseTo(0.2, 2);
 
     // Arcane Drought restores +12 MP on kill
     sim.player.mana = 20;

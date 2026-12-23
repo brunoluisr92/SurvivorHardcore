@@ -84,7 +84,7 @@ export const UPGRADES: UpgradeDef[] = [
   {
     id: 'frost_mastery',
     name: 'Permafrost',
-    description: '+20% Frost Shard, Frost Wave & Eternal Winter power and stronger Chill.',
+    description: '+14% Frost Shard, Frost Wave & Eternal Winter power and stronger Chill.',
     vocation: 'druid',
     maxStacks: 3,
     tag: 'offense',

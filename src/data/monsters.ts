@@ -490,7 +490,7 @@ export const MONSTERS: Record<string, MonsterDef> = {
         maxDamage: 0,
         range: 360,
         spread: 0,
-        cooldown: 19.0,
+        cooldown: 26.0,
         telegraphDuration: 0.6,
         summonMonsterId: 'dragon',
         summonCount: 1,
@@ -706,7 +706,7 @@ export const MONSTERS: Record<string, MonsterDef> = {
     xp: 2500,
     goldMin: 360,
     goldMax: 600,
-    resistances: { death: 1.0, earth: 0.35, ice: 0.0, holy: -0.25, fire: -0.1 },
+    resistances: { death: 1.0, earth: 0.35, ice: 0.25, holy: -0.25, fire: -0.1 },
     attacks: [
       {
         id: 'lich_touch',
@@ -892,7 +892,7 @@ export const MONSTERS: Record<string, MonsterDef> = {
     xp: 3400,
     goldMin: 480,
     goldMax: 780,
-    resistances: { fire: 1.0, earth: 0.5, energy: 0.1, ice: -0.3 },
+    resistances: { fire: 1.0, earth: 0.5, energy: 0.0, ice: -0.15 },
     attacks: [
       {
         id: 'pyre_claw',

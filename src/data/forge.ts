@@ -59,7 +59,7 @@ export const IMBUEMENTS: Record<ImbuementId, ImbuementDef> = {
     shortTag: 'LEECH',
     colorHex: '#f87171',
     description: 'Drains lifeforce from every weapon strike and offensive spell.',
-    tierSummaries: ['+4% Life Leech on hit', '+7% Life Leech on hit', '+11% Life Leech on hit'],
+    tierSummaries: ['+3% Life Leech (0.35× AoE)', '+5.5% Life Leech (0.35× AoE)', '+8% Life Leech (0.35× AoE)'],
   },
   arcane_siphon: {
     id: 'arcane_siphon',
@@ -82,11 +82,11 @@ export const IMBUEMENTS: Record<ImbuementId, ImbuementDef> = {
   elemental_ward: {
     id: 'elemental_ward',
     slot: 'armor',
-    name: 'Flame & Frost Ward',
+    name: 'Elemental Ward',
     shortTag: 'WARD',
     colorHex: '#fb923c',
-    description: 'Tempers armor against Dragon breath, Lich death magic, and caldera heat.',
-    tierSummaries: ['+12% Elem Res • +40 HP', '+22% Elem Res • +85 HP', '+32% Elem Res • +140 HP'],
+    description: 'Tempers armor against Fire, Earth, Death & Energy magic plus Max HP.',
+    tierSummaries: ['+10% Elem Res • +30 HP', '+18% Elem Res • +65 HP', '+25% Elem Res • +105 HP'],
   },
   swift_stride: {
     id: 'swift_stride',
@@ -94,8 +94,8 @@ export const IMBUEMENTS: Record<ImbuementId, ImbuementDef> = {
     name: 'Swift Stride',
     shortTag: 'SWIFT',
     colorHex: '#4ade80',
-    description: 'Featherlight runic plating for dodging Phase II boss telegraphs.',
-    tierSummaries: ['+14 SPD • +6% ATK SPD', '+26 SPD • +12% ATK SPD', '+40 SPD • +18% ATK SPD'],
+    description: 'Featherlight runic plating for dodging Phase II telegraphs and faster spell cadence.',
+    tierSummaries: ['+14 SPD • +6% ATK • -5% CD', '+26 SPD • +12% ATK • -9% CD', '+40 SPD • +18% ATK • -14% CD'],
   },
   iron_bulwark: {
     id: 'iron_bulwark',
@@ -113,7 +113,7 @@ export const IMBUEMENTS: Record<ImbuementId, ImbuementDef> = {
     shortTag: 'FOCUS',
     colorHex: '#c084fc',
     description: 'Etches astral channels into your offhand to trim cooldowns and Mana cost.',
-    tierSummaries: ['-7% CD & MP • +2 ML', '-13% CD & MP • +4 ML', '-20% CD & MP • +7 ML'],
+    tierSummaries: ['-6% CD & MP • +2 ML', '-11% CD & MP • +3 ML', '-15% CD & MP • +5 ML'],
   },
 };
 
@@ -133,7 +133,7 @@ export function createDefaultForgeState(): ForgeState {
 }
 
 export function isValidImbuementId(v: unknown): v is ImbuementId {
-  return typeof v === 'string' && v in IMBUEMENTS;
+  return typeof v === 'string' && Object.hasOwn(IMBUEMENTS, v);
 }
 
 export function isValidImbuementTier(v: unknown): v is ImbuementTier {
@@ -234,7 +234,7 @@ export function computeImbuementModifiers(
     const idx = Math.max(0, Math.min(2, entry.tier - 1));
     switch (entry.id) {
       case 'vampiric_leech':
-        out.hitLifeLeechPct += [0.04, 0.07, 0.11][idx]!;
+        out.hitLifeLeechPct += [0.03, 0.055, 0.08][idx]!;
         break;
       case 'arcane_siphon':
         out.manaOnKill += [5, 9, 15][idx]!;
@@ -245,12 +245,13 @@ export function computeImbuementModifiers(
         out.critDamageBonus += [0.15, 0.25, 0.38][idx]!;
         break;
       case 'elemental_ward':
-        out.elemResist += [0.12, 0.22, 0.32][idx]!;
-        out.maxHpBonus += [40, 85, 140][idx]!;
+        out.elemResist += [0.1, 0.18, 0.25][idx]!;
+        out.maxHpBonus += [30, 65, 105][idx]!;
         break;
       case 'swift_stride':
         out.speedBonus += [14, 26, 40][idx]!;
         out.attackSpeedBonus += [0.06, 0.12, 0.18][idx]!;
+        out.cooldownMult *= [0.95, 0.91, 0.86][idx]!;
         break;
       case 'iron_bulwark':
         out.armorBonus += [4, 8, 13][idx]!;
@@ -259,9 +260,9 @@ export function computeImbuementModifiers(
         if (entry.tier === 3) out.extraShieldTargets += 1;
         break;
       case 'spellweaver_focus':
-        out.cooldownMult *= [0.93, 0.87, 0.8][idx]!;
-        out.manaCostMult *= [0.93, 0.86, 0.8][idx]!;
-        out.magicLevelBonus += [2, 4, 7][idx]!;
+        out.cooldownMult *= [0.94, 0.89, 0.85][idx]!;
+        out.manaCostMult *= [0.94, 0.89, 0.85][idx]!;
+        out.magicLevelBonus += [2, 3, 5][idx]!;
         break;
     }
   }

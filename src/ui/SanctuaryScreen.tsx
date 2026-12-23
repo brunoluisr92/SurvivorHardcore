@@ -60,7 +60,7 @@ export interface SanctuaryScreenProps {
   onToggleMusic?: () => void;
   onBackToTitle: () => void;
   onOpenHeroes: () => void;
-  onUpdateDepot: (next: DepotState) => void;
+  onUpdateDepot: (next: DepotState | ((prev: DepotState) => DepotState)) => void;
   onStartRun: (
     vocationId: VocationId,
     carriedEquipment: Partial<Record<EquipmentSlot, string>>,
@@ -193,22 +193,40 @@ export function SanctuaryScreen({
     [voc, stagedEquipment],
   );
 
-  // Commit safe vault deductions ONLY when descending into the Catacombs!
+  // Commit safe vault deductions ONLY when descending into the Catacombs — and strictly reconcile against real stash!
   const handleLaunch = useCallback(
     (floorOverride?: number) => {
       const targetFloor = Math.max(1, Math.min(depot.unlockedMaxFloor, floorOverride ?? selectedFloor));
+      let remaining = depot.stash.map((s) => ({ ...s }));
+      const verifiedEquip: Partial<Record<EquipmentSlot, string>> = {};
+      for (const [slot, itemId] of Object.entries(stagedEquipment) as Array<[EquipmentSlot, string | undefined]>) {
+        if (!itemId) continue;
+        const avail = remaining.find((s) => s.itemId === itemId)?.count ?? 0;
+        if (avail >= 1) {
+          remaining = removeItemFromStash(remaining, itemId, 1);
+          verifiedEquip[slot] = itemId;
+        }
+      }
+      const verifiedPack: InventoryStack[] = [];
+      for (const stack of stagedBackpack) {
+        const avail = remaining.find((s) => s.itemId === stack.itemId)?.count ?? 0;
+        const take = Math.min(avail, stack.count);
+        if (take > 0) {
+          remaining = removeItemFromStash(remaining, stack.itemId, take);
+          verifiedPack.push({ itemId: stack.itemId, count: take });
+        }
+      }
       const nextDepot: DepotState = {
         ...depot,
-        stash: displayedStash,
+        stash: remaining,
         lastVocation: vocationId,
       };
       saveDepot(nextDepot);
       onUpdateDepot(nextDepot);
-      onStartRun(vocationId, stagedEquipment, stagedBackpack, targetFloor, selectedSeals);
+      onStartRun(vocationId, verifiedEquip, verifiedPack, targetFloor, selectedSeals);
     },
     [
       depot,
-      displayedStash,
       vocationId,
       selectedFloor,
       selectedSeals,
@@ -282,16 +300,28 @@ export function SanctuaryScreen({
 
   const updateProfile = useCallback(
     (patch: { heroName?: string; activeTitle?: string }) => {
+      const nextName = patch.heroName ? patch.heroName.trim().slice(0, 18) : depot.heroName;
+      const nextTitle = patch.activeTitle !== undefined ? patch.activeTitle : depot.activeTitle;
+      const characters = depot.characters.map((c) =>
+        c.id === depot.activeCharacterId
+          ? {
+              ...c,
+              ...(patch.heroName && !c.nameToken ? { name: nextName } : {}),
+              activeTitle: nextTitle,
+            }
+          : c,
+      );
       const next: DepotState = {
         ...depot,
-        heroName: patch.heroName ?? depot.heroName,
-        activeTitle: patch.activeTitle !== undefined ? patch.activeTitle : depot.activeTitle,
+        heroName: nextName,
+        activeTitle: nextTitle,
+        characters,
       };
       saveDepot(next);
       onUpdateDepot(next);
       rendererRef.current?.setPlayerIdentity(
-        next.heroName,
-        next.activeTitle,
+        nextName,
+        nextTitle,
         next.promotedVocations.includes(vocationId),
       );
     },
@@ -343,14 +373,19 @@ export function SanctuaryScreen({
     hasGauntletCrown,
   ]);
 
-  // Claim any online Consecration Gold tributes left by other heroes who honored your Tombstone!
+  // Claim any online Consecration Gold tributes atomically without overwriting concurrent Vault/Forge edits!
   useEffect(() => {
     let cancelled = false;
     void claimOnlineTributes(activeHeroName, activeChar?.nameToken).then((tributeGold) => {
       if (cancelled || tributeGold <= 0) return;
-      const next: DepotState = { ...depot, gold: depot.gold + tributeGold };
-      saveDepot(next);
-      onUpdateDepot(next);
+      onUpdateDepot((prev) => {
+        const next: DepotState = {
+          ...prev,
+          gold: Math.min(9_999_999, prev.gold + tributeGold),
+        };
+        saveDepot(next);
+        return next;
+      });
       transportRef.current?.broadcastAnnouncement(
         `A fellow adventurer consecrated your Fallen Hero Grave — +${tributeGold} gp tribute delivered to your Vault!`,
       );
@@ -358,7 +393,7 @@ export function SanctuaryScreen({
     return () => {
       cancelled = true;
     };
-  }, [activeHeroName]);
+  }, [activeHeroName, activeChar?.nameToken, onUpdateDepot]);
 
   // Auto-scroll Sanctuary Chat whenever new lines arrive
   useEffect(() => {
@@ -2054,13 +2089,19 @@ export function SanctuaryScreen({
             )}
 
             {activeDrawer === 'forge' && (
-              <ForgeDrawer depot={depot} onUpdateDepot={onUpdateDepot} />
+              <ForgeDrawer
+                depot={depot}
+                availableStash={displayedStash}
+                onUpdateDepot={onUpdateDepot}
+                onInspectItem={(def, hint) => setInspected({ kind: 'item', def, hint })}
+              />
             )}
 
             {/* Shared Gilded Item / Spell Inspector Bar (shown only on drawers that support hover inspection!) */}
             {(activeDrawer === 'vault' ||
               activeDrawer === 'merchant' ||
               activeDrawer === 'vocation' ||
+              activeDrawer === 'forge' ||
               (activeDrawer === 'bestiary' && bestiaryTab === 'codex')) && (
             <div
               className="rpg-well"

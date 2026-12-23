@@ -327,7 +327,7 @@ export const SPELLS: Record<string, SpellDef> = {
     unlockLevel: 6,
     manaCost: 36,
     group: 'attack',
-    cooldown: 8.5,
+    cooldown: 6.5,
     groupCooldown: 1.9,
     shape: 'cone',
     element: 'physical',

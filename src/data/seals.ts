@@ -6,8 +6,8 @@ export const ABYSSAL_SEALS: Record<AbyssalSealId, AbyssalSealDef> = {
     name: 'Seal of the Tight Box',
     shortLabel: 'TIGHT BOX',
     accentColor: '#ef4444',
-    penalty: 'Shield breaks if more than 1 attacker strikes you per cycle',
-    twist: 'Pure diagonal positioning — never let a 2nd foe flank you',
+    penalty: '-1 Max Shield Targets (min 1) & +15% monster projectile speed',
+    twist: 'Pure diagonal positioning — watch both flankers and ranged bolts',
     goldBonus: 0.5,
     xpBonus: 0.25,
     rareLootBonus: 0.25,
@@ -29,7 +29,7 @@ export const ABYSSAL_SEALS: Record<AbyssalSealId, AbyssalSealDef> = {
     shortLabel: 'PITCH BLACK',
     accentColor: '#a855f7',
     penalty: 'Deep cathedral darkness shrouds the chamber',
-    twist: 'Radiant Lantern [F] grants +25% Crit Chance while lit',
+    twist: 'Radiant Lantern [F] grants +12% Crit Chance while lit',
     goldBonus: 0.45,
     xpBonus: 0.25,
     rareLootBonus: 0.25,
@@ -63,7 +63,8 @@ export interface SealModifiers {
   eliteRateMult: number;
   eliteSpeedBonus: number;
   darknessBonus: number;
-  maxShieldOverride: number | null;
+  maxShieldDelta: number;
+  monsterProjSpeedMult: number;
   manaOnKill: number;
   blockManaPotDrops: boolean;
   lanternCritBonus: number;
@@ -88,7 +89,8 @@ export function computeSealModifiers(seals: AbyssalSealId[]): SealModifiers {
   let eliteRateMult = 1.0;
   let eliteSpeedBonus = 0;
   let darknessBonus = 0;
-  let maxShieldOverride: number | null = null;
+  let maxShieldDelta = 0;
+  let monsterProjSpeedMult = 1.0;
   let manaOnKill = 0;
   let blockManaPotDrops = false;
   let lanternCritBonus = 0;
@@ -100,13 +102,14 @@ export function computeSealModifiers(seals: AbyssalSealId[]): SealModifiers {
     rareLootBonus += def.rareLootBonus;
 
     if (id === 'tight_box') {
-      maxShieldOverride = 1;
+      maxShieldDelta -= 1;
+      monsterProjSpeedMult *= 1.15;
     } else if (id === 'arcane_drought') {
       blockManaPotDrops = true;
       manaOnKill += 12;
     } else if (id === 'pitch_black') {
       darknessBonus += 0.24;
-      lanternCritBonus += 0.25;
+      lanternCritBonus += 0.12;
     } else if (id === 'blood_moon') {
       eliteRateMult *= 2.0;
       eliteSpeedBonus += 0.1;
@@ -120,7 +123,8 @@ export function computeSealModifiers(seals: AbyssalSealId[]): SealModifiers {
     eliteRateMult,
     eliteSpeedBonus,
     darknessBonus,
-    maxShieldOverride,
+    maxShieldDelta,
+    monsterProjSpeedMult,
     manaOnKill,
     blockManaPotDrops,
     lanternCritBonus,

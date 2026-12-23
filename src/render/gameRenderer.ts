@@ -1083,7 +1083,14 @@ export class GameRenderer {
 
         case 'damage_dealt':
           if (ev.immune) {
-            this.spawnFloatingText('IMMUNE', ev.x, ev.y - 34, '#9CA3AF', 9, 0.75);
+            this.spawnFloatingText(
+              ev.invulnerable ? 'INVULNERABLE' : 'IMMUNE',
+              ev.x,
+              ev.y - 34,
+              ev.invulnerable ? '#FACC15' : '#9CA3AF',
+              ev.invulnerable ? 10 : 9,
+              0.75,
+            );
           } else if (ev.manaAbsorbed) {
             this.spawnFloatingText(`-${ev.amount}`, ev.x, ev.y - 32, '#60A5FA', 11, 0.78);
             this.spawnParticles(ev.x, ev.y - 6, 7, 0x3b82f6, 0xbae6fd, 85, 'spark');
@@ -1665,27 +1672,32 @@ export class GameRenderer {
       if (shape === 'beam') {
         const ang = h.angle ?? 0;
         const len = h.length ?? h.radius;
-        const hw = h.halfWidth ?? 22;
+        const hw = h.halfWidth ?? 18;
+        const startOff = h.startOffset ?? 0;
         const ux = Math.cos(ang);
         const uy = Math.sin(ang);
+        const sx = h.x + ux * startOff;
+        const sy = h.y + uy * startOff;
+        const ex = h.x + ux * len;
+        const ey = h.y + uy * len;
         const px = -uy;
         const py = ux;
 
         // Outer exact danger corridor
-        g.moveTo(h.x + px * hw, h.y + py * hw);
-        g.lineTo(h.x + ux * len + px * hw, h.y + uy * len + py * hw);
-        g.lineTo(h.x + ux * len - px * hw, h.y + uy * len - py * hw);
-        g.lineTo(h.x - px * hw, h.y - py * hw);
+        g.moveTo(sx + px * hw, sy + py * hw);
+        g.lineTo(ex + px * hw, ey + py * hw);
+        g.lineTo(ex - px * hw, ey - py * hw);
+        g.lineTo(sx - px * hw, sy - py * hw);
         g.closePath();
         g.fill({ color: dangerFill, alpha: 0.16 + progress * 0.22 });
         g.stroke({ color: dangerEdge, width: 2.2, alpha: 0.92 * pulse });
 
         // Inner charging edge sweeping outward to exact width at detonation!
         const chW = Math.max(2, hw * progress);
-        g.moveTo(h.x + px * chW, h.y + py * chW);
-        g.lineTo(h.x + ux * len + px * chW, h.y + uy * len + py * chW);
-        g.lineTo(h.x + ux * len - px * chW, h.y + uy * len - py * chW);
-        g.lineTo(h.x - px * chW, h.y - py * chW);
+        g.moveTo(sx + px * chW, sy + py * chW);
+        g.lineTo(ex + px * chW, ey + py * chW);
+        g.lineTo(ex - px * chW, ey - py * chW);
+        g.lineTo(sx - px * chW, sy - py * chW);
         g.closePath();
         g.fill({ color: chargeCol, alpha: 0.22 + progress * 0.28 });
         g.stroke({ color: chargeCol, width: 1.5, alpha: 0.95 });

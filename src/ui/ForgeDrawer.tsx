@@ -11,6 +11,8 @@ import {
   type ImbuementTier,
 } from '../data/forge';
 import { getItemDef } from '../data/items';
+import type { ItemDef } from '../data/types';
+import type { InventoryStack } from '../sim/types';
 import {
   craftForgeImbuement,
   salvageDuplicateEquipment,
@@ -35,19 +37,25 @@ const SLOT_LABELS: Array<{ id: ImbuementSlot; label: string; hint: string }> = [
 
 export function ForgeDrawer({
   depot,
+  availableStash,
   onUpdateDepot,
+  onInspectItem,
 }: {
   depot: DepotState;
+  availableStash?: InventoryStack[];
   onUpdateDepot: (next: DepotState) => void;
+  onInspectItem?: (def: ItemDef, hint: string) => void;
 }) {
   const [slot, setSlot] = useState<ImbuementSlot>('weapon');
   const [notice, setNotice] = useState<string>('');
+  const [armedItemId, setArmedItemId] = useState<string | null>(null);
 
   const forge = depot.forge;
-  const dupPlan = useMemo(() => computeDuplicateSalvagePlan(depot.stash), [depot.stash]);
+  const unstagedStash = availableStash ?? depot.stash;
+  const dupPlan = useMemo(() => computeDuplicateSalvagePlan(unstagedStash), [unstagedStash]);
   const salvageableStacks = useMemo(
-    () => depot.stash.filter((s) => s.count > 0 && isSalvageableEquipment(s.itemId)),
-    [depot.stash],
+    () => unstagedStash.filter((s) => s.count > 0 && isSalvageableEquipment(s.itemId)),
+    [unstagedStash],
   );
   const slotImbuements = getImbuementsForSlot(slot);
   const currentSlotImb = forge.activeImbuements[slot];
@@ -65,18 +73,34 @@ export function ForgeDrawer({
     setNotice(`Forged ${def.name} ${roman} onto your ${def.slot.toUpperCase()} slot!`);
   };
 
-  const handleSalvageOne = (itemId: string) => {
+  const handleSalvageClick = (itemId: string) => {
     const def = getItemDef(itemId);
+    const dust = getSalvageDustValue(itemId);
+    if (def && onInspectItem) {
+      onInspectItem(def, `Salvage 1× for +${dust} Abyssal Dust`);
+    }
+    if (armedItemId !== itemId) {
+      setArmedItemId(itemId);
+      setNotice(`Selected ${def?.name ?? itemId} — click again to confirm salvaging 1× (+${dust} Dust).`);
+      return;
+    }
+    const avail = unstagedStash.find((s) => s.itemId === itemId)?.count ?? 0;
+    if (avail <= 0) {
+      setArmedItemId(null);
+      return;
+    }
     const res = salvageEquipmentFromVault(depot, itemId, 1);
+    setArmedItemId(null);
     if (res.salvaged <= 0) return;
     onUpdateDepot(res.nextDepot);
     setNotice(`Salvaged ${def?.name ?? itemId} → +${res.dustGained} Abyssal Dust.`);
   };
 
   const handleSalvageDuplicates = () => {
-    const res = salvageDuplicateEquipment(depot);
+    const res = salvageDuplicateEquipment(depot, unstagedStash);
+    setArmedItemId(null);
     if (res.salvaged <= 0) {
-      setNotice('No duplicate Vault equipment to salvage.');
+      setNotice('No duplicate unstaged Vault equipment to salvage.');
       return;
     }
     onUpdateDepot(res.nextDepot);
@@ -146,7 +170,7 @@ export function ForgeDrawer({
           Active Imbuements:{' '}
           <strong style={{ color: '#fef08a' }}>{activeCount} / 3</strong>{' '}
           <span style={{ color: '#fca5a5' }}>
-            • Shatters on unblessed death (saved by Amulet of Loss)
+            • Shatters on death unless protected by an Amulet of Loss
           </span>
         </div>
       </div>
@@ -267,14 +291,17 @@ export function ForgeDrawer({
                     {([1, 2, 3] as const).map((tier) => {
                       const cost = IMBUEMENT_TIER_COSTS[tier];
                       const alreadyThis = isEquipped && currentSlotImb?.tier === tier;
+                      const lowerTier = isEquipped && (currentSlotImb?.tier ?? 0) > tier;
                       const floorLocked = depot.unlockedMaxFloor < cost.minUnlockedFloor;
                       const affordable =
                         !floorLocked &&
                         depot.gold >= cost.gold &&
                         forge.abyssalDust >= cost.dust &&
                         forge.bossEmbers >= cost.embers;
-                      const disabled = alreadyThis || !affordable;
-                      const lockHint = floorLocked
+                      const disabled = alreadyThis || lowerTier || !affordable;
+                      const lockHint = lowerTier
+                        ? `Already active at higher Tier ${IMBUEMENT_TIER_COSTS[currentSlotImb!.tier].roman}`
+                        : floorLocked
                         ? `Unlock Floor -${cost.minUnlockedFloor}`
                         : depot.gold < cost.gold
                           ? `Needs ${cost.gold} gp`
@@ -368,7 +395,7 @@ export function ForgeDrawer({
           </button>
 
           <div style={{ fontSize: '10.5px', color: '#b5acc2' }}>
-            Click any spare equipment below to break down 1 copy into Abyssal Dust (Potions, Runes &amp; Amulet of Loss are always protected):
+            Click once to inspect/arm, click again to salvage 1 unstaged copy into Abyssal Dust (Staged gear, Potions, Runes &amp; Amulet of Loss are always protected):
           </div>
 
           {salvageableStacks.length === 0 ? (
@@ -391,20 +418,27 @@ export function ForgeDrawer({
                 const def = getItemDef(stack.itemId);
                 if (!def) return null;
                 const dust = getSalvageDustValue(stack.itemId);
+                const armed = armedItemId === stack.itemId;
                 return (
                   <button
                     key={stack.itemId}
                     type="button"
-                    onClick={() => handleSalvageOne(stack.itemId)}
-                    title={`Salvage 1× ${def.name} (${def.rarity.toUpperCase()}) → +${dust} Abyssal Dust`}
+                    onMouseEnter={() => onInspectItem?.(def, `Salvage 1× for +${dust} Abyssal Dust`)}
+                    onClick={() => handleSalvageClick(stack.itemId)}
+                    title={
+                      armed
+                        ? `CONFIRM: Salvage 1× ${def.name} → +${dust} Abyssal Dust`
+                        : `Click to arm 1× ${def.name} (${def.rarity.toUpperCase()}) → +${dust} Dust`
+                    }
                     className="rpg-slot"
                     style={{
                       padding: '6px 4px',
-                      borderColor: RARITY_BORDER[def.rarity] ?? '#5c5566',
+                      borderColor: armed ? '#ef4444' : (RARITY_BORDER[def.rarity] ?? '#5c5566'),
+                      background: armed ? 'rgba(127, 29, 29, 0.55)' : undefined,
                       display: 'flex',
                       flexDirection: 'column',
                       alignItems: 'center',
-                      gap: '3px',
+                      gap: '2px',
                       cursor: 'pointer',
                       position: 'relative',
                     }}
@@ -412,7 +446,7 @@ export function ForgeDrawer({
                     <img
                       src={getItemIconUrl(stack.itemId)}
                       alt={def.name}
-                      style={{ width: '32px', height: '32px', objectFit: 'contain' }}
+                      style={{ width: '30px', height: '30px', objectFit: 'contain' }}
                     />
                     <span
                       style={{
@@ -427,7 +461,19 @@ export function ForgeDrawer({
                     >
                       ×{stack.count}
                     </span>
-                    <span style={{ fontSize: '9px', fontWeight: 700, color: '#c084fc' }}>
+                    <span
+                      style={{
+                        fontSize: '8px',
+                        color: armed ? '#fef08a' : '#d4cedb',
+                        maxWidth: '100%',
+                        overflow: 'hidden',
+                        textOverflow: 'ellipsis',
+                        whiteSpace: 'nowrap',
+                      }}
+                    >
+                      {armed ? 'CONFIRM?' : def.name}
+                    </span>
+                    <span style={{ fontSize: '9px', fontWeight: 700, color: armed ? '#fca5a5' : '#c084fc' }}>
                       +{dust}D
                     </span>
                   </button>

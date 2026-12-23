@@ -483,6 +483,17 @@ function rollSpellPower(
     cleaveUp > 0
   ) {
     scaled *= 1 + cleaveUp * 0.15;
+  } else if (spell.id === 'execution_strike' && cleaveUp > 0) {
+    scaled *= 1 + cleaveUp * 0.12;
+  }
+  if (
+    (spell.id === 'whirlwind_cleave' ||
+      spell.id === 'front_sweep' ||
+      spell.id === 'fierce_cleave' ||
+      spell.id === 'execution_strike') &&
+    stats.meleeDamageMult > 1
+  ) {
+    scaled *= stats.meleeDamageMult;
   }
 
   const waveUp = player.upgradeStacks['wave_mastery'] ?? 0;
@@ -520,7 +531,7 @@ function rollSpellPower(
       spell.id === 'eternal_winter') &&
     frostUp > 0
   ) {
-    scaled *= 1 + frostUp * 0.2;
+    scaled *= 1 + frostUp * 0.14;
   }
 
   const wildUp = player.upgradeStacks['wild_sustain'] ?? 0;
@@ -528,13 +539,13 @@ function rollSpellPower(
     scaled *= 1 + wildUp * 0.25;
   }
 
-  // Elder Druid Promotion passive: +20% Frost & Nature spell power!
+  // Elder Druid Promotion passive: +12% Frost & Nature spell power!
   if (
     player.isPromoted &&
     player.vocationId === 'druid' &&
     (spell.element === 'ice' || spell.element === 'earth' || spell.id === 'natures_mend')
   ) {
-    scaled *= 1.2;
+    scaled *= 1.12;
   }
 
   // Royal Paladin Promotion + Radiant Lantern + Windwalker Set + Diagonal Duelist Crit Chance (1.6x damage)!
@@ -569,9 +580,11 @@ function tryDetonateWallbreaker(
     const removed = sim.map.removeTempWall(wall.id);
     if (!removed) continue;
     const isBriar = removed.kind === 'wild_growth';
-    const blastElem = isBriar ? 'ice' : 'fire';
-    const { amount: baseDmg } = rollSpellPower(sim, spell);
-    const blastDmg = Math.max(55, Math.round(baseDmg * 2.2));
+    // Use the triggering spell's element so Arcane Wall Rune blasts work against Fire-immune bosses too!
+    const blastElem = spell.element;
+    const { amount: baseDmg, crit } = rollSpellPower(sim, spell);
+    const blastMult = isBriar ? 1.35 : 1.65;
+    const blastDmg = Math.max(45, Math.round(baseDmg * blastMult));
 
     tryBreakBarrelsInArea(sim, removed.x, removed.y, blastRadius);
     const hitMobs: MonsterEntity[] = [];
@@ -579,12 +592,12 @@ function tryDetonateWallbreaker(
     for (const m of hitMobs) {
       if (m.hp <= 0) continue;
       const ang = Math.atan2(m.y - removed.y, m.x - removed.x);
-      const dealt = applyDamageToMonster(sim, m, blastDmg, blastElem, ang, 170, true);
+      const dealt = applyDamageToMonster(sim, m, blastDmg, blastElem, ang, 170, crit, true);
       if (dealt > 0) {
         if (isBriar) {
-          applyStatus(m.statuses, 'chill', 3.5, 0.42);
+          applyStatus(m.statuses, 'chill', 3.2, 0.35);
         } else {
-          applyStatus(m.statuses, 'burn', 4.0, 18);
+          applyStatus(m.statuses, 'burn', 4.0, 16);
         }
       }
     }
@@ -726,7 +739,7 @@ function executeSpellEffect(
               spell.id === 'wrath_of_roots'
             ? 150
             : 120);
-      const dealt = applyDamageToMonster(sim, m, dmg, spell.element, angle, kb, crit);
+      const dealt = applyDamageToMonster(sim, m, dmg, spell.element, angle, kb, crit, true);
       if (dealt > 0 && spell.appliesStatus) {
         const mag =
           spell.appliesStatus.type === 'chill'
@@ -761,7 +774,7 @@ function executeSpellEffect(
         if (!sim.map.hasLineOfSight(player.x, player.y, m.x, m.y)) continue;
         const diagBonus = evaluateDiagonalDuelist(sim, m);
         const { amount: dmg, crit } = rollSpellPower(sim, spell, diagBonus);
-        const dealt = applyDamageToMonster(sim, m, dmg, spell.element, angleToM, 90, crit);
+        const dealt = applyDamageToMonster(sim, m, dmg, spell.element, angleToM, 90, crit, true);
         if (dealt > 0 && spell.appliesStatus) {
           const mag =
             spell.appliesStatus.type === 'chill'
@@ -790,7 +803,7 @@ function executeSpellEffect(
         if (!sim.map.hasLineOfSight(player.x, player.y, m.x, m.y)) continue;
         const diagBonus = evaluateDiagonalDuelist(sim, m);
         const { amount: dmg, crit } = rollSpellPower(sim, spell, diagBonus);
-        applyDamageToMonster(sim, m, dmg, spell.element, aimAngle, 85, crit);
+        applyDamageToMonster(sim, m, dmg, spell.element, aimAngle, 85, crit, true);
       }
     }
     return;
@@ -810,7 +823,7 @@ function executeSpellEffect(
       const angle = Math.atan2(m.y - cy, m.x - cx);
       const diagBonus = evaluateDiagonalDuelist(sim, m);
       const { amount: dmg, crit } = rollSpellPower(sim, spell, diagBonus);
-      const dealt = applyDamageToMonster(sim, m, dmg, spell.element, angle, spell.knockback ?? 110, crit);
+      const dealt = applyDamageToMonster(sim, m, dmg, spell.element, angle, spell.knockback ?? 110, crit, true);
       if (dealt > 0 && spell.appliesStatus) {
         applyStatus(
           m.statuses,

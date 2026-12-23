@@ -274,6 +274,7 @@ export interface ItemDef {
     /** Heavy plate/greatshield incurs -3 ML & +15% mana cost if worn by Sorcerer/Druid */
     heavyArmor?: boolean;
     manaRegenBonus?: number;
+    hpRegenBonus?: number;
     preventsDrunk?: boolean;
     grantsStealth?: boolean;
     protectsLootOnDeath?: boolean;

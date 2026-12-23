@@ -125,11 +125,11 @@ describe('Milestone 3.2 — Interactive Dungeon Props, Cursed Strongboxes & Boss
     }
     expect(c1.state).toBe('active_ambush');
 
-    // Test 2: Press contextual [E] ('use_mp_potion') near c2 -> opens c2 instead of drinking Mana Potion!
+    // Test 2: Press dedicated [T] (interactProp: true) near c2 -> opens c2 cleanly without touching Mana Potions!
     sim.player.x = c2.x - 30;
     sim.player.y = c2.y;
     const mpPotBefore = sim.player.backpack.find((s) => s.itemId === 'mana_potion')?.count ?? 0;
-    sim.step({ moveX: 0, moveY: 0, aimWorldX: 0, aimWorldY: 0, actions: ['use_mp_potion'] }, FIXED_DT);
+    sim.step({ moveX: 0, moveY: 0, aimWorldX: 0, aimWorldY: 0, actions: [], interactProp: true }, FIXED_DT);
     const mpPotAfter = sim.player.backpack.find((s) => s.itemId === 'mana_potion')?.count ?? 0;
     expect(c2.state).toBe('active_ambush');
     expect(mpPotAfter).toBe(mpPotBefore);

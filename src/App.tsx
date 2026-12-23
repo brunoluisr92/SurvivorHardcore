@@ -107,7 +107,112 @@ export function App() {
   const pausedRef = useRef(false);
   const bankedRef = useRef(false);
   const logIdRef = useRef(1);
+  const lastGauntletEntriesRef = useRef<GauntletLeaderboardEntry[]>([]);
   const settingsRef = useRef<UserSettings>(depot.settings);
+
+  const finalizeRun = useCallback(
+    (sim: GameSimulation, phaseAfter: 'dead' | 'extracted', runCfg: ActiveRunConfig) => {
+      if (bankedRef.current) return;
+      bankedRef.current = true;
+      const activeHeroToken = getActiveCharacter(depot)?.nameToken;
+
+      if (phaseAfter === 'extracted') {
+        musicRef.current.playVictoryFanfare();
+      } else {
+        musicRef.current.playDeathRequiem();
+      }
+
+      if (sim.gauntletMeta) {
+        const score = sim.getGauntletScore();
+        const tier = getGauntletTierForScore(score);
+        const ghost = sim.buildRecordedGhost(runCfg.heroName);
+        const { dateKey, isOfficial } = sim.gauntletMeta;
+        setDepot((prev) => {
+          const { nextDepot, bountyAwarded, earnedCrown } = recordDailyGauntletResult(prev, {
+            dateKey,
+            isOfficial,
+            score,
+            tier,
+            ghost,
+          });
+          setGauntletReward({ bountyAwarded, earnedCrown });
+          return nextDepot;
+        });
+        if (isOfficial) {
+          void submitDailyGauntletRun({
+            dateKey,
+            heroName: runCfg.heroName,
+            nameToken: activeHeroToken,
+            vocationId: sim.player.vocationId === 'adventurer' ? 'knight' : sim.player.vocationId,
+            score,
+            tier,
+            floorReached: sim.floor.floorNumber,
+            kills: sim.totalKills,
+            gold: sim.player.gold,
+            elapsedSeconds: Math.round(sim.elapsedTime),
+            bossDefeated: sim.bossDefeated,
+            ghost,
+          }).then((res) => {
+            if (res.entries.length > 0) {
+              lastGauntletEntriesRef.current = res.entries;
+            }
+            if (res.rank) {
+              setGauntletReward((cur) =>
+                cur
+                  ? { ...cur, rank: res.rank }
+                  : { bountyAwarded: 0, earnedCrown: res.rank === 1, rank: res.rank },
+              );
+            }
+          });
+        }
+        setHud(buildHudSnapshot(sim));
+        return;
+      }
+
+      const saveItems = phaseAfter === 'extracted' || sim.protectedByAoL;
+      const preservationActive = sim.player.activeBlessings.includes('preservation');
+      for (const remoteGrave of sim.consecratedRemoteGraves) {
+        void notifyGraveConsecrated(remoteGrave.id, runCfg.heroName, activeHeroToken);
+      }
+      setDepot((prev) => {
+        const updated = bankRunLootToDepot(
+          prev,
+          sim.player.gold,
+          sim.player.equipment,
+          sim.player.backpack,
+          sim.getSummary(),
+          saveItems,
+          {
+            died: phaseAfter === 'dead',
+            preservationActive,
+            runBestiaryKills: sim.runBestiaryKills,
+            runDiscoveredRelics: [...sim.runDiscoveredRelics],
+            consecratedCount: sim.consecratedThisRun,
+            bossEmbersEarned: sim.bossEmbersEarned,
+            heroName: runCfg.heroName,
+            characterProgress: {
+              level: sim.player.level,
+              xp: sim.player.xp,
+              xpToNext: sim.player.xpToNext,
+              vocationId: sim.player.vocationId,
+              meleeSkill: sim.player.meleeSkill,
+              distanceSkill: sim.player.distanceSkill,
+              shieldingSkill: sim.player.shieldingSkill,
+              magicLevel: sim.player.magicLevel,
+            },
+          },
+        );
+        if (phaseAfter === 'dead' && !saveItems && updated.fallenGraves[0]) {
+          void publishOnlineGrave(updated.fallenGraves[0], activeHeroToken);
+        }
+        return updated;
+      });
+      setHud(buildHudSnapshot(sim));
+    },
+    [depot],
+  );
+  const finalizeRunRef = useRef(finalizeRun);
+  finalizeRunRef.current = finalizeRun;
 
   const levelUpUnlockAtRef = useRef<number>(0);
   const prevPhaseRef = useRef<RunPhase | null>(null);
@@ -340,91 +445,10 @@ export function App() {
             }
           }
 
-          // Handle terminal run end banking immediately once
+          // Handle terminal run end banking immediately once through the unified finalizer
           const phaseAfter = sim.phase as RunPhase;
           if ((phaseAfter === 'dead' || phaseAfter === 'extracted') && !bankedRef.current) {
-            bankedRef.current = true;
-            if (phaseAfter === 'extracted') musicRef.current.playVictoryFanfare();
-            else musicRef.current.playDeathRequiem();
-
-            if (sim.gauntletMeta) {
-              const score = sim.getGauntletScore();
-              const tier = getGauntletTierForScore(score);
-              const ghost = sim.buildRecordedGhost(activeRun.heroName);
-              const isOfficial = sim.gauntletMeta.isOfficial;
-              const dateKey = sim.gauntletMeta.dateKey;
-              setDepot((prev) => {
-                const { nextDepot, bountyAwarded, earnedCrown } = recordDailyGauntletResult(prev, {
-                  dateKey,
-                  isOfficial,
-                  score,
-                  tier,
-                  ghost,
-                });
-                setGauntletReward({ bountyAwarded, earnedCrown });
-                return nextDepot;
-              });
-              if (isOfficial) {
-                void submitDailyGauntletRun({
-                  dateKey,
-                  heroName: activeRun.heroName,
-                  vocationId: sim.player.vocationId === 'adventurer' ? 'knight' : sim.player.vocationId,
-                  score,
-                  tier,
-                  floorReached: sim.floor.floorNumber,
-                  kills: sim.totalKills,
-                  gold: sim.player.gold,
-                  elapsedSeconds: Math.round(sim.elapsedTime),
-                  bossDefeated: sim.bossDefeated,
-                  ghost,
-                }).then((res) => {
-                  if (res.rank) {
-                    setGauntletReward((cur) => (cur ? { ...cur, rank: res.rank } : { bountyAwarded: 0, earnedCrown: res.rank === 1, rank: res.rank }));
-                  }
-                });
-              }
-              setHud(buildHudSnapshot(sim));
-            } else {
-              const saveItems = phaseAfter === 'extracted' || sim.protectedByAoL;
-              const preservationActive = sim.player.activeBlessings.includes('preservation');
-              for (const remoteGrave of sim.consecratedRemoteGraves) {
-                void notifyGraveConsecrated(remoteGrave.id);
-              }
-              setDepot((prev) => {
-                const updated = bankRunLootToDepot(
-                  prev,
-                  sim.player.gold,
-                  sim.player.equipment,
-                  sim.player.backpack,
-                  sim.getSummary(),
-                  saveItems,
-                  {
-                    died: phaseAfter === 'dead',
-                    preservationActive,
-                    runBestiaryKills: sim.runBestiaryKills,
-                    runDiscoveredRelics: [...sim.runDiscoveredRelics],
-                    consecratedCount: sim.consecratedThisRun,
-                    bossEmbersEarned: sim.bossEmbersEarned,
-                    heroName: activeRun.heroName,
-                    characterProgress: {
-                      level: sim.player.level,
-                      xp: sim.player.xp,
-                      xpToNext: sim.player.xpToNext,
-                      vocationId: sim.player.vocationId,
-                      meleeSkill: sim.player.meleeSkill,
-                      distanceSkill: sim.player.distanceSkill,
-                      shieldingSkill: sim.player.shieldingSkill,
-                      magicLevel: sim.player.magicLevel,
-                    },
-                  },
-                );
-                if (phaseAfter === 'dead' && !saveItems && updated.fallenGraves[0]) {
-                  void publishOnlineGrave(updated.fallenGraves[0]);
-                }
-                return updated;
-              });
-              setHud(buildHudSnapshot(sim));
-            }
+            finalizeRunRef.current(sim, phaseAfter, activeRun);
           }
         }
 
@@ -491,6 +515,10 @@ export function App() {
 
   const launchGauntletRun = (isOfficial: boolean, onlineEntries: GauntletLeaderboardEntry[] = []) => {
     setGauntletReward(null);
+    if (onlineEntries.length > 0) {
+      lastGauntletEntriesRef.current = onlineEntries;
+    }
+    const entriesToUse = onlineEntries.length > 0 ? onlineEntries : lastGauntletEntriesRef.current;
     const spec = getDailyGauntletSpec();
     const ch = getActiveCharacter(depot);
     const heroName = ch?.name ?? depot.heroName;
@@ -502,7 +530,7 @@ export function App() {
     ) {
       ghosts.push({ ...depot.dailyGauntlet.savedGhost, isPersonalBest: true });
     }
-    for (const e of onlineEntries) {
+    for (const e of entriesToUse) {
       if (ghosts.length >= 3) break;
       if (e.ghost && e.ghost.samples.length > 2) {
         ghosts.push(e.ghost);
@@ -570,7 +598,7 @@ export function App() {
             setTempleInitialDrawer(null);
             setScreen('depot');
           }}
-          onBackToTitle={() => setScreen(depot.characters.length > 0 ? 'depot' : 'landing')}
+          onBackToTitle={() => setScreen('landing')}
         />
       );
     }
@@ -712,36 +740,7 @@ export function App() {
           onExtract={() => {
             if (simRef.current && !bankedRef.current) {
               simRef.current.extractToDepot();
-              bankedRef.current = true;
-              musicRef.current.playVictoryFanfare();
-              setDepot((prev) =>
-                bankRunLootToDepot(
-                  prev,
-                  simRef.current!.player.gold,
-                  simRef.current!.player.equipment,
-                  simRef.current!.player.backpack,
-                  simRef.current!.getSummary(),
-                  true,
-                  {
-                    died: false,
-                    runBestiaryKills: simRef.current!.runBestiaryKills,
-                    runDiscoveredRelics: [...simRef.current!.runDiscoveredRelics],
-                    consecratedCount: simRef.current!.consecratedThisRun,
-                    heroName: activeRun.heroName,
-                    characterProgress: {
-                      level: simRef.current!.player.level,
-                      xp: simRef.current!.player.xp,
-                      xpToNext: simRef.current!.player.xpToNext,
-                      vocationId: simRef.current!.player.vocationId,
-                      meleeSkill: simRef.current!.player.meleeSkill,
-                      distanceSkill: simRef.current!.player.distanceSkill,
-                      shieldingSkill: simRef.current!.player.shieldingSkill,
-                      magicLevel: simRef.current!.player.magicLevel,
-                    },
-                  },
-                ),
-              );
-              setHud(buildHudSnapshot(simRef.current));
+              finalizeRun(simRef.current, 'extracted', activeRun);
             }
           }}
           onDescend={(extraSeals) => {
@@ -763,42 +762,12 @@ export function App() {
           onAbandon={() => {
             if (simRef.current && !bankedRef.current) {
               const hasAoL = computePlayerStats(simRef.current.player).protectsLootOnDeath;
-              const preservationActive = simRef.current.player.activeBlessings.includes('preservation');
               simRef.current.handlePlayerDeath('Abandonment', hasAoL);
-              bankedRef.current = true;
-              setDepot((prev) =>
-                bankRunLootToDepot(
-                  prev,
-                  simRef.current!.player.gold,
-                  simRef.current!.player.equipment,
-                  simRef.current!.player.backpack,
-                  simRef.current!.getSummary(),
-                  hasAoL,
-                  {
-                    died: true,
-                    preservationActive,
-                    runBestiaryKills: simRef.current!.runBestiaryKills,
-                    runDiscoveredRelics: [...simRef.current!.runDiscoveredRelics],
-                    consecratedCount: simRef.current!.consecratedThisRun,
-                    heroName: activeRun.heroName,
-                    characterProgress: {
-                      level: simRef.current!.player.level,
-                      xp: simRef.current!.player.xp,
-                      xpToNext: simRef.current!.player.xpToNext,
-                      vocationId: simRef.current!.player.vocationId,
-                      meleeSkill: simRef.current!.player.meleeSkill,
-                      distanceSkill: simRef.current!.player.distanceSkill,
-                      shieldingSkill: simRef.current!.player.shieldingSkill,
-                      magicLevel: simRef.current!.player.magicLevel,
-                    },
-                  },
-                ),
-              );
-              setHud(buildHudSnapshot(simRef.current));
+              finalizeRun(simRef.current, 'dead', activeRun);
             }
             setPaused(false);
-    setControlsOpen(false);
-    setChatOpen(false);
+            setControlsOpen(false);
+            setChatOpen(false);
           }}
         />
       )}
@@ -814,7 +783,7 @@ export function App() {
             setControlsOpen(false);
             setChatOpen(false);
             if (activeRun.gauntletMeta) {
-              launchGauntletRun(false, []);
+              launchGauntletRun(false, lastGauntletEntriesRef.current);
             } else {
               launchActiveRun(hud.vocationId, {}, [], 1);
             }

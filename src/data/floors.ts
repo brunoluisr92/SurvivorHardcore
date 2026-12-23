@@ -69,8 +69,8 @@ export const FLOORS: FloorDef[] = [
       {
         startTime: 180,
         endTime: 9999,
-        spawnInterval: 3.2,
-        maxAlive: 16,
+        spawnInterval: 4.5,
+        maxAlive: 10,
         weights: [
           { monsterId: 'minotaur_archer', weight: 20 },
           { monsterId: 'dread_eye', weight: 25 },

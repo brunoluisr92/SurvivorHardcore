@@ -3,12 +3,13 @@
  * SurvivorHardcore — Hardened Real-Time Ashgate Temple Sanctuary Server
  * Implements RFC 6455 WebSockets over Node built-in `http` + `crypto`.
  *
- * Security & Anti-Cheat Hardening (Milestone 4.0):
- *  - Persistent disk-backed unique hero name registry with cryptographic ownership tokens
- *  - Server-bound WS identity (blocks hero impersonation & client-side rename bypass)
- *  - Removed client-triggered global `announce` (blocks forged Hall Herald broadcasts)
- *  - Origin allowlist, per-IP connection & HTTP/WS rate limits, idle timeouts,
- *    pre-frame buffer caps, and strict RFC 6455 masking/FIN enforcement.
+ * Security & Anti-Cheat Hardening (Milestones 4.0 + 4.5A):
+ *  - Persistent disk-backed unique hero name registry with constant-time SHA-256 token verification
+ *  - Server-bound WS identity (1 join per socket, online name impersonation blocked, no client `announce`)
+ *  - Authoritative UTC dateKey + server-recomputed tier & score sanity bounds on Daily Sunken Gauntlet
+ *  - Non-boss killer & floor-tiered equipment allowlists + anti-self-consecration on Fallen Hero Graves
+ *  - Compact async atomic disk writes (zero event-loop freeze), per-endpoint rate limits with GC,
+ *    byte-bounded JSON body parsing, RFC 6455 control-frame <= 125B & slow-reader backpressure protection.
  *
  * Usage:
  *   npm run dev:server   (default ws://127.0.0.1:8787)
@@ -27,8 +28,13 @@ const MAX_CLIENTS = 200;
 const MAX_CLIENTS_PER_IP = 8;
 const MAX_BUFFER_BYTES = 65536;
 const MAX_FRAME_BYTES = 16384;
+const MAX_CONTROL_FRAME_BYTES = 125;
+const MAX_SOCKET_BACKPRESSURE = 65536;
 const MAX_CLAIMED_NAMES = 50000;
+const MAX_PENDING_TRIBUTES = 10000;
 const IDLE_TIMEOUT_MS = 5 * 60 * 1000;
+const UNJOINED_TIMEOUT_MS = 15_000;
+const MIN_GRAVE_AGE_FOR_CONSECRATE_MS = 20_000;
 
 const ALLOWED_ORIGINS = new Set(
   (
@@ -40,6 +46,50 @@ const ALLOWED_ORIGINS = new Set(
     .filter(Boolean),
 );
 
+const ALLOWED_GRAVE_KILLERS = new Set([
+  'rat',
+  'carrion_wyrm',
+  'poison_spider',
+  'skeleton',
+  'minotaur_archer',
+  'cyclops',
+  'dread_eye',
+  'giant_spider',
+  'dragon',
+  'vampire',
+  'necromancer',
+  'banshee',
+  'magma_elemental',
+  'venom_wyvern',
+  'hellhound',
+  'shadow_warlock',
+]);
+
+const ALLOWED_GRAVE_ITEMS_BY_MAX_FLOOR = new Map([
+  ['serpent_sword', 1],
+  ['knight_armor', 1],
+  ['dragon_shield', 1],
+  ['hunting_bow', 1],
+  ['elven_crossbow', 1],
+  ['time_ring', 1],
+  ['dwarven_ring', 1],
+  ['energy_ring', 1],
+  ['boots_of_haste', 1],
+  ['vampire_shield', 2],
+  ['fire_sword', 2],
+  ['wand_of_inferno', 2],
+  ['stealth_ring', 2],
+  ['might_ring', 2],
+  ['dragon_scale_mail', 2],
+  ['aegis_greatshield', 3],
+  ['infernal_arbalest', 3],
+  ['scepter_of_storms', 3],
+  ['frostspire_rod', 3],
+  ['runed_plate_armor', 3],
+  ['abyssal_blade', 4],
+  ['whispering_boots', 4],
+]);
+
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const DATA_DIR = path.join(__dirname, 'data');
 const NAMES_FILE = path.join(DATA_DIR, 'names.json');
@@ -47,12 +97,12 @@ const GRAVES_FILE = path.join(DATA_DIR, 'graves.json');
 const GAUNTLET_FILE = path.join(DATA_DIR, 'gauntlet.json');
 
 let nextClientId = 1;
-/** @type {Map<string, { id: string; ip: string; socket: import('node:net').Socket; peer: any; buffer: Buffer; lastSeen: number; chatTimes: number[]; moveTimes: number[]; profileTimes: number[] }>} */
+/** @type {Map<string, { id: string; ip: string; socket: import('node:net').Socket; peer: any; buffer: Buffer; connectedAt: number; lastSeen: number; chatTimes: number[]; moveTimes: number[]; profileTimes: number[]; pingTimes: number[] }>} */
 const clients = new Map();
 /** @type {Map<string, number>} */
 const connectionsByIp = new Map();
-/** @type {Map<string, number[]>} */
-const httpClaimRateByIp = new Map();
+/** @type {Map<string, Map<string, number[]>>} */
+const rateBuckets = new Map();
 
 /**
  * Persistent unique hero name registry:
@@ -63,6 +113,61 @@ const claimedNames = new Map();
 
 function hashToken(token) {
   return crypto.createHash('sha256').update(String(token)).digest('hex');
+}
+
+function tokensEqual(rawToken, expectedHexHash) {
+  if (typeof rawToken !== 'string' || rawToken.length < 16 || typeof expectedHexHash !== 'string') {
+    return false;
+  }
+  const actualBuf = Buffer.from(hashToken(rawToken), 'hex');
+  const expectedBuf = Buffer.from(expectedHexHash, 'hex');
+  if (actualBuf.length !== expectedBuf.length || actualBuf.length === 0) return false;
+  return crypto.timingSafeEqual(actualBuf, expectedBuf);
+}
+
+function getServerUtcDateKey(nowMs = Date.now()) {
+  const d = new Date(nowMs);
+  const y = d.getUTCFullYear();
+  const m = String(d.getUTCMonth() + 1).padStart(2, '0');
+  const day = String(d.getUTCDate()).padStart(2, '0');
+  return `${y}-${m}-${day}`;
+}
+
+function computeServerGauntletTier(score) {
+  if (score >= 4500) return 'gold';
+  if (score >= 2600) return 'silver';
+  if (score >= 1200) return 'bronze';
+  return 'none';
+}
+
+// Queued async atomic JSON writer (prevents blocking the event loop on large writes!)
+const pendingWrites = new Map();
+function scheduleAtomicWrite(filePath, getPayloadString) {
+  const existing = pendingWrites.get(filePath);
+  if (existing) {
+    existing.dirty = true;
+    existing.getPayloadString = getPayloadString;
+    return;
+  }
+  const state = { dirty: true, getPayloadString };
+  pendingWrites.set(filePath, state);
+
+  const flush = async () => {
+    while (state.dirty) {
+      state.dirty = false;
+      try {
+        await fs.promises.mkdir(DATA_DIR, { recursive: true });
+        const tmp = `${filePath}.tmp`;
+        const content = state.getPayloadString();
+        await fs.promises.writeFile(tmp, content, 'utf8');
+        await fs.promises.rename(tmp, filePath);
+      } catch {
+        // Ignore disk persistence errors in restricted environments
+      }
+    }
+    pendingWrites.delete(filePath);
+  };
+  void flush();
 }
 
 function loadPersistedNames() {
@@ -86,20 +191,12 @@ function loadPersistedNames() {
 }
 
 function savePersistedNames() {
-  try {
-    fs.mkdirSync(DATA_DIR, { recursive: true });
-    const obj = Object.fromEntries(claimedNames.entries());
-    const tmp = `${NAMES_FILE}.tmp`;
-    fs.writeFileSync(tmp, JSON.stringify(obj, null, 2), 'utf8');
-    fs.renameSync(tmp, NAMES_FILE);
-  } catch {
-    // Ignore disk persistence errors in restricted environments
-  }
+  scheduleAtomicWrite(NAMES_FILE, () => JSON.stringify(Object.fromEntries(claimedNames.entries())));
 }
 
 loadPersistedNames();
 
-/** @type {Array<{ id: string; heroName: string; level: number; vocationId: string; floorNumber: number; killerId: string; killerName: string; droppedItemId: string; goldValue: number; createdAt: number }>} */
+/** @type {Array<{ id: string; heroName: string; level: number; vocationId: string; floorNumber: number; killerId: string; killerName: string; droppedItemId: string; goldValue: number; createdAt: number; creatorIp?: string }>} */
 let fallenGraves = [];
 /** @type {Map<string, number>} */
 const pendingTributes = new Map();
@@ -109,12 +206,23 @@ function loadPersistedGraves() {
     if (!fs.existsSync(GRAVES_FILE)) return;
     const raw = JSON.parse(fs.readFileSync(GRAVES_FILE, 'utf8'));
     if (Array.isArray(raw?.graves)) {
-      fallenGraves = raw.graves.slice(0, 60);
+      fallenGraves = raw.graves
+        .filter(
+          (g) =>
+            g &&
+            typeof g.id === 'string' &&
+            typeof g.heroName === 'string' &&
+            ALLOWED_GRAVE_KILLERS.has(g.killerId) &&
+            ALLOWED_GRAVE_ITEMS_BY_MAX_FLOOR.has(g.droppedItemId),
+        )
+        .slice(0, 60);
     }
     if (raw?.tributes && typeof raw.tributes === 'object') {
       for (const [k, v] of Object.entries(raw.tributes)) {
         const n = Math.max(0, Math.min(50000, Math.floor(Number(v) || 0)));
-        if (n > 0) pendingTributes.set(k.toLowerCase(), n);
+        if (n > 0 && pendingTributes.size < MAX_PENDING_TRIBUTES) {
+          pendingTributes.set(k.toLowerCase(), n);
+        }
       }
     }
   } catch {
@@ -123,22 +231,12 @@ function loadPersistedGraves() {
 }
 
 function savePersistedGraves() {
-  try {
-    fs.mkdirSync(DATA_DIR, { recursive: true });
-    const tmp = `${GRAVES_FILE}.tmp`;
-    fs.writeFileSync(
-      tmp,
-      JSON.stringify(
-        { graves: fallenGraves.slice(0, 60), tributes: Object.fromEntries(pendingTributes.entries()) },
-        null,
-        2,
-      ),
-      'utf8',
-    );
-    fs.renameSync(tmp, GRAVES_FILE);
-  } catch {
-    // Ignore persistence errors
-  }
+  scheduleAtomicWrite(GRAVES_FILE, () =>
+    JSON.stringify({
+      graves: fallenGraves.slice(0, 60).map(({ creatorIp: _ip, ...pub }) => pub),
+      tributes: Object.fromEntries(pendingTributes.entries()),
+    }),
+  );
 }
 
 loadPersistedGraves();
@@ -149,12 +247,24 @@ loadPersistedGraves();
  */
 let gauntletByDate = {};
 
+function pruneGauntletDates() {
+  const today = getServerUtcDateKey();
+  const validKeys = Object.keys(gauntletByDate)
+    .filter((k) => /^\d{4}-\d{2}-\d{2}$/.test(k) && k <= today)
+    .sort()
+    .slice(-7);
+  const trimmed = {};
+  for (const k of validKeys) trimmed[k] = gauntletByDate[k];
+  gauntletByDate = trimmed;
+}
+
 function loadPersistedGauntlet() {
   try {
     if (!fs.existsSync(GAUNTLET_FILE)) return;
     const raw = JSON.parse(fs.readFileSync(GAUNTLET_FILE, 'utf8'));
     if (raw && typeof raw === 'object') {
       gauntletByDate = raw;
+      pruneGauntletDates();
     }
   } catch {
     gauntletByDate = {};
@@ -162,19 +272,8 @@ function loadPersistedGauntlet() {
 }
 
 function savePersistedGauntlet() {
-  try {
-    fs.mkdirSync(DATA_DIR, { recursive: true });
-    // Retain only the 7 most recent UTC dates to bound disk footprint cleanly
-    const keys = Object.keys(gauntletByDate).sort().slice(-7);
-    const trimmed = {};
-    for (const k of keys) trimmed[k] = gauntletByDate[k];
-    gauntletByDate = trimmed;
-    const tmp = `${GAUNTLET_FILE}.tmp`;
-    fs.writeFileSync(tmp, JSON.stringify(gauntletByDate, null, 2), 'utf8');
-    fs.renameSync(tmp, GAUNTLET_FILE);
-  } catch {
-    // Ignore disk errors
-  }
+  pruneGauntletDates();
+  scheduleAtomicWrite(GAUNTLET_FILE, () => JSON.stringify(gauntletByDate));
 }
 
 loadPersistedGauntlet();
@@ -209,6 +308,51 @@ function allowSlidingRate(timestamps, maxCount, windowMs) {
   return true;
 }
 
+function allowIpBucket(bucketName, ip, maxCount, windowMs) {
+  let bucket = rateBuckets.get(bucketName);
+  if (!bucket) {
+    bucket = new Map();
+    rateBuckets.set(bucketName, bucket);
+  }
+  const times = bucket.get(ip) ?? [];
+  const ok = allowSlidingRate(times, maxCount, windowMs);
+  bucket.set(ip, times);
+  return ok;
+}
+
+function readJsonBody(req, res, corsHeaders, maxBytes, onParsed) {
+  /** @type {Buffer[]} */
+  const chunks = [];
+  let totalBytes = 0;
+  let aborted = false;
+
+  req.on('data', (chunk) => {
+    if (aborted) return;
+    const buf = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk);
+    totalBytes += buf.length;
+    if (totalBytes > maxBytes) {
+      aborted = true;
+      res.writeHead(413, corsHeaders);
+      res.end(JSON.stringify({ ok: false, reason: 'payload_too_large' }));
+      req.destroy();
+      return;
+    }
+    chunks.push(buf);
+  });
+
+  req.on('end', () => {
+    if (aborted) return;
+    try {
+      const text = Buffer.concat(chunks, totalBytes).toString('utf8');
+      const parsed = JSON.parse(text || '{}');
+      onParsed(parsed);
+    } catch {
+      res.writeHead(400, corsHeaders);
+      res.end(JSON.stringify({ ok: false, reason: 'bad_json' }));
+    }
+  });
+}
+
 function encodeWsFrame(payloadBuf, opcode = 0x1) {
   const len = payloadBuf.length;
   let header;
@@ -231,7 +375,7 @@ function encodeWsFrame(payloadBuf, opcode = 0x1) {
 }
 
 function sendJson(client, obj) {
-  if (!client.socket.writable) return;
+  if (!client.socket.writable || client.socket.writableLength > MAX_SOCKET_BACKPRESSURE) return;
   try {
     const buf = Buffer.from(JSON.stringify(obj), 'utf8');
     client.socket.write(encodeWsFrame(buf, 0x1));
@@ -244,6 +388,10 @@ function broadcast(obj, excludeId = null) {
   const frame = encodeWsFrame(Buffer.from(JSON.stringify(obj), 'utf8'), 0x1);
   for (const [id, c] of clients) {
     if (id === excludeId || !c.socket.writable) continue;
+    if (c.socket.writableLength > MAX_SOCKET_BACKPRESSURE) {
+      c.socket.destroy();
+      continue;
+    }
     try {
       c.socket.write(frame);
     } catch {
@@ -254,7 +402,12 @@ function broadcast(obj, excludeId = null) {
 
 function sanitizeStr(val, maxLen, fallback = '') {
   if (typeof val !== 'string') return fallback;
-  return val.replace(/[\r\n\t\x00-\x1f]/g, ' ').trim().slice(0, maxLen) || fallback;
+  return (
+    val
+      .replace(/[\r\n\t\x00-\x1f\u202a-\u202e\u2066-\u2069]/g, ' ')
+      .trim()
+      .slice(0, maxLen) || fallback
+  );
 }
 
 function sanitizeVoc(v) {
@@ -271,10 +424,14 @@ function resolveVerifiedHeroName(requestedName, nameToken, fallbackId) {
   const key = cleaned.toLowerCase();
   const record = claimedNames.get(key);
   if (record) {
-    if (typeof nameToken === 'string' && nameToken.length >= 16 && hashToken(nameToken) === record.tokenHash) {
+    if (tokensEqual(nameToken, record.tokenHash)) {
       return record.name;
     }
-    // Block impersonation of another player's claimed hero name!
+    return `Guest_${fallbackId.slice(-4)}`;
+  }
+  // Prevent impersonating another currently online player whose name wasn't registered yet
+  const takenOnline = Array.from(clients.values()).some((c) => c.peer?.name?.toLowerCase() === key);
+  if (takenOnline) {
     return `Guest_${fallbackId.slice(-4)}`;
   }
   return cleaned;
@@ -291,15 +448,19 @@ function handleMessage(client, rawText) {
   if (!msg || typeof msg.type !== 'string') return;
 
   if (msg.type === 'join') {
+    // Enforce strictly 1 join per WebSocket connection (blocks re-join chat-spam & rename bypass!)
+    if (client.peer !== null) return;
     const verifiedName = resolveVerifiedHeroName(msg.name, msg.nameToken, client.id);
+    const rx = Number(msg.x);
+    const ry = Number(msg.y);
     client.peer = {
       id: client.id,
       name: verifiedName,
       title: sanitizeStr(msg.title, 24, ''),
       vocationId: sanitizeVoc(msg.vocationId),
       isPromoted: Boolean(msg.isPromoted),
-      x: Math.max(100, Math.min(680, Number(msg.x) || 384)),
-      y: Math.max(100, Math.min(460, Number(msg.y) || 278)),
+      x: Math.max(100, Math.min(680, Number.isFinite(rx) ? rx : 384)),
+      y: Math.max(100, Math.min(460, Number.isFinite(ry) ? ry : 278)),
       facing: sanitizeFacing(msg.facing),
       isMoving: false,
     };
@@ -316,8 +477,10 @@ function handleMessage(client, rawText) {
 
   if (msg.type === 'move') {
     if (!allowSlidingRate(client.moveTimes, 25, 1000)) return;
-    client.peer.x = Math.max(100, Math.min(680, Number(msg.x) || client.peer.x));
-    client.peer.y = Math.max(100, Math.min(460, Number(msg.y) || client.peer.y));
+    const rx = Number(msg.x);
+    const ry = Number(msg.y);
+    if (Number.isFinite(rx)) client.peer.x = Math.max(100, Math.min(680, rx));
+    if (Number.isFinite(ry)) client.peer.y = Math.max(100, Math.min(460, ry));
     client.peer.facing = sanitizeFacing(msg.facing);
     client.peer.isMoving = Boolean(msg.isMoving);
     broadcast(
@@ -336,7 +499,6 @@ function handleMessage(client, rawText) {
 
   if (msg.type === 'profile') {
     if (!allowSlidingRate(client.profileTimes, 4, 1000)) return;
-    // Server-bound identity: clients can update vocation/title but CANNOT spoof or rename to another player's name!
     client.peer.title = sanitizeStr(msg.title, 24, '');
     client.peer.vocationId = sanitizeVoc(msg.vocationId);
     client.peer.isPromoted = Boolean(msg.isPromoted);
@@ -369,8 +531,6 @@ function handleMessage(client, rawText) {
     );
     return;
   }
-
-  // Client-triggered global `announce` is intentionally disabled to prevent forged Hall Herald broadcasts.
 }
 
 function processBuffer(client) {
@@ -382,7 +542,6 @@ function processBuffer(client) {
     let payloadLen = buf[1] & 0x7f;
     let offset = 2;
 
-    // Enforce RFC 6455: client-to-server frames MUST be masked and non-fragmented
     if (!masked || !fin) {
       client.socket.destroy();
       return;
@@ -398,7 +557,8 @@ function processBuffer(client) {
       offset = 10;
     }
 
-    if (payloadLen > MAX_FRAME_BYTES) {
+    // RFC 6455 §5.5: Control frames (opcode >= 0x8) MUST have payload <= 125 bytes
+    if ((opcode >= 0x8 && payloadLen > MAX_CONTROL_FRAME_BYTES) || payloadLen > MAX_FRAME_BYTES) {
       client.socket.destroy();
       return;
     }
@@ -418,7 +578,9 @@ function processBuffer(client) {
       client.socket.end();
       break;
     } else if (opcode === 0x9) {
-      if (client.socket.writable) client.socket.write(encodeWsFrame(payload, 0xA));
+      if (allowSlidingRate(client.pingTimes, 6, 10_000) && client.socket.writable) {
+        client.socket.write(encodeWsFrame(payload, 0xA));
+      }
     } else if (opcode === 0xA) {
       client.lastSeen = Date.now();
     } else if (opcode === 0x1) {
@@ -431,7 +593,15 @@ function processBuffer(client) {
 const server = http.createServer((req, res) => {
   const origin = req.headers.origin;
   const corsHeaders = getCorsHeaders(origin);
-  const url = new URL(req.url || '/', `http://${HOST}:${PORT}`);
+
+  let url;
+  try {
+    url = new URL(req.url || '/', `http://${HOST}:${PORT}`);
+  } catch {
+    res.writeHead(400, corsHeaders);
+    res.end(JSON.stringify({ ok: false, reason: 'bad_url' }));
+    return;
+  }
 
   if (req.method === 'OPTIONS') {
     if (!isAllowedOrigin(origin)) {
@@ -458,7 +628,14 @@ const server = http.createServer((req, res) => {
     return;
   }
 
+  const ip = getClientIp(req);
+
   if (url.pathname === '/api/names/check') {
+    if (!allowIpBucket('names_check', ip, 40, 60_000)) {
+      res.writeHead(429, corsHeaders);
+      res.end(JSON.stringify({ ok: false, reason: 'rate_limited' }));
+      return;
+    }
     const raw = sanitizeStr(url.searchParams.get('name') || '', 18, '');
     const key = raw.toLowerCase();
     const valid = /^[a-zA-Z][a-zA-Z0-9 _-]{2,17}$/.test(raw);
@@ -475,64 +652,55 @@ const server = http.createServer((req, res) => {
       res.end(JSON.stringify({ ok: false, reason: 'origin_denied' }));
       return;
     }
-    const ip = getClientIp(req);
-    const ipTimes = httpClaimRateByIp.get(ip) ?? [];
-    if (!allowSlidingRate(ipTimes, 12, 60_000)) {
+    if (!allowIpBucket('names_claim', ip, 12, 60_000)) {
       res.writeHead(429, corsHeaders);
       res.end(JSON.stringify({ ok: false, reason: 'rate_limited' }));
       return;
     }
-    httpClaimRateByIp.set(ip, ipTimes);
 
-    let body = '';
-    req.on('data', (chunk) => {
-      body += chunk;
-      if (body.length > 2048) req.destroy();
-    });
-    req.on('end', () => {
-      try {
-        const parsed = JSON.parse(body || '{}');
-        const raw = sanitizeStr(parsed.name || '', 18, '');
-        const key = raw.toLowerCase();
-        const valid = /^[a-zA-Z][a-zA-Z0-9 _-]{2,17}$/.test(raw);
-        if (!valid) {
-          res.writeHead(400, corsHeaders);
-          res.end(JSON.stringify({ ok: false, reason: 'invalid' }));
-          return;
-        }
-        const existing = claimedNames.get(key);
-        if (existing) {
-          // Only allow re-confirming ownership if caller proves possession of the original token!
-          if (typeof parsed.token === 'string' && hashToken(parsed.token) === existing.tokenHash) {
-            res.writeHead(200, corsHeaders);
-            res.end(JSON.stringify({ ok: true, name: existing.name, token: parsed.token }));
-            return;
-          }
-          res.writeHead(409, corsHeaders);
-          res.end(JSON.stringify({ ok: false, reason: 'taken' }));
-          return;
-        }
-        if (claimedNames.size >= MAX_CLAIMED_NAMES) {
-          res.writeHead(503, corsHeaders);
-          res.end(JSON.stringify({ ok: false, reason: 'registry_full' }));
-          return;
-        }
-        const token = crypto.randomBytes(24).toString('hex');
-        claimedNames.set(key, { name: raw, tokenHash: hashToken(token), claimedAt: Date.now() });
-        savePersistedNames();
-        res.writeHead(200, corsHeaders);
-        res.end(JSON.stringify({ ok: true, name: raw, token }));
-      } catch {
+    readJsonBody(req, res, corsHeaders, 2048, (parsed) => {
+      const raw = sanitizeStr(parsed.name || '', 18, '');
+      const key = raw.toLowerCase();
+      const valid = /^[a-zA-Z][a-zA-Z0-9 _-]{2,17}$/.test(raw);
+      if (!valid) {
         res.writeHead(400, corsHeaders);
-        res.end(JSON.stringify({ ok: false, reason: 'bad_json' }));
+        res.end(JSON.stringify({ ok: false, reason: 'invalid' }));
+        return;
       }
+      const existing = claimedNames.get(key);
+      if (existing) {
+        if (tokensEqual(parsed.token, existing.tokenHash)) {
+          res.writeHead(200, corsHeaders);
+          res.end(JSON.stringify({ ok: true, name: existing.name, token: parsed.token }));
+          return;
+        }
+        res.writeHead(409, corsHeaders);
+        res.end(JSON.stringify({ ok: false, reason: 'taken' }));
+        return;
+      }
+      if (claimedNames.size >= MAX_CLAIMED_NAMES) {
+        res.writeHead(503, corsHeaders);
+        res.end(JSON.stringify({ ok: false, reason: 'registry_full' }));
+        return;
+      }
+      const token = crypto.randomBytes(24).toString('hex');
+      claimedNames.set(key, { name: raw, tokenHash: hashToken(token), claimedAt: Date.now() });
+      savePersistedNames();
+      res.writeHead(200, corsHeaders);
+      res.end(JSON.stringify({ ok: true, name: raw, token }));
     });
     return;
   }
 
   if (url.pathname === '/api/graves' && req.method === 'GET') {
+    if (!allowIpBucket('graves_get', ip, 30, 60_000)) {
+      res.writeHead(429, corsHeaders);
+      res.end(JSON.stringify({ ok: false, reason: 'rate_limited' }));
+      return;
+    }
+    const pubGraves = fallenGraves.slice(0, 40).map(({ creatorIp: _ip, ...pub }) => pub);
     res.writeHead(200, corsHeaders);
-    res.end(JSON.stringify({ graves: fallenGraves.slice(0, 40) }));
+    res.end(JSON.stringify({ graves: pubGraves }));
     return;
   }
 
@@ -542,52 +710,59 @@ const server = http.createServer((req, res) => {
       res.end(JSON.stringify({ ok: false, reason: 'origin_denied' }));
       return;
     }
-    const ip = getClientIp(req);
-    const ipTimes = httpClaimRateByIp.get(ip) ?? [];
-    if (!allowSlidingRate(ipTimes, 15, 60_000)) {
+    if (!allowIpBucket('graves_post', ip, 10, 60_000)) {
       res.writeHead(429, corsHeaders);
       res.end(JSON.stringify({ ok: false, reason: 'rate_limited' }));
       return;
     }
-    httpClaimRateByIp.set(ip, ipTimes);
 
-    let body = '';
-    req.on('data', (chunk) => {
-      body += chunk;
-      if (body.length > 2048) req.destroy();
-    });
-    req.on('end', () => {
-      try {
-        const g = JSON.parse(body || '{}');
-        const heroName = sanitizeStr(g.heroName, 18, '');
-        const droppedItemId = sanitizeStr(g.droppedItemId, 40, '');
-        const killerId = sanitizeStr(g.killerId, 32, 'cyclops');
-        if (!heroName || !droppedItemId) {
-          res.writeHead(400, corsHeaders);
-          res.end(JSON.stringify({ ok: false, reason: 'invalid' }));
-          return;
-        }
-        const entry = {
-          id: `og_${Date.now()}_${crypto.randomBytes(3).toString('hex')}`,
-          heroName,
-          level: Math.max(1, Math.min(200, Math.floor(Number(g.level) || 1))),
-          vocationId: sanitizeVoc(g.vocationId),
-          floorNumber: Math.max(1, Math.min(4, Math.floor(Number(g.floorNumber) || 1))),
-          killerId,
-          killerName: sanitizeStr(g.killerName, 40, 'the Catacombs'),
-          droppedItemId,
-          goldValue: Math.max(50, Math.min(1200, Math.floor(Number(g.goldValue) || 100))),
-          createdAt: Date.now(),
-        };
-        fallenGraves.unshift(entry);
-        fallenGraves = fallenGraves.slice(0, 60);
-        savePersistedGraves();
-        res.writeHead(200, corsHeaders);
-        res.end(JSON.stringify({ ok: true, grave: entry }));
-      } catch {
+    readJsonBody(req, res, corsHeaders, 2048, (g) => {
+      const heroName = sanitizeStr(g.heroName, 18, '');
+      const floorNumber = Math.max(1, Math.min(4, Math.floor(Number(g.floorNumber) || 1)));
+      const droppedItemId = sanitizeStr(g.droppedItemId, 40, '');
+      const killerId = sanitizeStr(g.killerId, 32, 'cyclops');
+      const itemMinFloor = ALLOWED_GRAVE_ITEMS_BY_MAX_FLOOR.get(droppedItemId);
+
+      // Strict non-boss monster allowlist & floor-tiered equipment allowlist!
+      if (!heroName || !ALLOWED_GRAVE_KILLERS.has(killerId) || itemMinFloor === undefined || itemMinFloor > floorNumber) {
         res.writeHead(400, corsHeaders);
-        res.end(JSON.stringify({ ok: false, reason: 'bad_json' }));
+        res.end(JSON.stringify({ ok: false, reason: 'invalid' }));
+        return;
       }
+
+      // If heroName is registered, verify caller owns its token!
+      const record = claimedNames.get(heroName.toLowerCase());
+      if (record && !tokensEqual(g.nameToken, record.tokenHash)) {
+        res.writeHead(403, corsHeaders);
+        res.end(JSON.stringify({ ok: false, reason: 'unauthorized' }));
+        return;
+      }
+
+      const level = Math.max(1, Math.min(200, Math.floor(Number(g.level) || 1)));
+      // Server-bounded goldValue based on floor & level (prevents forged 1200 gp Floor -1 graves!)
+      const maxFloorGold = floorNumber * 220 + level * 10;
+      const clientGold = Math.floor(Number(g.goldValue) || 100);
+      const goldValue = Math.max(50, Math.min(Math.min(1000, maxFloorGold), clientGold));
+
+      const entry = {
+        id: `og_${Date.now()}_${crypto.randomBytes(3).toString('hex')}`,
+        heroName,
+        level,
+        vocationId: sanitizeVoc(g.vocationId),
+        floorNumber,
+        killerId,
+        killerName: sanitizeStr(g.killerName, 40, 'the Catacombs'),
+        droppedItemId,
+        goldValue,
+        createdAt: Date.now(),
+        creatorIp: ip,
+      };
+      fallenGraves.unshift(entry);
+      fallenGraves = fallenGraves.slice(0, 60);
+      savePersistedGraves();
+      const { creatorIp: _ip, ...pub } = entry;
+      res.writeHead(200, corsHeaders);
+      res.end(JSON.stringify({ ok: true, grave: pub }));
     });
     return;
   }
@@ -598,32 +773,45 @@ const server = http.createServer((req, res) => {
       res.end(JSON.stringify({ ok: false, reason: 'origin_denied' }));
       return;
     }
-    let body = '';
-    req.on('data', (chunk) => {
-      body += chunk;
-      if (body.length > 1024) req.destroy();
-    });
-    req.on('end', () => {
-      try {
-        const parsed = JSON.parse(body || '{}');
-        const graveId = sanitizeStr(parsed.graveId, 48, '');
-        const idx = fallenGraves.findIndex((g) => g.id === graveId);
-        if (idx !== -1) {
-          const [removed] = fallenGraves.splice(idx, 1);
-          const tribute = Math.max(25, Math.min(600, Math.round(removed.goldValue * 0.5)));
-          const key = removed.heroName.toLowerCase();
-          pendingTributes.set(key, Math.min(50000, (pendingTributes.get(key) || 0) + tribute));
-          savePersistedGraves();
-          res.writeHead(200, corsHeaders);
-          res.end(JSON.stringify({ ok: true, tribute }));
-          return;
-        }
+    if (!allowIpBucket('graves_consecrate', ip, 12, 60_000)) {
+      res.writeHead(429, corsHeaders);
+      res.end(JSON.stringify({ ok: false, reason: 'rate_limited' }));
+      return;
+    }
+
+    readJsonBody(req, res, corsHeaders, 1024, (parsed) => {
+      const graveId = sanitizeStr(parsed.graveId, 48, '');
+      const consecratorName = sanitizeStr(parsed.consecratorName, 18, '');
+      const idx = fallenGraves.findIndex((g) => g.id === graveId);
+      if (idx === -1) {
         res.writeHead(200, corsHeaders);
         res.end(JSON.stringify({ ok: true, tribute: 0 }));
-      } catch {
-        res.writeHead(400, corsHeaders);
-        res.end(JSON.stringify({ ok: false }));
+        return;
       }
+      const target = fallenGraves[idx];
+      // Block self-consecration gold farming (same hero, same IP, or freshly minted <20s grave!)
+      const sameHero = consecratorName && consecratorName.toLowerCase() === target.heroName.toLowerCase();
+      const sameIp = target.creatorIp && target.creatorIp === ip;
+      const tooFresh = Date.now() - (target.createdAt || 0) < MIN_GRAVE_AGE_FOR_CONSECRATE_MS;
+      if (sameHero || sameIp || tooFresh) {
+        res.writeHead(200, corsHeaders);
+        res.end(JSON.stringify({ ok: true, tribute: 0 }));
+        return;
+      }
+
+      const [removed] = fallenGraves.splice(idx, 1);
+      const tribute = Math.max(25, Math.min(500, Math.round(removed.goldValue * 0.5)));
+      const key = removed.heroName.toLowerCase();
+      if (claimedNames.has(key)) {
+        if (!pendingTributes.has(key) && pendingTributes.size >= MAX_PENDING_TRIBUTES) {
+          const oldestKey = pendingTributes.keys().next().value;
+          if (oldestKey) pendingTributes.delete(oldestKey);
+        }
+        pendingTributes.set(key, Math.min(50000, (pendingTributes.get(key) || 0) + tribute));
+      }
+      savePersistedGraves();
+      res.writeHead(200, corsHeaders);
+      res.end(JSON.stringify({ ok: true, tribute }));
     });
     return;
   }
@@ -634,41 +822,46 @@ const server = http.createServer((req, res) => {
       res.end(JSON.stringify({ ok: false, reason: 'origin_denied' }));
       return;
     }
-    let body = '';
-    req.on('data', (chunk) => {
-      body += chunk;
-      if (body.length > 1024) req.destroy();
-    });
-    req.on('end', () => {
-      try {
-        const parsed = JSON.parse(body || '{}');
-        const name = sanitizeStr(parsed.name, 18, '');
-        const key = name.toLowerCase();
-        const record = claimedNames.get(key);
-        if (record && (!parsed.token || hashToken(parsed.token) !== record.tokenHash)) {
-          res.writeHead(403, corsHeaders);
-          res.end(JSON.stringify({ ok: false, gold: 0 }));
-          return;
-        }
-        const gold = pendingTributes.get(key) || 0;
-        if (gold > 0) {
-          pendingTributes.delete(key);
-          savePersistedGraves();
-        }
-        res.writeHead(200, corsHeaders);
-        res.end(JSON.stringify({ ok: true, gold }));
-      } catch {
-        res.writeHead(400, corsHeaders);
+    if (!allowIpBucket('graves_tributes', ip, 12, 60_000)) {
+      res.writeHead(429, corsHeaders);
+      res.end(JSON.stringify({ ok: false, gold: 0, reason: 'rate_limited' }));
+      return;
+    }
+
+    readJsonBody(req, res, corsHeaders, 1024, (parsed) => {
+      const name = sanitizeStr(parsed.name, 18, '');
+      const key = name.toLowerCase();
+      const record = claimedNames.get(key);
+      // Require registered hero + matching token so strangers can never steal tributes!
+      if (!record || !tokensEqual(parsed.token, record.tokenHash)) {
+        res.writeHead(403, corsHeaders);
         res.end(JSON.stringify({ ok: false, gold: 0 }));
+        return;
       }
+      const gold = pendingTributes.get(key) || 0;
+      if (gold > 0) {
+        pendingTributes.delete(key);
+        savePersistedGraves();
+      }
+      res.writeHead(200, corsHeaders);
+      res.end(JSON.stringify({ ok: true, gold }));
     });
     return;
   }
 
   if (url.pathname === '/api/gauntlet/daily' && req.method === 'GET') {
-    const dateKey = sanitizeStr(url.searchParams.get('date') || '', 12, '');
+    if (!allowIpBucket('gauntlet_get', ip, 30, 60_000)) {
+      res.writeHead(429, corsHeaders);
+      res.end(JSON.stringify({ ok: false, reason: 'rate_limited' }));
+      return;
+    }
+    const reqDate = sanitizeStr(url.searchParams.get('date') || '', 12, '');
+    const dateKey = /^\d{4}-\d{2}-\d{2}$/.test(reqDate) ? reqDate : getServerUtcDateKey();
     const entries = Array.isArray(gauntletByDate[dateKey]) ? gauntletByDate[dateKey] : [];
-    const sorted = [...entries].sort((a, b) => b.score - a.score).slice(0, 20);
+    const sorted = [...entries]
+      .sort((a, b) => b.score - a.score)
+      .slice(0, 20)
+      .map((e, idx) => (idx < 3 ? e : { ...e, ghost: undefined }));
     res.writeHead(200, corsHeaders);
     res.end(JSON.stringify({ dateKey, entries: sorted }));
     return;
@@ -680,98 +873,134 @@ const server = http.createServer((req, res) => {
       res.end(JSON.stringify({ ok: false, reason: 'origin_denied' }));
       return;
     }
-    const ip = getClientIp(req);
-    const ipTimes = httpClaimRateByIp.get(ip) ?? [];
-    if (!allowSlidingRate(ipTimes, 12, 60_000)) {
+    if (!allowIpBucket('gauntlet_post', ip, 10, 60_000)) {
       res.writeHead(429, corsHeaders);
       res.end(JSON.stringify({ ok: false, reason: 'rate_limited' }));
       return;
     }
-    httpClaimRateByIp.set(ip, ipTimes);
 
-    let body = '';
-    req.on('data', (chunk) => {
-      body += chunk;
-      if (body.length > 48_000) req.destroy();
-    });
-    req.on('end', () => {
-      try {
-        const p = JSON.parse(body || '{}');
-        const dateKey = sanitizeStr(p.dateKey || '', 12, '');
-        const heroName = sanitizeStr(p.heroName || '', 18, '');
-        if (!/^\d{4}-\d{2}-\d{2}$/.test(dateKey) || !heroName) {
-          res.writeHead(400, corsHeaders);
-          res.end(JSON.stringify({ ok: false, reason: 'invalid' }));
-          return;
-        }
-        const list = Array.isArray(gauntletByDate[dateKey]) ? gauntletByDate[dateKey] : [];
-        // Enforce 1 official leaderboard entry per heroName per UTC day!
-        if (list.some((e) => e.heroName.toLowerCase() === heroName.toLowerCase())) {
-          const sorted = [...list].sort((a, b) => b.score - a.score);
-          const rank = sorted.findIndex((e) => e.heroName.toLowerCase() === heroName.toLowerCase()) + 1;
-          res.writeHead(200, corsHeaders);
-          res.end(JSON.stringify({ ok: true, alreadySubmitted: true, rank, entries: sorted.slice(0, 20) }));
-          return;
-        }
-        const rawSamples = Array.isArray(p.ghost?.samples) ? p.ghost.samples.slice(0, 960) : [];
-        const cleanSamples = rawSamples
-          .filter((s) => s && Number.isFinite(Number(s.t)) && Number.isFinite(Number(s.x)) && Number.isFinite(Number(s.y)))
-          .map((s) => ({
-            t: Math.max(0, Math.min(600, Number(s.t))),
-            x: Math.max(0, Math.min(2400, Math.round(Number(s.x)))),
-            y: Math.max(0, Math.min(2400, Math.round(Number(s.y)))),
-            facing: sanitizeFacing(s.facing),
-            floor: Math.max(1, Math.min(8, Math.floor(Number(s.floor) || 1))),
-          }));
-
-        const score = Math.max(0, Math.min(250_000, Math.floor(Number(p.score) || 0)));
-        const tier = p.tier === 'gold' || p.tier === 'silver' || p.tier === 'bronze' ? p.tier : 'none';
-        const entry = {
-          id: `gd_${Date.now()}_${crypto.randomBytes(3).toString('hex')}`,
-          dateKey,
-          heroName,
-          vocationId: sanitizeVoc(p.vocationId),
-          score,
-          tier,
-          floorReached: Math.max(1, Math.min(10, Math.floor(Number(p.floorReached) || 1))),
-          kills: Math.max(0, Math.min(9999, Math.floor(Number(p.kills) || 0))),
-          gold: Math.max(0, Math.min(999_999, Math.floor(Number(p.gold) || 0))),
-          elapsedSeconds: Math.max(0, Math.min(3600, Math.round(Number(p.elapsedSeconds) || 0))),
-          bossDefeated: Boolean(p.bossDefeated),
-          createdAt: Date.now(),
-          ghost:
-            cleanSamples.length > 2
-              ? {
-                  id: `gh_${Date.now()}_${crypto.randomBytes(2).toString('hex')}`,
-                  heroName,
-                  vocationId: sanitizeVoc(p.vocationId),
-                  score,
-                  tier,
-                  diedAt:
-                    p.ghost?.diedAt && Number.isFinite(Number(p.ghost.diedAt.x))
-                      ? {
-                          x: Math.round(Number(p.ghost.diedAt.x)),
-                          y: Math.round(Number(p.ghost.diedAt.y)),
-                          floor: Math.max(1, Math.min(8, Math.floor(Number(p.ghost.diedAt.floor) || 1))),
-                          killerName: sanitizeStr(p.ghost.diedAt.killerName, 40, 'Catacombs'),
-                          t: Math.max(0, Math.min(600, Number(p.ghost.diedAt.t) || 0)),
-                        }
-                      : undefined,
-                  samples: cleanSamples,
-                }
-              : undefined,
-        };
-        list.push(entry);
-        list.sort((a, b) => b.score - a.score);
-        gauntletByDate[dateKey] = list.slice(0, 40);
-        savePersistedGauntlet();
-        const rank = gauntletByDate[dateKey].findIndex((e) => e.id === entry.id) + 1;
-        res.writeHead(200, corsHeaders);
-        res.end(JSON.stringify({ ok: true, rank, entries: gauntletByDate[dateKey].slice(0, 20) }));
-      } catch {
+    readJsonBody(req, res, corsHeaders, 48_000, (p) => {
+      const serverToday = getServerUtcDateKey();
+      const dateKey = sanitizeStr(p.dateKey || '', 12, '');
+      const heroName = sanitizeStr(p.heroName || '', 18, '');
+      // Enforce authoritative server UTC dateKey (blocks future-date wipe DoS!)
+      if (dateKey !== serverToday || !heroName) {
         res.writeHead(400, corsHeaders);
-        res.end(JSON.stringify({ ok: false, reason: 'bad_json' }));
+        res.end(JSON.stringify({ ok: false, reason: 'invalid_date_or_name' }));
+        return;
       }
+
+      // Prevent impersonating another player's claimed hero name on the daily leaderboard!
+      const record = claimedNames.get(heroName.toLowerCase());
+      if (record && !tokensEqual(p.nameToken, record.tokenHash)) {
+        res.writeHead(403, corsHeaders);
+        res.end(JSON.stringify({ ok: false, reason: 'unauthorized' }));
+        return;
+      }
+
+      const list = Array.isArray(gauntletByDate[dateKey]) ? gauntletByDate[dateKey] : [];
+      if (list.some((e) => e.heroName.toLowerCase() === heroName.toLowerCase())) {
+        const sorted = [...list].sort((a, b) => b.score - a.score);
+        const rank = sorted.findIndex((e) => e.heroName.toLowerCase() === heroName.toLowerCase()) + 1;
+        res.writeHead(200, corsHeaders);
+        res.end(
+          JSON.stringify({
+            ok: true,
+            alreadySubmitted: true,
+            rank,
+            entries: sorted.slice(0, 20).map((e, i) => (i < 3 ? e : { ...e, ghost: undefined })),
+          }),
+        );
+        return;
+      }
+
+      const rawSamples = Array.isArray(p.ghost?.samples) ? p.ghost.samples.slice(0, 960) : [];
+      const cleanSamples = [];
+      let lastT = -1;
+      for (const s of rawSamples) {
+        if (!s || !Number.isFinite(Number(s.t)) || !Number.isFinite(Number(s.x)) || !Number.isFinite(Number(s.y))) {
+          continue;
+        }
+        const t = Math.max(0, Math.min(600, Number(s.t)));
+        if (t < lastT) continue;
+        lastT = t;
+        cleanSamples.push({
+          t,
+          x: Math.max(0, Math.min(2400, Math.round(Number(s.x)))),
+          y: Math.max(0, Math.min(2400, Math.round(Number(s.y)))),
+          facing: sanitizeFacing(s.facing),
+          floor: Math.max(1, Math.min(8, Math.floor(Number(s.floor) || 1))),
+        });
+      }
+
+      const kills = Math.max(0, Math.min(2500, Math.floor(Number(p.kills) || 0)));
+      const gold = Math.max(0, Math.min(100_000, Math.floor(Number(p.gold) || 0)));
+      const floorReached = Math.max(1, Math.min(10, Math.floor(Number(p.floorReached) || 1)));
+      const elapsedSeconds = Math.max(0, Math.min(1800, Math.round(Number(p.elapsedSeconds) || 0)));
+      const bossDefeated = Boolean(p.bossDefeated);
+      // Server-side realistic upper bound matching computeGauntletScore formula
+      const maxPlausibleScore =
+        kills * 18 +
+        Math.round(gold * 0.5) +
+        floorReached * 1000 +
+        (bossDefeated ? 1500 : 0) +
+        elapsedSeconds * 4 +
+        1200;
+      const score = Math.max(0, Math.min(Math.min(120_000, maxPlausibleScore), Math.floor(Number(p.score) || 0)));
+      // Recompute tier strictly server-side from validated score!
+      const tier = computeServerGauntletTier(score);
+
+      const rd = p.ghost?.diedAt;
+      const cleanDiedAt =
+        rd && Number.isFinite(Number(rd.x)) && Number.isFinite(Number(rd.y))
+          ? {
+              x: Math.max(0, Math.min(2400, Math.round(Number(rd.x)))),
+              y: Math.max(0, Math.min(2400, Math.round(Number(rd.y)))),
+              floor: Math.max(1, Math.min(8, Math.floor(Number(rd.floor) || 1))),
+              killerName: sanitizeStr(rd.killerName, 40, 'Catacombs'),
+              t: Math.max(0, Math.min(600, Number(rd.t) || 0)),
+            }
+          : undefined;
+
+      const entry = {
+        id: `gd_${Date.now()}_${crypto.randomBytes(3).toString('hex')}`,
+        dateKey,
+        heroName,
+        vocationId: sanitizeVoc(p.vocationId),
+        score,
+        tier,
+        floorReached,
+        kills,
+        gold,
+        elapsedSeconds,
+        bossDefeated,
+        createdAt: Date.now(),
+        ghost:
+          cleanSamples.length > 2
+            ? {
+                id: `gh_${Date.now()}_${crypto.randomBytes(2).toString('hex')}`,
+                heroName,
+                vocationId: sanitizeVoc(p.vocationId),
+                score,
+                tier,
+                diedAt: cleanDiedAt,
+                samples: cleanSamples,
+              }
+            : undefined,
+      };
+      list.push(entry);
+      list.sort((a, b) => b.score - a.score);
+      gauntletByDate[dateKey] = list.slice(0, 40);
+      savePersistedGauntlet();
+      const rank = gauntletByDate[dateKey].findIndex((e) => e.id === entry.id) + 1;
+      res.writeHead(200, corsHeaders);
+      res.end(
+        JSON.stringify({
+          ok: true,
+          rank,
+          entries: gauntletByDate[dateKey].slice(0, 20).map((e, i) => (i < 3 ? e : { ...e, ghost: undefined })),
+        }),
+      );
     });
     return;
   }
@@ -780,13 +1009,25 @@ const server = http.createServer((req, res) => {
   res.end(JSON.stringify({ ok: false, reason: 'not_found' }));
 });
 
+server.requestTimeout = 10_000;
+server.headersTimeout = 5_000;
+
 server.on('upgrade', (req, socket) => {
   const origin = req.headers.origin;
   const key = req.headers['sec-websocket-key'];
+  const upgradeHeader = String(req.headers.upgrade || '').toLowerCase();
+  const wsVersion = String(req.headers['sec-websocket-version'] || '');
   const ip = getClientIp(req);
   const ipCount = connectionsByIp.get(ip) ?? 0;
 
-  if (!key || !isAllowedOrigin(origin) || clients.size >= MAX_CLIENTS || ipCount >= MAX_CLIENTS_PER_IP) {
+  if (
+    !key ||
+    upgradeHeader !== 'websocket' ||
+    wsVersion !== '13' ||
+    !isAllowedOrigin(origin) ||
+    clients.size >= MAX_CLIENTS ||
+    ipCount >= MAX_CLIENTS_PER_IP
+  ) {
     socket.write('HTTP/1.1 403 Forbidden\r\nConnection: close\r\n\r\n');
     socket.destroy();
     return;
@@ -805,16 +1046,19 @@ server.on('upgrade', (req, socket) => {
   );
 
   const id = `player_${nextClientId++}`;
+  const now = Date.now();
   const client = {
     id,
     ip,
     socket,
     peer: null,
     buffer: Buffer.alloc(0),
-    lastSeen: Date.now(),
+    connectedAt: now,
+    lastSeen: now,
     chatTimes: [],
     moveTimes: [],
     profileTimes: [],
+    pingTimes: [],
   };
   clients.set(id, client);
   connectionsByIp.set(ip, ipCount + 1);
@@ -842,11 +1086,14 @@ server.on('upgrade', (req, socket) => {
   socket.on('error', cleanup);
 });
 
-// Evict stale idle sockets cleanly every 60s
+// Evict stale idle / unjoined sockets & prune expired rate-limit IP entries cleanly every 60s
 setInterval(() => {
   const now = Date.now();
   for (const c of clients.values()) {
-    if (now - c.lastSeen > IDLE_TIMEOUT_MS) {
+    if (
+      now - c.lastSeen > IDLE_TIMEOUT_MS ||
+      (!c.peer && now - c.connectedAt > UNJOINED_TIMEOUT_MS)
+    ) {
       c.socket.destroy();
     } else if (c.socket.writable) {
       try {
@@ -855,6 +1102,13 @@ setInterval(() => {
         // Ignore
       }
     }
+  }
+  for (const [bName, bucket] of rateBuckets) {
+    for (const [ipKey, times] of bucket) {
+      while (times.length > 0 && now - times[0] > 60_000) times.shift();
+      if (times.length === 0) bucket.delete(ipKey);
+    }
+    if (bucket.size === 0) rateBuckets.delete(bName);
   }
 }, 60_000).unref();
 

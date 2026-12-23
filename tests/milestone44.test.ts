@@ -47,15 +47,17 @@ describe('Milestone 4.4 — 2-Phase Raid Bosses, Arena Telegraphs & Temple Forge
     sim2.triggerBossPhase2(lich);
     const donut = sim2.delayedHazards.find((h) => h.shape === 'donut');
     expect(donut).toBeDefined();
-    expect(sim2.projectiles.filter((pr) => pr.owner === 'monster').length).toBe(6);
-
-    // Player standing inside safe inner eye (<72px) takes 0 damage from donut detonation!
-    sim2.projectiles = [];
+    // 6 Soul Orbs launch after a fair 0.45s melee windup!
     sim2.monsters = [];
     sim2.player.x = donut!.x;
     sim2.player.y = donut!.y;
     const hpSafe = sim2.player.hp;
-    sim2.step({ moveX: 0, moveY: 0, aimWorldX: 0, aimWorldY: 0, actions: [] }, 1.5);
+    sim2.step({ moveX: 0, moveY: 0, aimWorldX: 0, aimWorldY: 0, actions: [] }, 0.5);
+    expect(sim2.projectiles.filter((pr) => pr.owner === 'monster').length).toBe(6);
+
+    // Player standing inside safe inner eye (<72px) takes 0 damage from donut detonation!
+    sim2.projectiles = [];
+    sim2.step({ moveX: 0, moveY: 0, aimWorldX: 0, aimWorldY: 0, actions: [] }, 1.1);
     expect(sim2.player.hp).toBe(hpSafe);
 
     // 2) Floor -3 Pyre Wyrm: 5 staggered Magma Meteors that spawn burning magma groundFields on impact
@@ -157,8 +159,8 @@ describe('Milestone 4.4 — 2-Phase Raid Bosses, Arena Telegraphs & Temple Forge
       activeImbuements: depot.forge.activeImbuements,
     });
     const normalStats = computePlayerStats(normalSim.player);
-    expect(normalStats.hitLifeLeechPct).toBeCloseTo(0.04, 3);
-    expect(normalStats.fireResist).toBeGreaterThanOrEqual(0.22);
+    expect(normalStats.hitLifeLeechPct).toBeCloseTo(0.03, 3);
+    expect(normalStats.fireResist).toBeGreaterThanOrEqual(0.18);
     expect(normalStats.maxShieldTargets).toBe(3); // Base 2 + Iron Bulwark III (+1)!
 
     // Daily Sunken Gauntlet strips Forge Imbuements for 100% pure-skill parity!

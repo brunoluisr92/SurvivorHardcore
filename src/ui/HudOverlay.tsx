@@ -1441,15 +1441,23 @@ export function HudOverlay({
               padding: '6px 14px',
               fontSize: '11.5px',
               fontWeight: 700,
-              color: hud.nearestPropKind === 'cursed_chest' ? '#fca5a5' : '#fef08a',
-              borderColor: hud.nearestPropKind === 'cursed_chest' ? '#ef4444' : '#f0c75e',
+              color:
+                hud.nearestPropKind === 'cursed_chest' || hud.nearestPropKind === 'tombstone'
+                  ? '#fca5a5'
+                  : '#fef08a',
+              borderColor:
+                hud.nearestPropKind === 'cursed_chest' || hud.nearestPropKind === 'tombstone'
+                  ? '#ef4444'
+                  : '#f0c75e',
               letterSpacing: '0.6px',
               whiteSpace: 'nowrap',
             }}
           >
             {hud.nearestPropKind === 'cursed_chest'
-              ? `STAND INSIDE RING (0.6s) OR PRESS [E] — UNSEAL ${hud.nearestPropLabel.toUpperCase()} (AMBUSH!)`
-              : `WALK ONTO BASIN OR PRESS [E] — ACTIVATE ${hud.nearestPropLabel.toUpperCase()}`}
+              ? `STAND INSIDE RING (0.6s) OR PRESS [T] — UNSEAL ${hud.nearestPropLabel.toUpperCase()} (AMBUSH!)`
+              : hud.nearestPropKind === 'tombstone'
+                ? `STAND INSIDE RING (0.6s) OR PRESS [T] — DISTURB ${hud.nearestPropLabel.toUpperCase()} (ELITE GUARDIAN AMBUSH!)`
+                : `WALK ONTO BASIN OR PRESS [T] — ACTIVATE ${hud.nearestPropLabel.toUpperCase()}`}
           </div>
         </div>
       )}

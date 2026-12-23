@@ -43,6 +43,7 @@ export function CharacterCreateScreen({
   );
   const [nameInput, setNameInput] = useState('');
   const [cloakAccent, setCloakAccent] = useState<CloakAccentId>('crimson');
+  const [armedDeleteId, setArmedDeleteId] = useState<string | null>(null);
   const [nameStatus, setNameStatus] = useState<NameCheckState>('idle');
   const [statusMessage, setStatusMessage] = useState(
     '3–18 letters/numbers. Your unique name lets friends find & add you online.',
@@ -641,13 +642,30 @@ export function CharacterCreateScreen({
                             type="button"
                             onClick={(ev) => {
                               ev.stopPropagation();
+                              if (armedDeleteId !== hero.id) {
+                                setArmedDeleteId(hero.id);
+                                return;
+                              }
+                              setArmedDeleteId(null);
                               handleDeleteCharacter(hero.id);
                             }}
+                            onMouseLeave={() => {
+                              if (armedDeleteId === hero.id) setArmedDeleteId(null);
+                            }}
                             className="rpg-well"
-                            title="Delete character"
-                            style={{ padding: '6px 8px', color: '#f87171', fontSize: '11px', cursor: 'pointer' }}
+                            title={armedDeleteId === hero.id ? 'Click again to permanently delete hero' : 'Delete character'}
+                            style={{
+                              padding: '6px 8px',
+                              color: armedDeleteId === hero.id ? '#fef08a' : '#f87171',
+                              borderColor: armedDeleteId === hero.id ? '#ef4444' : undefined,
+                              background: armedDeleteId === hero.id ? 'rgba(153, 27, 27, 0.7)' : undefined,
+                              fontSize: '10.5px',
+                              fontWeight: 700,
+                              cursor: 'pointer',
+                              whiteSpace: 'nowrap',
+                            }}
                           >
-                            ✕
+                            {armedDeleteId === hero.id ? 'DELETE?' : '✕'}
                           </button>
                         )}
                       </div>

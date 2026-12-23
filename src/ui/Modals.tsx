@@ -383,22 +383,22 @@ export function LevelUpModal({
   );
 }
 
-const VOCATION_ROLES: Record<ChosenVocationId, { badge: string; kitNote: string }> = {
+const VOCATION_ROLES: Record<ChosenVocationId, { badge: string; roleNote: string }> = {
   knight: {
     badge: 'MELEE VANGUARD',
-    kitNote: 'Broadsword • Plate Armor • Dwarven Shield',
+    roleNote: 'Frontline Armor & Cleave',
   },
   sorcerer: {
     badge: 'PYRO & STORM MAGE',
-    kitNote: 'Wand of Vortex • Mage Robe • High Burst',
+    roleNote: 'High Burst & Arcane Shield',
   },
   paladin: {
     badge: 'HOLY SHARPSHOOTER',
-    kitNote: 'Composite Bow • Ranger Coat • High Crit',
+    roleNote: 'Ranged Crit & Kiting',
   },
   druid: {
     badge: 'FROST & BRIAR WARDEN',
-    kitNote: 'Frostbite Rod • Druid Mantle • Crowd Control',
+    roleNote: 'Frost Control & Walls',
   },
 };
 
@@ -578,10 +578,10 @@ export function VocationAwakeningModal({
                   }}
                 >
                   <div className="rpg-slot" style={{ padding: '4px', color: '#f87171' }}>
-                    HP {v.baseHp}
+                    HP {v.baseHp + Math.max(0, level - 1) * v.hpPerLevel}
                   </div>
                   <div className="rpg-slot" style={{ padding: '4px', color: '#60a5fa' }}>
-                    MP {v.baseMana}
+                    MP {v.baseMana + Math.max(0, level - 1) * v.manaPerLevel}
                   </div>
                 </div>
 
@@ -609,7 +609,14 @@ export function VocationAwakeningModal({
                 </div>
 
                 <div style={{ fontSize: '10px', color: '#b5acc2', marginTop: '2px' }}>
-                  {role.kitNote}
+                  {[
+                    getItemDef(v.startingWeaponId)?.name,
+                    getItemDef(v.startingArmorId)?.name,
+                    v.startingShieldId ? getItemDef(v.startingShieldId)?.name : null,
+                  ]
+                    .filter(Boolean)
+                    .join(' • ')}{' '}
+                  ({role.roleNote})
                 </div>
               </button>
             );
@@ -721,7 +728,7 @@ export function ShrineModal({
         </div>
 
         <div className="rpg-well" style={{ padding: '10px', display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '6px', maxHeight: '290px', overflowY: 'auto' }}>
-          {SHRINE_ITEMS.map((id) => {
+          {SHRINE_ITEMS.filter((id) => !(hud.gauntlet && id === 'amulet_of_loss')).map((id) => {
             const def = getItemDef(id);
             if (!def) return null;
             const canAfford = hud.gold >= def.shopPrice;
@@ -779,7 +786,8 @@ export function ShrineModal({
           Sanctuary Shrines stock potions, runes, food &amp; Amulet of Loss only — chase Relics drop from Raid Bosses, Elites &amp; Cursed Strongboxes.
         </div>
 
-        {/* Optional Mid-Run Seal Cracking before Descending Deeper */}
+        {/* Optional Mid-Run Seal Cracking before Descending Deeper (disabled in Daily Gauntlet for fair mirror parity!) */}
+        {!hud.gauntlet && (
         <div className="rpg-well" style={{ padding: '8px 10px', marginTop: '10px', borderColor: 'rgba(239, 68, 68, 0.45)' }}>
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '6px' }}>
             <span style={{ fontSize: '10px', fontWeight: 700, color: '#fca5a5', letterSpacing: '0.8px' }}>
@@ -823,6 +831,7 @@ export function ShrineModal({
             })}
           </div>
         </div>
+        )}
 
         <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '12px', marginTop: '12px' }}>
           <button
@@ -1288,10 +1297,12 @@ export function PauseModal({
               </div>
             </div>
 
-            <div className="rpg-well" style={{ padding: '10px 14px', borderColor: hasAoL ? '#4ade80' : '#ef4444', fontSize: '12.5px', color: hasAoL ? '#dcfce7' : '#fecaca', lineHeight: 1.4 }}>
-              {hasAoL
-                ? 'Your Amulet of Loss will shatter if you abandon or fall, saving equipped gear & backpack back to Ashgate Depot (10% current-level XP penalty; Level preserved).'
-                : 'HARDCORE WARNING: Abandoning counts as death — all carried gear, backpack loot, and unbanked Gold will be permanently destroyed (10% current-level XP penalty; Level preserved).'}
+            <div className="rpg-well" style={{ padding: '10px 14px', borderColor: hud.gauntlet ? '#facc15' : hasAoL ? '#4ade80' : '#ef4444', fontSize: '12.5px', color: hud.gauntlet ? '#fef08a' : hasAoL ? '#dcfce7' : '#fecaca', lineHeight: 1.4 }}>
+              {hud.gauntlet
+                ? 'DAILY GAUNTLET — ZERO VAULT RISK: Abandoning ends this Gauntlet attempt and scores your progress so far without risking your Vault gear, Temple Blessings, or Forge Imbuements.'
+                : hasAoL
+                  ? 'Your Amulet of Loss will shatter if you abandon or fall, saving equipped gear, backpack, and active Forge Imbuements back to Ashgate Depot (10% current-level XP penalty; Level preserved).'
+                  : 'HARDCORE WARNING: Abandoning counts as death — all carried gear, backpack loot, unbanked Gold, and active Forge Imbuements will be permanently destroyed (10% current-level XP penalty; Level preserved).'}
             </div>
 
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '10px' }}>
@@ -1830,7 +1841,9 @@ export function RunEndModal({
                 cursor: 'pointer',
               }}
             >
-              QUICK RE-DESCEND ({hud.vocationId.toUpperCase()}) →
+              {hud.gauntlet
+                ? 'REPLAY GAUNTLET PRACTICE →'
+                : `QUICK RE-DESCEND (FLOOR -1 • STARTER KIT) →`}
             </button>
             <button
               type="button"
