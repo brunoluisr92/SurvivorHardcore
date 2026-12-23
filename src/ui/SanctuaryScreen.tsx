@@ -1247,7 +1247,7 @@ export function SanctuaryScreen({
                           : activeDrawer === 'bestiary'
                             ? 'BESTIARY TOME & RELIC CODEX'
                             : activeDrawer === 'gauntlet'
-                              ? 'DAILY SUNKEN GAUNTLET — SEEDED TRIAL'
+                              ? 'GAUNTLET CHRONICLER — DAILY SUNKEN GAUNTLET'
                               : activeDrawer === 'stairs'
                                 ? 'CATACOMBS STAIRS — CHOOSE DESCENT FLOOR'
                                 : 'THE ORACLE OF ASHGATE — VOCATIONS & PROMOTION'}

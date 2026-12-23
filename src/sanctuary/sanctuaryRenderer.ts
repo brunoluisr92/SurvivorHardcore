@@ -38,7 +38,7 @@ export const SANCTUARY_STATIONS: SanctuaryStationZone[] = [
     x: 778,
     y: 326,
     labelX: 866,
-    labelY: 372,
+    labelY: 356,
     radius: 78,
     accent: 0x4ade80,
   },
@@ -78,12 +78,12 @@ export const SANCTUARY_STATIONS: SanctuaryStationZone[] = [
   {
     id: 'gauntlet',
     label: 'GAUNTLET OBELISK',
-    sublabel: '[E] Daily Seed & Haunted Ghosts',
-    x: 738,
-    y: 452,
-    labelX: 748,
-    labelY: 500,
-    radius: 70,
+    sublabel: '[E] Warden Vael • Daily Seed & Ghosts',
+    x: 794,
+    y: 482,
+    labelX: 800,
+    labelY: 534,
+    radius: 74,
     accent: 0xd4a857,
   },
   {
@@ -106,7 +106,7 @@ const CATHEDRAL_LIGHTS: Array<[number, number, number]> = [
   [795, 195, 170], // NE Angelic Blessing Shrine
   [185, 315, 165], // West Vault torches
   [850, 310, 175], // East Apothecary candles
-  [734, 446, 155], // SE Daily Gauntlet Obelisk
+  [816, 472, 185], // SE Daily Gauntlet Obelisk & Warden Vael
   [448, 495, 140], // South-Left Catacombs brazier
   [576, 495, 140], // South-Right Catacombs brazier
   [512, 325, 290], // Central crimson carpet cross
@@ -161,6 +161,8 @@ export class SanctuaryRenderer {
   private playerSpeechBg = new Graphics();
   private playerSpeechText!: Text;
   private transformSigil: { sprite: Sprite; age: number } | null = null;
+  private obeliskAuraSigil: Sprite | null = null;
+  private obeliskAuraGfx: Graphics | null = null;
   playerName = 'Adventurer';
   playerNameToken?: string;
   playerTitle = '';
@@ -398,16 +400,33 @@ export class SanctuaryRenderer {
     if (this.sprites.gauntletObelisk) {
       const obWrap = new Container();
       const shadow = new Graphics();
-      shadow.ellipse(0, 4, 30, 11);
-      shadow.fill({ color: 0x070606, alpha: 0.64 });
+      shadow.ellipse(0, 5, 34, 13);
+      shadow.fill({ color: 0x070606, alpha: 0.68 });
+      const auraGfx = new Graphics();
+      this.obeliskAuraGfx = auraGfx;
+      obWrap.addChild(shadow, auraGfx);
+
+      if (this.sprites.vfxCastSigil) {
+        const sigil = new Sprite(this.sprites.vfxCastSigil);
+        sigil.anchor.set(0.5);
+        sigil.y = 4;
+        const ssc = 96 / Math.max(1, sigil.texture.width);
+        sigil.scale.set(ssc, ssc * 0.44);
+        sigil.tint = 0xe6be63;
+        sigil.blendMode = 'add';
+        sigil.alpha = 0.42;
+        this.obeliskAuraSigil = sigil;
+        obWrap.addChild(sigil);
+      }
+
       const sp = new Sprite(this.sprites.gauntletObelisk);
       sp.anchor.set(0.5, 0.88);
-      const sc = 112 / Math.max(1, sp.texture.height);
+      const sc = 114 / Math.max(1, sp.texture.height);
       sp.scale.set(sc);
-      obWrap.addChild(shadow, sp);
-      obWrap.x = 744;
-      obWrap.y = 450;
-      obWrap.zIndex = 450;
+      obWrap.addChild(sp);
+      obWrap.x = 822;
+      obWrap.y = 478;
+      obWrap.zIndex = 478;
       this.ySortedLayer.addChild(obWrap);
     }
 
@@ -471,8 +490,8 @@ export class SanctuaryRenderer {
       const speed = 175;
       const nx = moveX / len;
       const ny = moveY / len;
-      this.playerX = Math.max(176, Math.min(826, this.playerX + nx * speed * dt));
-      this.playerY = Math.max(178, Math.min(494, this.playerY + ny * speed * dt));
+      this.playerX = Math.max(176, Math.min(868, this.playerX + nx * speed * dt));
+      this.playerY = Math.max(178, Math.min(508, this.playerY + ny * speed * dt));
       this.playerFacing = Math.abs(nx) >= Math.abs(ny) ? (nx > 0 ? 'right' : 'left') : ny > 0 ? 'down' : 'up';
       this.playerAnimTimer += dt;
     }
@@ -583,7 +602,9 @@ export class SanctuaryRenderer {
               ? this.sprites.merchant_aldric
               : peer.id === 'npc_vorak'
                 ? this.sprites.blacksmith_vorak
-                : this.getVocTex(peer.vocationId);
+                : peer.id === 'npc_chronicler'
+                  ? this.sprites.gauntlet_chronicler
+                  : this.getVocTex(peer.vocationId);
         const sprite = new Sprite(peerTex);
         sprite.anchor.set(0.5, 0.86);
         const nameTag = new Text({
@@ -648,7 +669,12 @@ export class SanctuaryRenderer {
         const np = 0.28 + Math.sin(this.elapsed * 3.2) * 0.12;
         vis.halo.ellipse(0, 2, 24, 9);
         vis.halo.stroke({
-          color: peer.id === 'npc_lyssa' ? 0xd4a857 : peer.id === 'npc_vorak' ? 0xc85319 : 0x5b9a72,
+          color:
+            peer.id === 'npc_lyssa' || peer.id === 'npc_chronicler'
+              ? 0xd4a857
+              : peer.id === 'npc_vorak'
+                ? 0xc85319
+                : 0x5b9a72,
           width: 1.4,
           alpha: np,
         });
@@ -739,12 +765,27 @@ export class SanctuaryRenderer {
       }
     }
 
+    // Pulse & slowly rotate the Gauntlet Obelisk's engraved golden-spectral floor rune aura
+    if (this.obeliskAuraGfx) {
+      const p = 0.5 + Math.sin(this.elapsed * 2.6) * 0.5;
+      this.obeliskAuraGfx.clear();
+      this.obeliskAuraGfx.ellipse(0, 4, 42, 17);
+      this.obeliskAuraGfx.fill({ color: 0xd4a857, alpha: 0.08 + p * 0.05 });
+      this.obeliskAuraGfx.stroke({ color: 0xd4a857, width: 1.3, alpha: 0.42 + p * 0.25 });
+      this.obeliskAuraGfx.ellipse(0, 4, 30, 12);
+      this.obeliskAuraGfx.stroke({ color: 0xfef08a, width: 1.0, alpha: 0.34 + p * 0.22 });
+    }
+    if (this.obeliskAuraSigil) {
+      this.obeliskAuraSigil.rotation += dt * 0.42;
+      this.obeliskAuraSigil.alpha = 0.34 + Math.sin(this.elapsed * 2.6) * 0.12;
+    }
+
     // Warm shimmer halos on twin Catacombs braziers + NW Forge hearth coals + SE Gauntlet obelisk runes
     for (const [bx, by, outerCol, innerCol] of [
       [396, 496, 0xc85319, 0xf2a649],
       [628, 496, 0xc85319, 0xf2a649],
       [220, 178, 0xc85319, 0xf2a649],
-      [744, 412, 0xd4a857, 0xfef08a],
+      [822, 434, 0xd4a857, 0xfef08a],
     ] as Array<[number, number, number, number]>) {
       const f = 1 + Math.sin(this.elapsed * 9 + bx) * 0.12;
       ag.circle(bx, by, 18 * f);

@@ -99,6 +99,75 @@ export function GauntletDrawer({
 
   return (
     <div className="rpg-iron-panel" style={{ padding: '14px', display: 'flex', flexDirection: 'column', gap: '12px' }}>
+      {/* Chronicle Warden Vael Portrait + Streak & Crown Strip */}
+      <div
+        className="rpg-well"
+        style={{
+          padding: '10px 14px',
+          display: 'flex',
+          alignItems: 'center',
+          justifyContent: 'space-between',
+          gap: '12px',
+          flexWrap: 'wrap',
+          borderColor: 'rgba(184, 139, 61, 0.52)',
+          background:
+            'linear-gradient(90deg, rgba(66,46,20,0.34) 0%, rgba(15,12,10,0.96) 55%, rgba(44,30,14,0.36) 100%)',
+        }}
+      >
+        <div style={{ display: 'flex', alignItems: 'center', gap: '10px', flex: '1 1 280px' }}>
+          <div
+            className="rpg-slot"
+            style={{
+              width: '52px',
+              height: '52px',
+              display: 'grid',
+              placeItems: 'center',
+              borderColor: '#c89b3c',
+              flexShrink: 0,
+            }}
+          >
+            <img
+              src="/assets/sprites/gauntlet_chronicler.png"
+              alt="Warden Vael"
+              style={{ width: '44px', height: '44px', objectFit: 'contain' }}
+            />
+          </div>
+          <div>
+            <div style={{ fontFamily: 'var(--font-title)', fontSize: '11.5px', fontWeight: 700, letterSpacing: '0.8px', color: '#d4a857' }}>
+              CHRONICLE WARDEN VAEL
+            </div>
+            <div style={{ fontFamily: 'var(--font-lore)', fontSize: '14.5px', color: '#d4c6ae', lineHeight: 1.2 }}>
+              "One daily seed, one mirrored kit, and the haunted ghosts of those who fell before you. Touch the obelisk to enter."
+            </div>
+          </div>
+        </div>
+
+        <div style={{ display: 'flex', gap: '8px', alignItems: 'center', flexWrap: 'wrap' }}>
+          <div className="rpg-slot" style={{ padding: '5px 10px', textAlign: 'center' }}>
+            <div style={{ fontSize: '8.5px', color: '#8f806c' }}>STREAK</div>
+            <div style={{ fontFamily: 'var(--font-title)', fontSize: '15px', color: '#e6c16c' }}>
+              {dg.streak}d
+            </div>
+          </div>
+          {crownActive && (
+            <div
+              className="rpg-tag-iron"
+              style={{
+                padding: '6px 10px',
+                fontSize: '10px',
+                fontWeight: 700,
+                color: '#f0d794',
+                borderColor: '#d4a857',
+                background: 'linear-gradient(180deg, rgba(118,84,28,0.45) 0%, rgba(36,24,10,0.85) 100%)',
+              }}
+              title="24-hour Golden Gauntlet Champion Crown Aura active in Ashgate Temple!"
+            >
+              <CrownIcon size={12} color="#e6c16c" /> CHAMPION CROWN ACTIVE
+            </div>
+          )}
+        </div>
+      </div>
+
       {/* Top Hero Header: Featured Vocation + Seed + UTC Reset Countdown */}
       <div
         className="rpg-well"
@@ -147,29 +216,16 @@ export function GauntletDrawer({
           </div>
         </div>
 
-        <div style={{ display: 'flex', gap: '8px', alignItems: 'center', flexWrap: 'wrap' }}>
-          <div className="rpg-slot" style={{ padding: '6px 10px', textAlign: 'center' }}>
-            <div style={{ fontSize: '9px', color: '#8f806c' }}>STREAK</div>
-            <div style={{ fontFamily: 'var(--font-title)', fontSize: '16px', color: '#e6c16c' }}>
-              {dg.streak}d
-            </div>
-          </div>
-          {crownActive && (
-            <div
-              className="rpg-tag-iron"
-              style={{
-                padding: '6px 10px',
-                fontSize: '10px',
-                fontWeight: 700,
-                color: '#f0d794',
-                borderColor: '#d4a857',
-                background: 'linear-gradient(180deg, rgba(118,84,28,0.45) 0%, rgba(36,24,10,0.85) 100%)',
-              }}
-              title="24-hour Golden Gauntlet Champion Crown Aura active in Ashgate Temple!"
-            >
-              <CrownIcon size={12} color="#e6c16c" /> CHAMPION CROWN ACTIVE
-            </div>
-          )}
+        <div
+          className="rpg-slot"
+          style={{ width: '54px', height: '54px', display: 'grid', placeItems: 'center', borderColor: '#9e7840', flexShrink: 0 }}
+          title="Sunken Gauntlet Trial Obelisk"
+        >
+          <img
+            src="/assets/sprites/gauntlet_obelisk.png"
+            alt="Gauntlet Obelisk"
+            style={{ width: '44px', height: '48px', objectFit: 'contain' }}
+          />
         </div>
       </div>
 

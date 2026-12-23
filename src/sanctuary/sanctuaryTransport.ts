@@ -142,6 +142,22 @@ function createNpcPeers(): SanctuaryPeer[] {
       waitTimer: 999,
       chatTimer: 24,
     },
+    {
+      id: 'npc_chronicler',
+      name: 'Warden Vael',
+      vocationId: 'sorcerer',
+      x: 766,
+      y: 486,
+      facing: 'right',
+      isMoving: false,
+      animTimer: 0,
+      isNpc: true,
+      speechRemaining: 0,
+      targetX: 766,
+      targetY: 486,
+      waitTimer: 999,
+      chatTimer: 21,
+    },
   ];
 }
 
@@ -290,8 +306,23 @@ export class LocalSanctuaryTransport implements SanctuaryPresenceTransport {
       return { openStation: 'forge' };
     }
 
-    if (lower === 'gauntlet' || lower === 'daily' || lower === 'ghost' || lower === 'ghosts' || lower === 'obelisk') {
-      this.pushMessage('Sanctuary', 'system', 'Approaching the Daily Sunken Gauntlet Obelisk...');
+    if (
+      lower === 'gauntlet' ||
+      lower === 'daily' ||
+      lower === 'seed' ||
+      lower === 'ghost' ||
+      lower === 'ghosts' ||
+      lower === 'obelisk' ||
+      lower === 'chronicler' ||
+      lower === 'vael'
+    ) {
+      const reply = 'One daily seed, one mirrored kit, zero vault risk — race the Haunted Ghosts for the Champion Crown!';
+      const chronicler = this.npcPeers.find((p) => p.id === 'npc_chronicler');
+      if (chronicler) {
+        chronicler.speechText = reply;
+        chronicler.speechRemaining = 5.2;
+      }
+      this.pushMessage('Warden Vael', 'npc', reply);
       return { openStation: 'gauntlet' };
     }
 
@@ -336,13 +367,22 @@ export class LocalSanctuaryTransport implements SanctuaryPresenceTransport {
       }
       peer.chatTimer -= dt;
       if (peer.chatTimer <= 0) {
-        peer.chatTimer = peer.id === 'npc_lyssa' ? 28 : peer.id === 'npc_vorak' ? 25 : 22;
+        peer.chatTimer =
+          peer.id === 'npc_lyssa'
+            ? 28
+            : peer.id === 'npc_chronicler'
+              ? 27
+              : peer.id === 'npc_vorak'
+                ? 25
+                : 22;
         peer.speechText =
           peer.id === 'npc_lyssa'
             ? 'Seek the Phoenix & Preservation Blessings before Floors -2 to -4!'
             : peer.id === 'npc_vorak'
               ? 'Salvage duplicate relics into Abyssal Dust — say "forge" anytime!'
-              : 'Fresh Frost Nova & Vitality Runes! Say "trade" anytime.';
+              : peer.id === 'npc_chronicler'
+                ? 'Today’s Sunken Seed awaits — say "gauntlet" or "seed" to race the Haunted Ghosts!'
+                : 'Fresh Frost Nova & Vitality Runes! Say "trade" anytime.';
         peer.speechRemaining = 5.0;
       }
     }

@@ -160,6 +160,7 @@ export class GameRenderer {
   >();
   private wallSprites: Sprite[] = [];
   private corpseSprites = new Map<number, { sprite: Sprite; stage: 'fresh' | 'bones' }>();
+  private groundFieldSprites = new Map<number, Sprite>();
   private lootSprites = new Map<number, Sprite>();
   private rareLootLabels = new Map<number, Text>();
   private tempWallSprites = new Map<number, Sprite>();
@@ -167,7 +168,7 @@ export class GameRenderer {
   private lootGraphics = new Graphics();
   private rarePillGraphics = new Graphics();
   private projectileGraphics = new Graphics();
-  private deathSkullSprites = new Map<number, Sprite>();
+  private projectileSprites = new Map<number, Sprite>();
   private brazierEntries: Array<{
     container: Container;
     gfx: Graphics;
@@ -664,56 +665,87 @@ export class GameRenderer {
   }
 
   private getMonsterTexture(defId: string, attacking = false): Texture {
-    if (attacking) {
-      if (defId === 'cinderlord') return this.sprites.cinderlord_attack;
-      if (defId === 'arch_lich') return this.sprites.arch_lich_attack;
-      if (defId === 'pyre_wyrm') return this.sprites.pyre_wyrm_attack;
-      if (defId === 'abyssal_overlord') return this.sprites.abyssal_overlord_attack;
-    }
     switch (defId) {
       case 'rat':
-        return this.sprites.rat;
+        return attacking ? this.sprites.rat_attack : this.sprites.rat;
       case 'carrion_wyrm':
-        return this.sprites.carrion_wyrm;
+        return attacking ? this.sprites.carrion_wyrm_attack : this.sprites.carrion_wyrm;
       case 'skeleton':
-        return this.sprites.skeleton;
+        return attacking ? this.sprites.skeleton_attack : this.sprites.skeleton;
       case 'minotaur_archer':
-        return this.sprites.minotaur_archer;
+        return attacking ? this.sprites.minotaur_archer_attack : this.sprites.minotaur_archer;
       case 'dread_eye':
-        return this.sprites.dread_eye;
+        return attacking ? this.sprites.dread_eye_attack : this.sprites.dread_eye;
       case 'poison_spider':
-        return this.sprites.poison_spider;
+        return attacking ? this.sprites.poison_spider_attack : this.sprites.poison_spider;
       case 'cyclops':
-        return this.sprites.cyclops;
+        return attacking ? this.sprites.cyclops_attack : this.sprites.cyclops;
       case 'giant_spider':
-        return this.sprites.giant_spider;
+        return attacking ? this.sprites.giant_spider_attack : this.sprites.giant_spider;
       case 'dragon':
-        return this.sprites.dragon;
+        return attacking ? this.sprites.dragon_attack : this.sprites.dragon;
       case 'cinderlord':
-        return this.sprites.cinderlord;
+        return attacking ? this.sprites.cinderlord_attack : this.sprites.cinderlord;
       case 'vampire':
-        return this.sprites.vampire;
+        return attacking ? this.sprites.vampire_attack : this.sprites.vampire;
       case 'necromancer':
-        return this.sprites.necromancer;
+        return attacking ? this.sprites.necromancer_attack : this.sprites.necromancer;
       case 'banshee':
-        return this.sprites.banshee;
+        return attacking ? this.sprites.banshee_attack : this.sprites.banshee;
       case 'arch_lich':
-        return this.sprites.arch_lich;
+        return attacking ? this.sprites.arch_lich_attack : this.sprites.arch_lich;
       case 'magma_elemental':
-        return this.sprites.magma_elemental;
+        return attacking ? this.sprites.magma_elemental_attack : this.sprites.magma_elemental;
       case 'venom_wyvern':
-        return this.sprites.venom_wyvern;
+        return attacking ? this.sprites.venom_wyvern_attack : this.sprites.venom_wyvern;
       case 'pyre_wyrm':
-        return this.sprites.pyre_wyrm;
+        return attacking ? this.sprites.pyre_wyrm_attack : this.sprites.pyre_wyrm;
       case 'hellhound':
-        return this.sprites.hellhound;
+        return attacking ? this.sprites.hellhound_attack : this.sprites.hellhound;
       case 'shadow_warlock':
-        return this.sprites.shadow_warlock;
+        return attacking ? this.sprites.shadow_warlock_attack : this.sprites.shadow_warlock;
       case 'abyssal_overlord':
-        return this.sprites.abyssal_overlord;
+        return attacking ? this.sprites.abyssal_overlord_attack : this.sprites.abyssal_overlord;
       default:
-        return this.sprites.rat;
+        return attacking ? this.sprites.rat_attack : this.sprites.rat;
     }
+  }
+
+  private getDecayedCorpseArchetype(
+    defId: string,
+  ): 'bones' | 'beast_carcass' | 'ash_embers' | 'ectoplasm_shroud' {
+    switch (defId) {
+      case 'rat':
+      case 'carrion_wyrm':
+      case 'poison_spider':
+      case 'giant_spider':
+      case 'dragon':
+      case 'venom_wyvern':
+        return 'beast_carcass';
+      case 'cinderlord':
+      case 'magma_elemental':
+      case 'pyre_wyrm':
+      case 'hellhound':
+      case 'abyssal_overlord':
+        return 'ash_embers';
+      case 'dread_eye':
+      case 'banshee':
+      case 'arch_lich':
+      case 'shadow_warlock':
+        return 'ectoplasm_shroud';
+      default:
+        return 'bones';
+    }
+  }
+
+  private getDecayedCorpseTexture(defId: string): Texture | null {
+    const arch = this.getDecayedCorpseArchetype(defId);
+    if (arch === 'beast_carcass') return this.sprites.corpseBeastCarcass ?? this.sprites.corpseBones;
+    if (arch === 'ash_embers') return this.sprites.corpseAshEmbers ?? this.sprites.corpseBones;
+    if (arch === 'ectoplasm_shroud') {
+      return this.sprites.corpseEctoplasmShroud ?? this.sprites.corpseBones;
+    }
+    return this.sprites.corpseBones;
   }
 
   private spawnSpriteVfx(
@@ -910,10 +942,9 @@ export class GameRenderer {
             });
           }
 
-          // Spawn lush AI pixel-art spell VFX sprites per spell shape & element!
-          if (ev.shape === 'cone' && (ev.element === 'fire' || ev.element === 'ice' || ev.element === 'earth') && this.sprites.vfxFirePlume) {
-            const sc = 56 / Math.max(1, this.sprites.vfxFirePlume.width);
-            const tint = ev.element === 'ice' ? 0x7dd3fc : ev.element === 'earth' ? 0x4ade80 : undefined;
+          // Spawn dedicated dark-medieval HD-2D spell VFX sprites per shape & element!
+          if (ev.shape === 'cone' && ev.element === 'fire' && this.sprites.vfxFirePlume) {
+            const sc = 58 / Math.max(1, this.sprites.vfxFirePlume.width);
             for (let i = 0; i < 6; i++) {
               const frac = (i + 0.5) / 6;
               const a = ev.aimAngle + (frac - 0.5) * ev.spread * 1.65;
@@ -924,12 +955,62 @@ export class GameRenderer {
                 vx: Math.cos(a) * (dist * 2.1),
                 vy: Math.sin(a) * (dist * 2.1) - 18,
                 rotation: a + Math.PI / 2,
-                tint,
                 startScaleX: sc * 0.55,
                 endScaleX: sc * 1.15,
                 maxAge: 0.36 + (i % 2) * 0.08,
                 additive: true,
               });
+            }
+          } else if (ev.shape === 'cone' && ev.element === 'ice' && this.sprites.vfxFrostShard) {
+            const sc = 56 / Math.max(1, this.sprites.vfxFrostShard.width);
+            for (let i = 0; i < 6; i++) {
+              const frac = (i + 0.5) / 6;
+              const a = ev.aimAngle + (frac - 0.5) * ev.spread * 1.65;
+              const dist = ev.range * (0.35 + (i % 3) * 0.24);
+              this.spawnSpriteVfx(this.sprites.vfxFrostShard, {
+                x: ev.x + Math.cos(a) * (dist * 0.38),
+                y: ev.y + Math.sin(a) * (dist * 0.38),
+                vx: Math.cos(a) * (dist * 2.15),
+                vy: Math.sin(a) * (dist * 2.15),
+                rotation: a,
+                startScaleX: sc * 0.52,
+                endScaleX: sc * 1.12,
+                maxAge: 0.36 + (i % 2) * 0.07,
+                additive: true,
+              });
+            }
+          } else if (ev.shape === 'cone' && ev.element === 'earth' && (this.sprites.vfxPoisonCloud || this.sprites.vfxBriarWall)) {
+            const cloudTex = this.sprites.vfxPoisonCloud;
+            const briarTex = this.sprites.vfxBriarWall;
+            for (let i = 0; i < 5; i++) {
+              const frac = (i + 0.5) / 5;
+              const a = ev.aimAngle + (frac - 0.5) * ev.spread * 1.6;
+              const dist = ev.range * (0.38 + (i % 3) * 0.22);
+              if (briarTex && i % 2 === 0) {
+                const bsc = 46 / Math.max(1, briarTex.width);
+                this.spawnSpriteVfx(briarTex, {
+                  x: ev.x + Math.cos(a) * dist * 0.72,
+                  y: ev.y + Math.sin(a) * dist * 0.72,
+                  startScaleX: bsc * 0.45,
+                  endScaleX: bsc * 1.05,
+                  maxAge: 0.42,
+                  additive: false,
+                });
+              }
+              if (cloudTex) {
+                const csc = 64 / Math.max(1, cloudTex.width);
+                this.spawnSpriteVfx(cloudTex, {
+                  x: ev.x + Math.cos(a) * (dist * 0.42),
+                  y: ev.y + Math.sin(a) * (dist * 0.42),
+                  vx: Math.cos(a) * (dist * 1.6),
+                  vy: Math.sin(a) * (dist * 1.6),
+                  spin: (i % 2 === 0 ? 1 : -1) * 1.8,
+                  startScaleX: csc * 0.55,
+                  endScaleX: csc * 1.2,
+                  maxAge: 0.44,
+                  additive: false,
+                });
+              }
             }
           } else if (ev.shape === 'cone' && ev.element === 'energy' && this.sprites.vfxLightningBolt) {
             const baseW = Math.max(1, this.sprites.vfxLightningBolt.width);
@@ -949,18 +1030,21 @@ export class GameRenderer {
                 additive: true,
               });
             }
-          } else if (ev.shape === 'cone' && ev.element === 'physical' && this.sprites.vfxSteelSlash) {
-            const sc = (ev.range * 1.2) / Math.max(1, this.sprites.vfxSteelSlash.width);
-            this.spawnSpriteVfx(this.sprites.vfxSteelSlash, {
-              x: ev.x + Math.cos(ev.aimAngle) * 26,
-              y: ev.y + Math.sin(ev.aimAngle) * 26,
-              rotation: ev.aimAngle,
-              tint: ev.heavy ? 0xffe066 : 0xffffff,
-              startScaleX: sc * 0.75,
-              endScaleX: sc * 1.12,
-              maxAge: 0.28,
-              additive: true,
-            });
+          } else if (ev.shape === 'cone' && ev.element === 'physical') {
+            const slashTex = ev.heavy && this.sprites.vfxBloodCleave ? this.sprites.vfxBloodCleave : this.sprites.vfxSteelSlash;
+            if (slashTex) {
+              const isBlood = slashTex === this.sprites.vfxBloodCleave;
+              const sc = (ev.range * 1.2) / Math.max(1, slashTex.width);
+              this.spawnSpriteVfx(slashTex, {
+                x: ev.x + Math.cos(ev.aimAngle) * 26,
+                y: ev.y + Math.sin(ev.aimAngle) * 26,
+                rotation: ev.aimAngle,
+                startScaleX: sc * 0.78,
+                endScaleX: sc * 1.14,
+                maxAge: 0.28,
+                additive: !isBlood,
+              });
+            }
           } else if (ev.shape === 'beam' && this.sprites.vfxLightningBolt) {
             const baseW = Math.max(1, this.sprites.vfxLightningBolt.width);
             this.spawnSpriteVfx(this.sprites.vfxLightningBolt, {
@@ -977,34 +1061,26 @@ export class GameRenderer {
               additive: true,
             });
           } else if (ev.shape === 'radial') {
-            if (ev.element === 'physical' && this.sprites.vfxSteelSlash) {
-              const sc = (ev.range * 1.5) / Math.max(1, this.sprites.vfxSteelSlash.width);
-              for (let k = 0; k < 2; k++) {
-                this.spawnSpriteVfx(this.sprites.vfxSteelSlash, {
-                  x: ev.x,
-                  y: ev.y,
-                  rotation: k * Math.PI,
-                  tint: ev.heavy ? 0xffaa44 : 0xffffff,
-                  startScaleX: sc * 0.7,
-                  endScaleX: sc * 1.05,
-                  spin: 12,
-                  maxAge: ev.heavy ? 0.36 : 0.26,
-                  additive: true,
-                });
+            if (ev.element === 'physical') {
+              const slashTex = ev.heavy && this.sprites.vfxBloodCleave ? this.sprites.vfxBloodCleave : this.sprites.vfxSteelSlash;
+              if (slashTex) {
+                const isBlood = slashTex === this.sprites.vfxBloodCleave;
+                const sc = (ev.range * 1.5) / Math.max(1, slashTex.width);
+                for (let k = 0; k < 2; k++) {
+                  this.spawnSpriteVfx(slashTex, {
+                    x: ev.x,
+                    y: ev.y,
+                    rotation: k * Math.PI,
+                    startScaleX: sc * 0.72,
+                    endScaleX: sc * 1.08,
+                    spin: 12,
+                    maxAge: ev.heavy ? 0.36 : 0.26,
+                    additive: !isBlood,
+                  });
+                }
               }
-            } else if (
-              (ev.element === 'fire' || ev.element === 'ice' || ev.element === 'earth' || ev.element === 'holy') &&
-              this.sprites.vfxFirePlume
-            ) {
-              const sc = 76 / Math.max(1, this.sprites.vfxFirePlume.width);
-              const tint =
-                ev.element === 'ice'
-                  ? 0x7dd3fc
-                  : ev.element === 'earth'
-                    ? 0x4ade80
-                    : ev.element === 'holy'
-                      ? 0xfef08a
-                      : undefined;
+            } else if (ev.element === 'fire' && this.sprites.vfxFirePlume) {
+              const sc = 78 / Math.max(1, this.sprites.vfxFirePlume.width);
               for (let k = 0; k < 8; k++) {
                 const a = (k * Math.PI * 2) / 8;
                 this.spawnSpriteVfx(this.sprites.vfxFirePlume, {
@@ -1013,12 +1089,72 @@ export class GameRenderer {
                   vx: Math.cos(a) * 240,
                   vy: Math.sin(a) * 240 - 20,
                   rotation: a + Math.PI / 2,
-                  tint,
                   startScaleX: sc * 0.6,
                   endScaleX: sc * 1.25,
                   maxAge: 0.44,
                   additive: true,
                 });
+              }
+            } else if (ev.element === 'ice' && this.sprites.vfxFrostShard) {
+              const sc = 76 / Math.max(1, this.sprites.vfxFrostShard.width);
+              for (let k = 0; k < 8; k++) {
+                const a = (k * Math.PI * 2) / 8;
+                this.spawnSpriteVfx(this.sprites.vfxFrostShard, {
+                  x: ev.x + Math.cos(a) * 26,
+                  y: ev.y + Math.sin(a) * 26,
+                  vx: Math.cos(a) * 220,
+                  vy: Math.sin(a) * 220,
+                  rotation: a,
+                  startScaleX: sc * 0.55,
+                  endScaleX: sc * 1.2,
+                  maxAge: 0.44,
+                  additive: true,
+                });
+              }
+            } else if (ev.element === 'holy' && this.sprites.vfxHolySpear) {
+              const sc = 72 / Math.max(1, this.sprites.vfxHolySpear.width);
+              for (let k = 0; k < 8; k++) {
+                const a = (k * Math.PI * 2) / 8;
+                this.spawnSpriteVfx(this.sprites.vfxHolySpear, {
+                  x: ev.x + Math.cos(a) * 20,
+                  y: ev.y + Math.sin(a) * 20,
+                  vx: Math.cos(a) * 260,
+                  vy: Math.sin(a) * 260,
+                  rotation: a,
+                  startScaleX: sc * 0.72,
+                  endScaleX: sc * 1.12,
+                  maxAge: 0.4,
+                  additive: true,
+                });
+              }
+            } else if (ev.element === 'earth' && (this.sprites.vfxBriarWall || this.sprites.vfxPoisonCloud)) {
+              for (let k = 0; k < 6; k++) {
+                const a = (k * Math.PI * 2) / 6;
+                if (this.sprites.vfxBriarWall) {
+                  const bsc = 54 / Math.max(1, this.sprites.vfxBriarWall.width);
+                  this.spawnSpriteVfx(this.sprites.vfxBriarWall, {
+                    x: ev.x + Math.cos(a) * (ev.range * 0.55),
+                    y: ev.y + Math.sin(a) * (ev.range * 0.55),
+                    startScaleX: bsc * 0.45,
+                    endScaleX: bsc * 1.1,
+                    maxAge: 0.46,
+                    additive: false,
+                  });
+                }
+                if (this.sprites.vfxPoisonCloud) {
+                  const csc = 74 / Math.max(1, this.sprites.vfxPoisonCloud.width);
+                  this.spawnSpriteVfx(this.sprites.vfxPoisonCloud, {
+                    x: ev.x + Math.cos(a) * 24,
+                    y: ev.y + Math.sin(a) * 24,
+                    vx: Math.cos(a) * 155,
+                    vy: Math.sin(a) * 155,
+                    spin: (k % 2 === 0 ? 1 : -1) * 1.6,
+                    startScaleX: csc * 0.6,
+                    endScaleX: csc * 1.25,
+                    maxAge: 0.48,
+                    additive: false,
+                  });
+                }
               }
             } else if (ev.element === 'energy' && this.sprites.vfxLightningBolt) {
               const baseW = Math.max(1, this.sprites.vfxLightningBolt.width);
@@ -1039,22 +1175,55 @@ export class GameRenderer {
                 });
               }
             }
-          } else if (ev.shape === 'aoe_cursor' && this.sprites.vfxFirePlume) {
-            const sc = 72 / Math.max(1, this.sprites.vfxFirePlume.width);
-            const tint = ev.element === 'holy' ? 0xfef08a : ev.element === 'ice' ? 0x7dd3fc : undefined;
-            for (let k = 0; k < 5; k++) {
-              const a = (k * Math.PI * 2) / 5;
-              this.spawnSpriteVfx(this.sprites.vfxFirePlume, {
-                x: ev.targetX + Math.cos(a) * 14,
-                y: ev.targetY + Math.sin(a) * 14,
-                vx: Math.cos(a) * 85,
-                vy: Math.sin(a) * 85 - 22,
-                tint,
-                startScaleX: sc * 0.55,
-                endScaleX: sc * 1.15,
-                maxAge: 0.38,
-                additive: true,
-              });
+          } else if (ev.shape === 'aoe_cursor') {
+            if (ev.element === 'holy' && this.sprites.vfxHolySpear) {
+              const sc = 64 / Math.max(1, this.sprites.vfxHolySpear.width);
+              for (let k = 0; k < 6; k++) {
+                const a = (k * Math.PI * 2) / 6;
+                const ox = Math.cos(a) * (16 + (k % 2) * 18);
+                const oy = Math.sin(a) * (12 + (k % 2) * 14);
+                this.spawnSpriteVfx(this.sprites.vfxHolySpear, {
+                  x: ev.targetX + ox,
+                  y: ev.targetY + oy - 62,
+                  vy: 210,
+                  rotation: Math.PI / 2,
+                  startScaleX: sc * 0.85,
+                  endScaleX: sc * 1.05,
+                  maxAge: 0.34 + (k % 3) * 0.04,
+                  additive: true,
+                });
+              }
+            } else if (ev.element === 'ice' && this.sprites.vfxFrostShard) {
+              const sc = 76 / Math.max(1, this.sprites.vfxFrostShard.width);
+              for (let k = 0; k < 5; k++) {
+                const a = (k * Math.PI * 2) / 5;
+                this.spawnSpriteVfx(this.sprites.vfxFrostShard, {
+                  x: ev.targetX + Math.cos(a) * 12,
+                  y: ev.targetY + Math.sin(a) * 12,
+                  vx: Math.cos(a) * 78,
+                  vy: Math.sin(a) * 78,
+                  rotation: a,
+                  startScaleX: sc * 0.55,
+                  endScaleX: sc * 1.18,
+                  maxAge: 0.38,
+                  additive: true,
+                });
+              }
+            } else if (this.sprites.vfxFirePlume) {
+              const sc = 74 / Math.max(1, this.sprites.vfxFirePlume.width);
+              for (let k = 0; k < 5; k++) {
+                const a = (k * Math.PI * 2) / 5;
+                this.spawnSpriteVfx(this.sprites.vfxFirePlume, {
+                  x: ev.targetX + Math.cos(a) * 14,
+                  y: ev.targetY + Math.sin(a) * 14,
+                  vx: Math.cos(a) * 85,
+                  vy: Math.sin(a) * 85 - 22,
+                  startScaleX: sc * 0.55,
+                  endScaleX: sc * 1.15,
+                  maxAge: 0.38,
+                  additive: true,
+                });
+              }
             }
           }
 
@@ -1130,19 +1299,36 @@ export class GameRenderer {
         case 'auto_attack': {
           const elCol = ev.element === 'physical' ? 0xe2e8f0 : elementColor(ev.element);
           if (ev.kind === 'melee') {
-            this.bursts.push({
-              kind: 'slash',
-              x: ev.x,
-              y: ev.y - 4,
-              angle: ev.angle,
-              range: Math.max(46, ev.range * 0.96),
-              spread: ev.cleave ? 1.08 : 0.78,
-              color: elCol,
-              glow: ev.crit ? 0xfef08a : 0xffffff,
-              element: ev.element,
-              age: 0,
-              maxAge: 0.22,
-            });
+            const useBlood = (ev.cleave || ev.crit) && Boolean(this.sprites.vfxBloodCleave);
+            const slashTex = useBlood ? this.sprites.vfxBloodCleave : this.sprites.vfxSteelSlash;
+            if (slashTex) {
+              const reach = Math.max(46, ev.range * 0.96);
+              const sc = (reach * (ev.cleave ? 1.18 : 0.92)) / Math.max(1, slashTex.width);
+              this.spawnSpriteVfx(slashTex, {
+                x: ev.x + Math.cos(ev.angle) * 20,
+                y: ev.y - 4 + Math.sin(ev.angle) * 20,
+                rotation: ev.angle,
+                tint: !useBlood && ev.element !== 'physical' ? elCol : 0xffffff,
+                startScaleX: sc * 0.78,
+                endScaleX: sc * 1.08,
+                maxAge: 0.22,
+                additive: !useBlood,
+              });
+            } else {
+              this.bursts.push({
+                kind: 'slash',
+                x: ev.x,
+                y: ev.y - 4,
+                angle: ev.angle,
+                range: Math.max(46, ev.range * 0.96),
+                spread: ev.cleave ? 1.08 : 0.78,
+                color: elCol,
+                glow: ev.crit ? 0xfef08a : 0xffffff,
+                element: ev.element,
+                age: 0,
+                maxAge: 0.22,
+              });
+            }
           } else {
             this.bursts.push({
               kind: 'muzzle',
@@ -1178,24 +1364,50 @@ export class GameRenderer {
                 : ev.element === 'energy'
                   ? 0xe0f2fe
                   : 0xffe066;
-          if (this.sprites.vfxFirePlume) {
-            const sc = 62 / Math.max(1, this.sprites.vfxFirePlume.width);
-            for (let i = 0; i < 6; i++) {
-              const frac = (i + 0.5) / 6;
-              const a = ev.angle + (frac - 0.5) * ev.spread * 1.6;
-              const dist = ev.range * (0.35 + (i % 3) * 0.24);
-              this.spawnSpriteVfx(this.sprites.vfxFirePlume, {
-                x: ev.x + Math.cos(a) * (dist * 0.35),
-                y: ev.y + Math.sin(a) * (dist * 0.35),
-                vx: Math.cos(a) * (dist * 2.1),
-                vy: Math.sin(a) * (dist * 2.1) - 12,
-                rotation: a + Math.PI / 2,
-                startScaleX: sc * 0.6,
-                endScaleX: sc * 1.2,
-                tint: ev.element === 'fire' ? 0xffffff : wCol,
-                maxAge: 0.38,
+          if (ev.element === 'energy' && this.sprites.vfxLightningBolt) {
+            const baseW = Math.max(1, this.sprites.vfxLightningBolt.width);
+            for (let ray = -1; ray <= 1; ray++) {
+              const a = ev.angle + ray * ev.spread * 0.55;
+              this.spawnSpriteVfx(this.sprites.vfxLightningBolt, {
+                x: ev.x,
+                y: ev.y,
+                anchorX: 0.05,
+                anchorY: 0.5,
+                rotation: a,
+                startScaleX: (ev.range / baseW) * 0.88,
+                startScaleY: 0.55,
+                endScaleX: (ev.range / baseW) * 1.05,
+                endScaleY: 0.7,
+                maxAge: 0.34,
                 additive: true,
               });
+            }
+          } else {
+            const waveTex =
+              ev.element === 'death' && this.sprites.vfxDeathSkull
+                ? this.sprites.vfxDeathSkull
+                : ev.element === 'earth' && this.sprites.vfxPoisonCloud
+                  ? this.sprites.vfxPoisonCloud
+                  : this.sprites.vfxFirePlume;
+            if (waveTex) {
+              const isOpaque = waveTex === this.sprites.vfxDeathSkull || waveTex === this.sprites.vfxPoisonCloud;
+              const sc = (waveTex === this.sprites.vfxDeathSkull ? 46 : 64) / Math.max(1, waveTex.width);
+              for (let i = 0; i < 6; i++) {
+                const frac = (i + 0.5) / 6;
+                const a = ev.angle + (frac - 0.5) * ev.spread * 1.6;
+                const dist = ev.range * (0.35 + (i % 3) * 0.24);
+                this.spawnSpriteVfx(waveTex, {
+                  x: ev.x + Math.cos(a) * (dist * 0.35),
+                  y: ev.y + Math.sin(a) * (dist * 0.35),
+                  vx: Math.cos(a) * (dist * 2.0),
+                  vy: Math.sin(a) * (dist * 2.0) - (isOpaque ? 4 : 12),
+                  rotation: isOpaque ? 0 : a + Math.PI / 2,
+                  startScaleX: sc * 0.62,
+                  endScaleX: sc * 1.18,
+                  maxAge: 0.4,
+                  additive: !isOpaque,
+                });
+              }
             }
           }
           this.bursts.push({
@@ -1292,6 +1504,17 @@ export class GameRenderer {
               ev.crit ? 155 : 90,
               ev.element === 'physical' ? 'dot' : 'spark',
             );
+            if (ev.element === 'earth' && this.sprites.vfxPoisonCloud) {
+              const psc = 30 / Math.max(1, this.sprites.vfxPoisonCloud.width);
+              this.spawnSpriteVfx(this.sprites.vfxPoisonCloud, {
+                x: ev.x,
+                y: ev.y - 6,
+                startScaleX: psc * 0.7,
+                endScaleX: psc * 1.25,
+                maxAge: 0.28,
+                additive: false,
+              });
+            }
             if (ev.crit) {
               if (this.enableHitStop && !this.reducedMotion) {
                 this.hitStopRemaining = Math.max(this.hitStopRemaining, 0.042);
@@ -1314,37 +1537,79 @@ export class GameRenderer {
           break;
 
         case 'shield_blocked':
-          this.bursts.push({
-            kind: 'poff',
-            x: ev.x,
-            y: ev.y - 8,
-            angle: 0,
-            range: 20,
-            spread: 0,
-            color: 0x60a5fa,
-            glow: 0xe0f2fe,
-            age: 0,
-            maxAge: 0.36,
-          });
+          if (this.sprites.vfxShieldSpark) {
+            const sc = 40 / Math.max(1, this.sprites.vfxShieldSpark.width);
+            this.spawnSpriteVfx(this.sprites.vfxShieldSpark, {
+              x: ev.x,
+              y: ev.y - 8,
+              tint: 0x93c5fd,
+              rotation: Math.random() * Math.PI,
+              startScaleX: sc * 0.65,
+              endScaleX: sc * 1.15,
+              maxAge: 0.28,
+              additive: true,
+            });
+          } else {
+            this.bursts.push({
+              kind: 'poff',
+              x: ev.x,
+              y: ev.y - 8,
+              angle: 0,
+              range: 20,
+              spread: 0,
+              color: 0x60a5fa,
+              glow: 0xe0f2fe,
+              age: 0,
+              maxAge: 0.36,
+            });
+          }
           this.spawnParticles(ev.x, ev.y - 8, 5, 0x93c5fd, 0xe0f2fe, 55, 'puff');
           break;
 
         case 'armor_spark':
-          this.bursts.push({
-            kind: 'spark',
-            x: ev.x,
-            y: ev.y - 8,
-            angle: 0,
-            range: 20,
-            spread: 0,
-            color: 0xfbbf24,
-            glow: 0xfef08a,
-            age: 0,
-            maxAge: 0.28,
-          });
+          if (this.sprites.vfxShieldSpark) {
+            const sc = 36 / Math.max(1, this.sprites.vfxShieldSpark.width);
+            this.spawnSpriteVfx(this.sprites.vfxShieldSpark, {
+              x: ev.x,
+              y: ev.y - 8,
+              rotation: Math.random() * Math.PI,
+              startScaleX: sc * 0.6,
+              endScaleX: sc * 1.1,
+              maxAge: 0.24,
+              additive: true,
+            });
+          } else {
+            this.bursts.push({
+              kind: 'spark',
+              x: ev.x,
+              y: ev.y - 8,
+              angle: 0,
+              range: 20,
+              spread: 0,
+              color: 0xfbbf24,
+              glow: 0xfef08a,
+              age: 0,
+              maxAge: 0.28,
+            });
+          }
           break;
 
         case 'shield_broken':
+          if (this.sprites.vfxShieldSpark) {
+            const sc = 72 / Math.max(1, this.sprites.vfxShieldSpark.width);
+            for (const dir of [-1, 1]) {
+              this.spawnSpriteVfx(this.sprites.vfxShieldSpark, {
+                x: ev.x,
+                y: ev.y - 6,
+                tint: 0xd9534f,
+                spin: dir * 6,
+                startScaleX: sc * 0.65,
+                endScaleX: sc * 1.25,
+                maxAge: 0.42,
+                additive: true,
+              });
+            }
+          }
           this.bursts.push({
             kind: 'shield_break',
             x: ev.x,
@@ -1366,6 +1631,21 @@ export class GameRenderer {
           break;
 
         case 'magic_shield_shattered':
+          if (this.sprites.vfxShieldSpark) {
+            const sc = 72 / Math.max(1, this.sprites.vfxShieldSpark.width);
+            for (const dir of [-1, 1]) {
+              this.spawnSpriteVfx(this.sprites.vfxShieldSpark, {
+                x: ev.x,
+                y: ev.y - 4,
+                tint: 0x7dd3fc,
+                spin: dir * 6,
+                startScaleX: sc * 0.65,
+                endScaleX: sc * 1.25,
+                maxAge: 0.42,
+                additive: true,
+              });
+            }
+          }
           this.bursts.push({
             kind: 'magic_shatter',
             x: ev.x,
@@ -1550,6 +1830,22 @@ export class GameRenderer {
 
         case 'boss_phase2': {
           this.spawnFloatingText('★ PHASE II — ENRAGED! ★', ev.x, ev.y - 78, '#FEF08A', 15, 2.0, 1.45);
+          if (this.sprites.vfxCastSigil) {
+            const sc = 180 / Math.max(1, this.sprites.vfxCastSigil.width);
+            this.spawnSpriteVfx(this.sprites.vfxCastSigil, {
+              x: ev.x,
+              y: ev.y + 8,
+              tint: 0xdc2626,
+              startScaleX: sc * 0.4,
+              startScaleY: sc * 0.22,
+              endScaleX: sc * 1.15,
+              endScaleY: sc * 0.62,
+              spin: 3.2,
+              maxAge: 0.85,
+              additive: true,
+              toGround: true,
+            });
+          }
           this.bursts.push({
             kind: 'radial',
             x: ev.x,
@@ -1600,6 +1896,23 @@ export class GameRenderer {
         }
 
         case 'molten_explosion': {
+          if (this.sprites.vfxFirePlume) {
+            const sc = 68 / Math.max(1, this.sprites.vfxFirePlume.width);
+            for (let k = 0; k < 6; k++) {
+              const a = (k * Math.PI * 2) / 6;
+              this.spawnSpriteVfx(this.sprites.vfxFirePlume, {
+                x: ev.x + Math.cos(a) * 14,
+                y: ev.y + Math.sin(a) * 14,
+                vx: Math.cos(a) * 165,
+                vy: Math.sin(a) * 165 - 18,
+                rotation: a + Math.PI / 2,
+                startScaleX: sc * 0.58,
+                endScaleX: sc * 1.18,
+                maxAge: 0.42,
+                additive: true,
+              });
+            }
+          }
           this.bursts.push({
             kind: 'radial',
             x: ev.x,
@@ -1735,10 +2048,19 @@ export class GameRenderer {
         c.bloodType === 'green' ? 0x3f6e28 : c.bloodType === 'fire' ? 0x7c2d12 : 0x6b141a;
       const poolHi =
         c.bloodType === 'green' ? 0x65a30d : c.bloodType === 'fire' ? 0xc2410c : 0x991b1b;
-      const isLarge =
-        c.monsterDefId === 'dragon' ||
+      const isBoss =
         c.monsterDefId === 'cinderlord' ||
-        c.monsterDefId === 'giant_spider';
+        c.monsterDefId === 'arch_lich' ||
+        c.monsterDefId === 'pyre_wyrm' ||
+        c.monsterDefId === 'abyssal_overlord';
+      const isLarge =
+        isBoss ||
+        c.monsterDefId === 'dragon' ||
+        c.monsterDefId === 'giant_spider' ||
+        c.monsterDefId === 'venom_wyvern' ||
+        c.monsterDefId === 'magma_elemental' ||
+        c.monsterDefId === 'hellhound' ||
+        c.monsterDefId === 'cyclops';
 
       // Organic multi-drop blood/venom splatter on the flagstones
       const rx = isLarge ? 24 : 14;
@@ -1762,8 +2084,9 @@ export class GameRenderer {
 
       if (entry.stage !== desiredStage) {
         entry.stage = desiredStage;
-        if (desiredStage === 'bones' && this.sprites.corpseBones) {
-          entry.sprite.texture = this.sprites.corpseBones;
+        if (desiredStage === 'bones') {
+          const decayedTex = this.getDecayedCorpseTexture(c.monsterDefId);
+          if (decayedTex) entry.sprite.texture = decayedTex;
         }
       }
 
@@ -1776,7 +2099,7 @@ export class GameRenderer {
         // Brief topple tween over first 0.22s so fallen monsters collapse cleanly!
         const fallT = Math.min(1, c.age / 0.22);
         const ease = 1 - Math.pow(1 - fallT, 2);
-        const targetH = c.monsterDefId === 'cinderlord' ? 74 : isLarge ? 52 : 34;
+        const targetH = isBoss ? 74 : isLarge ? 52 : 34;
         const sc = targetH / Math.max(1, s.texture.height);
         const dir = c.id % 2 === 0 ? 1 : -1;
         s.scale.set(sc * dir, sc * (1 - 0.44 * ease));
@@ -1784,12 +2107,20 @@ export class GameRenderer {
         s.alpha = alpha * (0.95 - 0.33 * ease);
         s.tint = fallT < 0.35 ? 0xffffff : c.bloodType === 'green' ? 0x526b50 : 0x5d4a50;
       } else {
-        const targetH = c.monsterDefId === 'cinderlord' ? 52 : isLarge ? 40 : 26;
+        const arch = this.getDecayedCorpseArchetype(c.monsterDefId);
+        const targetH = isBoss ? 52 : isLarge ? 40 : 28;
         const sc = targetH / Math.max(1, s.texture.height);
         s.scale.set(sc * (c.id % 2 === 0 ? 1 : -1), sc);
         s.rotation = 0;
-        s.alpha = alpha * 0.78;
-        s.tint = 0xc5bcc0;
+        s.alpha = alpha * 0.84;
+        s.tint =
+          arch === 'ash_embers' || arch === 'ectoplasm_shroud'
+            ? 0xffffff
+            : arch === 'beast_carcass'
+              ? c.bloodType === 'green'
+                ? 0xa2bc9e
+                : 0xd6ccc2
+              : 0xc5bcc0;
       }
     }
 
@@ -1801,13 +2132,44 @@ export class GameRenderer {
       }
     }
 
-    // Hazardous monster/player ground fields (poison/fire pools)
+    // Hazardous monster/player ground fields (murky painted Poison Clouds & Fire Plumes!)
+    const activeFieldIds = new Set<number>();
     for (const f of sim.groundFields) {
-      const pulse = 0.88 + Math.sin(sim.elapsedTime * 7 + f.id) * 0.12;
-      const col = f.element === 'fire' ? 0xf26419 : 0x52b788;
-      g.circle(f.x, f.y, f.radius * pulse);
-      g.fill({ color: col, alpha: 0.26 });
-      g.stroke({ color: col, width: 2, alpha: 0.72 });
+      activeFieldIds.add(f.id);
+      const pulse = 0.9 + Math.sin(sim.elapsedTime * 6 + f.id) * 0.1;
+      const isFire = f.element === 'fire';
+      const fTex = isFire ? this.sprites.vfxFirePlume : this.sprites.vfxPoisonCloud;
+      if (fTex) {
+        let sp = this.groundFieldSprites.get(f.id);
+        if (!sp) {
+          sp = new Sprite(fTex);
+          sp.anchor.set(0.5);
+          sp.blendMode = isFire ? 'add' : 'normal';
+          this.corpseLayer.addChild(sp);
+          this.groundFieldSprites.set(f.id, sp);
+        }
+        const diam = f.radius * 2.15 * pulse;
+        sp.x = f.x;
+        sp.y = f.y;
+        sp.width = diam;
+        sp.height = diam * (isFire ? 0.9 : 0.72);
+        sp.rotation = isFire ? 0 : Math.sin(sim.elapsedTime * 0.9 + f.id) * 0.18;
+        sp.alpha = isFire ? 0.78 : 0.74;
+        g.circle(f.x, f.y, f.radius);
+        g.stroke({ color: isFire ? 0xd95f1e : 0x627d48, width: 1.4, alpha: 0.42 });
+      } else {
+        const col = isFire ? 0xf26419 : 0x52b788;
+        g.circle(f.x, f.y, f.radius * pulse);
+        g.fill({ color: col, alpha: 0.26 });
+        g.stroke({ color: col, width: 2, alpha: 0.72 });
+      }
+    }
+    for (const [id, sp] of this.groundFieldSprites) {
+      if (!activeFieldIds.has(id)) {
+        this.corpseLayer.removeChild(sp);
+        sp.destroy();
+        this.groundFieldSprites.delete(id);
+      }
     }
   }
 
@@ -2551,27 +2913,44 @@ export class GameRenderer {
         this.monsterSprites.set(m.id, entry);
       }
 
-      // Dual-pose Boss Idle <-> Attack texture swapping + monster forward attack lunge!
+      // Dual-pose Idle <-> Attack swapping across ALL 20 monsters + 2-beat Telegraph Coil -> Strike Lunge!
       const isAttacking = Boolean(m.telegraph) || (m.attackAnimTimer ?? 0) > 0;
       const wantedTex = this.getMonsterTexture(m.defId, isAttacking);
       if (entry.sprite.texture !== wantedTex) {
         entry.sprite.texture = wantedTex;
       }
 
-      const mbob = Math.abs(Math.sin(m.animTimer * 8)) * (m.isBoss ? 3.5 : 2.2);
-      const mtilt = Math.sin(m.animTimer * 8) * (m.isBoss ? 0.03 : 0.045);
-      const mLunge =
-        m.attackAnimTimer && m.attackAnimTimer > 0 && m.attackAngle !== undefined
-          ? Math.sin(Math.min(1, m.attackAnimTimer / (m.isBoss ? 0.45 : 0.25)) * Math.PI) *
-            (m.isBoss ? 10 : 6)
-          : 0;
-      const lungeX = mLunge > 0 && m.attackAngle !== undefined ? Math.cos(m.attackAngle) * mLunge : 0;
-      const lungeY = mLunge > 0 && m.attackAngle !== undefined ? Math.sin(m.attackAngle) * mLunge : 0;
+      const telegraphProg = m.telegraph
+        ? Math.max(0, Math.min(1, 1 - m.telegraph.remaining / Math.max(0.01, m.telegraph.duration)))
+        : 0;
+      const mbob = m.telegraph ? 0 : Math.abs(Math.sin(m.animTimer * 8)) * (m.isBoss ? 3.5 : 2.2);
+      const mtilt = m.telegraph ? 0 : Math.sin(m.animTimer * 8) * (m.isBoss ? 0.03 : 0.045);
+
+      let offsetX = 0;
+      let offsetY = 0;
+      if (m.telegraph) {
+        // Beat 1: Subtle backward anticipation coil + micro-tremor in final 35% of telegraph windup
+        const recoil = -telegraphProg * (m.isBoss ? 5.5 : 3.5);
+        const tremor =
+          !this.reducedMotion && telegraphProg > 0.65
+            ? Math.sin(sim.elapsedTime * 55 + m.id) * 0.85
+            : 0;
+        offsetX = Math.cos(m.telegraph.angle) * recoil + tremor;
+        offsetY = Math.sin(m.telegraph.angle) * recoil;
+      } else if (m.attackAnimTimer && m.attackAnimTimer > 0 && m.attackAngle !== undefined) {
+        // Beat 2: Snappy forward strike lunge on release!
+        const mLunge =
+          Math.sin(Math.min(1, m.attackAnimTimer / (m.isBoss ? 0.45 : 0.25)) * Math.PI) *
+          (m.isBoss ? 10 : 6);
+        offsetX = Math.cos(m.attackAngle) * mLunge;
+        offsetY = Math.sin(m.attackAngle) * mLunge;
+      }
+
       const targetHeight = m.isBoss ? 118 : m.radius >= 23 ? 78 : m.radius >= 18 ? 58 : 46;
       const mScale = targetHeight / Math.max(1, entry.sprite.texture.height);
-      const hitPunch = m.hitFlashTimer > 0 ? 1.13 : m.telegraph ? 1.05 : 1.0;
-      entry.container.x = m.x + lungeX;
-      entry.container.y = m.y + lungeY;
+      const hitPunch = m.hitFlashTimer > 0 ? 1.13 : m.telegraph ? 1 + telegraphProg * 0.08 : 1.0;
+      entry.container.x = m.x + offsetX;
+      entry.container.y = m.y + offsetY;
       entry.container.zIndex = m.y;
 
       // Draw crimson arcane tether chain linking active Cursed Chest Guardians to their Strongbox!
@@ -2584,9 +2963,19 @@ export class GameRenderer {
         }
       }
 
+      const aimAngle = m.telegraph
+        ? m.telegraph.angle
+        : (m.attackAnimTimer ?? 0) > 0
+          ? m.attackAngle
+          : undefined;
+      const rawFaceLeft = aimAngle !== undefined ? Math.cos(aimAngle) < 0 : m.facing === 'left';
+      const isLeftDrawn =
+        m.defId === 'carrion_wyrm' || m.defId === 'poison_spider' || m.defId === 'giant_spider';
+      const flipX = isLeftDrawn ? !rawFaceLeft : rawFaceLeft;
+
       entry.sprite.y = -mbob;
       entry.sprite.scale.set(
-        (m.facing === 'left' ? -mScale : mScale) * hitPunch,
+        (flipX ? -mScale : mScale) * hitPunch,
         mScale / hitPunch,
       );
       entry.sprite.rotation = mtilt;
@@ -2835,12 +3224,16 @@ export class GameRenderer {
 
     for (const w of sim.map.tempWalls) {
       activeIds.add(w.id);
-      if (this.sprites.vfxArcaneWall) {
+      const wallTex =
+        w.kind === 'wild_growth'
+          ? (this.sprites.vfxBriarWall ?? this.sprites.vfxArcaneWall)
+          : this.sprites.vfxArcaneWall;
+      if (wallTex) {
         let s = this.tempWallSprites.get(w.id);
         if (!s) {
-          s = new Sprite(this.sprites.vfxArcaneWall);
+          s = new Sprite(wallTex);
           s.anchor.set(0.5, 0.78);
-          const sc = 46 / Math.max(1, this.sprites.vfxArcaneWall.height);
+          const sc = 48 / Math.max(1, wallTex.height);
           s.scale.set(sc);
           this.ySortedLayer.addChild(s);
           this.tempWallSprites.set(w.id, s);
@@ -2848,7 +3241,7 @@ export class GameRenderer {
         s.x = w.x;
         s.y = w.y + 8;
         s.zIndex = w.y + 10;
-        s.tint = w.kind === 'wild_growth' ? 0x4ade80 : 0xffffff;
+        s.tint = 0xffffff;
         s.alpha = w.remaining < 1.5 ? 0.55 + Math.sin(sim.elapsedTime * 18) * 0.3 : 0.96;
       } else {
         const pulse = 0.72 + Math.sin(sim.elapsedTime * 9 + w.id) * 0.2;
@@ -2929,7 +3322,7 @@ export class GameRenderer {
         let label = this.rareLootLabels.get(drop.id);
         if (!label) {
           const style = new TextStyle({
-            fontFamily: 'Almendra, Georgia, serif',
+            fontFamily: 'Cinzel, Georgia, serif',
             fontSize: isEpic ? 11 : 10,
             fontWeight: '700',
             fill: isEpic ? '#FEF08A' : '#BAE6FD',
@@ -2993,33 +3386,75 @@ export class GameRenderer {
   private renderProjectiles(sim: GameSimulation): void {
     const g = this.projectileGraphics;
     g.clear();
-    const activeSkullIds = new Set<number>();
+    const activeProjIds = new Set<number>();
+
+    const renderSpriteProj = (
+      proj: (typeof sim.projectiles)[number],
+      tex: Texture,
+      targetW: number,
+      rotation: number,
+      additive: boolean,
+    ) => {
+      activeProjIds.add(proj.id);
+      let s = this.projectileSprites.get(proj.id);
+      if (!s) {
+        s = new Sprite(tex);
+        s.anchor.set(0.5);
+        s.blendMode = additive ? 'add' : 'normal';
+        const sc = targetW / Math.max(1, tex.width);
+        s.scale.set(sc);
+        this.vfxSpriteLayer.addChild(s);
+        this.projectileSprites.set(proj.id, s);
+      }
+      s.x = proj.x;
+      s.y = proj.y;
+      s.rotation = rotation;
+    };
 
     for (const proj of sim.projectiles) {
-      if (proj.kind === 'sd' && this.sprites.vfxDeathSkull) {
-        activeSkullIds.add(proj.id);
-        let s = this.deathSkullSprites.get(proj.id);
-        if (!s) {
-          s = new Sprite(this.sprites.vfxDeathSkull);
-          s.anchor.set(0.5);
-          const sc = 30 / Math.max(1, this.sprites.vfxDeathSkull.width);
-          s.scale.set(sc);
-          this.vfxSpriteLayer.addChild(s);
-          this.deathSkullSprites.set(proj.id, s);
-        }
-        s.x = proj.x;
-        s.y = proj.y;
-        s.rotation = Math.sin(sim.elapsedTime * 14 + proj.id) * 0.15;
-        g.circle(proj.x, proj.y, proj.radius + 5);
-        g.fill({ color: 0x6b21a8, alpha: 0.28 });
-        continue;
-      }
-
       const col = hexToNum(proj.colorHex);
       const glow = hexToNum(proj.glowHex);
       const ang = Math.atan2(proj.vy, proj.vx);
       const cos = Math.cos(ang);
       const sin = Math.sin(ang);
+
+      if ((proj.kind === 'sd' || proj.element === 'death') && this.sprites.vfxDeathSkull) {
+        renderSpriteProj(
+          proj,
+          this.sprites.vfxDeathSkull,
+          proj.kind === 'sd' ? 32 : 26,
+          Math.sin(sim.elapsedTime * 14 + proj.id) * 0.15,
+          false,
+        );
+        g.circle(proj.x, proj.y, proj.radius + 4);
+        g.fill({ color: 0x6b21a8, alpha: 0.22 });
+        continue;
+      }
+
+      if (proj.element === 'ice' && this.sprites.vfxFrostShard) {
+        renderSpriteProj(proj, this.sprites.vfxFrostShard, 34, ang, true);
+        continue;
+      }
+
+      if ((proj.element === 'holy' || (proj.kind === 'arrow' && proj.piercing)) && this.sprites.vfxHolySpear) {
+        renderSpriteProj(proj, this.sprites.vfxHolySpear, 44, ang, true);
+        continue;
+      }
+
+      if (proj.kind === 'fireball' && this.sprites.vfxFirePlume) {
+        renderSpriteProj(proj, this.sprites.vfxFirePlume, 32, ang + Math.PI / 2, true);
+        continue;
+      }
+
+      if (proj.element === 'energy' && this.sprites.vfxLightningBolt) {
+        renderSpriteProj(proj, this.sprites.vfxLightningBolt, 36, ang, true);
+        continue;
+      }
+
+      if (proj.kind === 'weapon_throw' && this.sprites.vfxSteelSlash) {
+        renderSpriteProj(proj, this.sprites.vfxSteelSlash, 32, sim.elapsedTime * 22 + proj.id, true);
+        continue;
+      }
 
       if (proj.kind === 'arrow') {
         // Oriented Paladin/Minotaur arrow with motion streak, wooden shaft, golden broadhead & fletching!
@@ -3042,30 +3477,8 @@ export class GameRenderer {
         g.closePath();
         g.fill({ color: glow });
         g.stroke({ color: col, width: 1 });
-      } else if (proj.kind === 'weapon_throw') {
-        // Fast-spinning Knight forged steel throwing axe!
-        const spin = sim.elapsedTime * 22 + proj.id;
-        g.circle(proj.x, proj.y, proj.radius + 2);
-        g.stroke({ color: 0xe2e8f0, width: 2, alpha: 0.45 });
-        for (let b = 0; b < 2; b++) {
-          const ba = spin + b * Math.PI;
-          g.moveTo(proj.x + Math.cos(ba) * 10, proj.y + Math.sin(ba) * 10);
-          g.lineTo(proj.x - Math.cos(ba) * 10, proj.y - Math.sin(ba) * 10);
-        }
-        g.stroke({ color: 0xf8fafc, width: 3.5, alpha: 0.95 });
-        g.circle(proj.x, proj.y, 4);
-        g.fill({ color: col });
-      } else if (proj.kind === 'fireball') {
-        // Blazing monster fireball / arcane orb with tapered ember tail
-        g.moveTo(proj.x - cos * 20, proj.y - sin * 20);
-        g.lineTo(proj.x, proj.y);
-        g.stroke({ color: col, width: proj.radius * 1.1, alpha: 0.35 });
-        g.circle(proj.x, proj.y, proj.radius + 3);
-        g.fill({ color: col, alpha: 0.48 });
-        g.circle(proj.x + cos * 2, proj.y + sin * 2, proj.radius * 0.72);
-        g.fill({ color: glow });
       } else {
-        // Crisp mage wand/rod elemental bolt with tapered luminescent streak
+        // Crisp mage wand/rod elemental bolt fallback with tapered luminescent streak
         g.moveTo(proj.x - cos * 18, proj.y - sin * 18);
         g.lineTo(proj.x + cos * 4, proj.y + sin * 4);
         g.stroke({ color: col, width: proj.radius * 0.9, alpha: 0.42 });
@@ -3076,11 +3489,11 @@ export class GameRenderer {
       }
     }
 
-    for (const [id, s] of this.deathSkullSprites) {
-      if (!activeSkullIds.has(id)) {
+    for (const [id, s] of this.projectileSprites) {
+      if (!activeProjIds.has(id)) {
         this.vfxSpriteLayer.removeChild(s);
         s.destroy();
-        this.deathSkullSprites.delete(id);
+        this.projectileSprites.delete(id);
       }
     }
   }

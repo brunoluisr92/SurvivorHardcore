@@ -19,27 +19,43 @@ export interface SpriteBundle {
   druid: Texture;
   druid_attack: Texture;
   rat: Texture;
+  rat_attack: Texture;
   carrion_wyrm: Texture;
+  carrion_wyrm_attack: Texture;
   skeleton: Texture;
+  skeleton_attack: Texture;
   minotaur_archer: Texture;
+  minotaur_archer_attack: Texture;
   dread_eye: Texture;
+  dread_eye_attack: Texture;
   poison_spider: Texture;
+  poison_spider_attack: Texture;
   cyclops: Texture;
+  cyclops_attack: Texture;
   giant_spider: Texture;
+  giant_spider_attack: Texture;
   dragon: Texture;
+  dragon_attack: Texture;
   cinderlord: Texture;
   cinderlord_attack: Texture;
   vampire: Texture;
+  vampire_attack: Texture;
   necromancer: Texture;
+  necromancer_attack: Texture;
   banshee: Texture;
+  banshee_attack: Texture;
   arch_lich: Texture;
   arch_lich_attack: Texture;
   magma_elemental: Texture;
+  magma_elemental_attack: Texture;
   venom_wyvern: Texture;
+  venom_wyvern_attack: Texture;
   pyre_wyrm: Texture;
   pyre_wyrm_attack: Texture;
   hellhound: Texture;
+  hellhound_attack: Texture;
   shadow_warlock: Texture;
+  shadow_warlock_attack: Texture;
   abyssal_overlord: Texture;
   abyssal_overlord_attack: Texture;
   propBarrel: Texture | null;
@@ -54,6 +70,7 @@ export interface SpriteBundle {
   priestess_lyssa: Texture;
   merchant_aldric: Texture;
   blacksmith_vorak: Texture;
+  gauntlet_chronicler: Texture;
   templeForgeAnvil: Texture | null;
   gauntletObelisk: Texture | null;
   cathedralBg: Texture | null;
@@ -101,10 +118,19 @@ export interface SpriteBundle {
   vfxDeathSkull: Texture | null;
   vfxArcaneWall: Texture | null;
   vfxCastSigil: Texture | null;
+  vfxBriarWall: Texture | null;
+  vfxFrostShard: Texture | null;
+  vfxHolySpear: Texture | null;
+  vfxPoisonCloud: Texture | null;
+  vfxBloodCleave: Texture | null;
+  vfxShieldSpark: Texture | null;
   lootGold: Texture | null;
   lootBag: Texture | null;
   lootMeat: Texture | null;
   corpseBones: Texture | null;
+  corpseBeastCarcass: Texture | null;
+  corpseAshEmbers: Texture | null;
+  corpseEctoplasmShroud: Texture | null;
   dropHpPotion: Texture | null;
   dropMpPotion: Texture | null;
   dropRuneFire: Texture | null;
@@ -569,27 +595,43 @@ async function loadSpriteBundleInternal(): Promise<SpriteBundle> {
     druidRaw,
     druidAtkRaw,
     ratRaw,
+    ratAtkRaw,
     carrionWyrmRaw,
+    carrionWyrmAtkRaw,
     skeletonRaw,
+    skeletonAtkRaw,
     minotaurArcherRaw,
+    minotaurArcherAtkRaw,
     dreadEyeRaw,
+    dreadEyeAtkRaw,
     poisonSpiderRaw,
+    poisonSpiderAtkRaw,
     cyclopsRaw,
+    cyclopsAtkRaw,
     giantSpiderRaw,
+    giantSpiderAtkRaw,
     dragonRaw,
+    dragonAtkRaw,
     cinderlordRaw,
     cinderlordAtkRaw,
     vampireRaw,
+    vampireAtkRaw,
     necromancerRaw,
+    necromancerAtkRaw,
     bansheeRaw,
+    bansheeAtkRaw,
     archLichRaw,
     archLichAtkRaw,
     magmaElementalRaw,
+    magmaElementalAtkRaw,
     venomWyvernRaw,
+    venomWyvernAtkRaw,
     pyreWyrmRaw,
     pyreWyrmAtkRaw,
     hellhoundRaw,
+    hellhoundAtkRaw,
     shadowWarlockRaw,
+    shadowWarlockAtkRaw,
     abyssalOverlordRaw,
     abyssalOverlordAtkRaw,
     propBarrel,
@@ -604,6 +646,7 @@ async function loadSpriteBundleInternal(): Promise<SpriteBundle> {
     priestessLyssaRaw,
     merchantAldricRaw,
     blacksmithVorakRaw,
+    gauntletChroniclerRaw,
     templeForgeAnvil,
     gauntletObelisk,
     cathedralBg,
@@ -651,10 +694,19 @@ async function loadSpriteBundleInternal(): Promise<SpriteBundle> {
     vfxDeathSkull,
     vfxArcaneWall,
     vfxCastSigil,
+    vfxBriarWall,
+    vfxFrostShard,
+    vfxHolySpear,
+    vfxPoisonCloud,
+    vfxBloodCleave,
+    vfxShieldSpark,
     lootGold,
     lootBag,
     lootMeat,
     corpseBones,
+    corpseBeastCarcass,
+    corpseAshEmbers,
+    corpseEctoplasmShroud,
     dropHpPotion,
     dropMpPotion,
     dropRuneFire,
@@ -671,27 +723,43 @@ async function loadSpriteBundleInternal(): Promise<SpriteBundle> {
     L(manifest.sprites['druid']),
     L(manifest.sprites['druid_attack'] ?? '/assets/sprites/druid_attack.png'),
     L(manifest.sprites['rat']),
+    L(manifest.sprites['rat_attack'] ?? '/assets/sprites/rat_attack.png'),
     L(manifest.sprites['carrion_wyrm']),
+    L(manifest.sprites['carrion_wyrm_attack'] ?? '/assets/sprites/carrion_wyrm_attack.png'),
     L(manifest.sprites['skeleton']),
+    L(manifest.sprites['skeleton_attack'] ?? '/assets/sprites/skeleton_attack.png'),
     L(manifest.sprites['minotaur_archer']),
+    L(manifest.sprites['minotaur_archer_attack'] ?? '/assets/sprites/minotaur_archer_attack.png'),
     L(manifest.sprites['dread_eye']),
+    L(manifest.sprites['dread_eye_attack'] ?? '/assets/sprites/dread_eye_attack.png'),
     L(manifest.sprites['poison_spider']),
+    L(manifest.sprites['poison_spider_attack'] ?? '/assets/sprites/poison_spider_attack.png'),
     L(manifest.sprites['cyclops']),
+    L(manifest.sprites['cyclops_attack'] ?? '/assets/sprites/cyclops_attack.png'),
     L(manifest.sprites['giant_spider']),
+    L(manifest.sprites['giant_spider_attack'] ?? '/assets/sprites/giant_spider_attack.png'),
     L(manifest.sprites['dragon']),
+    L(manifest.sprites['dragon_attack'] ?? '/assets/sprites/dragon_attack.png'),
     L(manifest.sprites['cinderlord']),
     L('/assets/sprites/cinderlord_attack.png'),
     L(manifest.sprites['vampire']),
+    L(manifest.sprites['vampire_attack'] ?? '/assets/sprites/vampire_attack.png'),
     L(manifest.sprites['necromancer']),
+    L(manifest.sprites['necromancer_attack'] ?? '/assets/sprites/necromancer_attack.png'),
     L(manifest.sprites['banshee']),
+    L(manifest.sprites['banshee_attack'] ?? '/assets/sprites/banshee_attack.png'),
     L(manifest.sprites['arch_lich']),
     L('/assets/sprites/arch_lich_attack.png'),
     L(manifest.sprites['magma_elemental']),
+    L(manifest.sprites['magma_elemental_attack'] ?? '/assets/sprites/magma_elemental_attack.png'),
     L(manifest.sprites['venom_wyvern']),
+    L(manifest.sprites['venom_wyvern_attack'] ?? '/assets/sprites/venom_wyvern_attack.png'),
     L(manifest.sprites['pyre_wyrm']),
     L('/assets/sprites/pyre_wyrm_attack.png'),
     L(manifest.sprites['hellhound']),
+    L(manifest.sprites['hellhound_attack'] ?? '/assets/sprites/hellhound_attack.png'),
     L(manifest.sprites['shadow_warlock']),
+    L(manifest.sprites['shadow_warlock_attack'] ?? '/assets/sprites/shadow_warlock_attack.png'),
     L(manifest.sprites['abyssal_overlord']),
     L('/assets/sprites/abyssal_overlord_attack.png'),
     L('/assets/sprites/prop_barrel.png'),
@@ -706,6 +774,7 @@ async function loadSpriteBundleInternal(): Promise<SpriteBundle> {
     L(manifest.sprites['priestess_lyssa']),
     L(manifest.sprites['merchant_aldric'] ?? '/assets/sprites/merchant_aldric.png'),
     L('/assets/sprites/blacksmith_vorak.png'),
+    L('/assets/sprites/gauntlet_chronicler.png'),
     L('/assets/sprites/temple_forge_anvil.png'),
     L('/assets/sprites/gauntlet_obelisk.png'),
     L('/assets/sanctuary/ashgate_cathedral_bg.jpg'),
@@ -747,16 +816,25 @@ async function loadSpriteBundleInternal(): Promise<SpriteBundle> {
     L('/assets/tiles/decal_bones_ossuary_hd.png'),
     L('/assets/tiles/decal_biome_accent_hd.png'),
     N(manifest.tiles['blessing_shrine']),
-    N('/assets/vfx/fire_plume.png'),
-    N('/assets/vfx/lightning_bolt.png'),
-    N('/assets/vfx/steel_slash.png'),
-    N('/assets/vfx/death_skull.png'),
-    N('/assets/vfx/arcane_wall.png'),
-    N('/assets/vfx/cast_sigil.png'),
+    L('/assets/vfx/fire_plume.png'),
+    L('/assets/vfx/lightning_bolt.png'),
+    L('/assets/vfx/steel_slash.png'),
+    L('/assets/vfx/death_skull.png'),
+    L('/assets/vfx/arcane_wall.png'),
+    L('/assets/vfx/cast_sigil.png'),
+    L('/assets/vfx/briar_wall.png'),
+    L('/assets/vfx/frost_shard.png'),
+    L('/assets/vfx/holy_spear.png'),
+    L('/assets/vfx/poison_cloud.png'),
+    L('/assets/vfx/blood_cleave.png'),
+    L('/assets/vfx/shield_spark.png'),
     L('/assets/loot/loot_gold.png'),
     L('/assets/loot/loot_bag.png'),
     L('/assets/loot/loot_meat.png'),
     L('/assets/loot/corpse_bones.png'),
+    L('/assets/loot/corpse_beast_carcass.png'),
+    L('/assets/loot/corpse_ash_embers.png'),
+    L('/assets/loot/corpse_ectoplasm_shroud.png'),
     L('/assets/loot/drop_hp_potion.png'),
     L('/assets/loot/drop_mp_potion.png'),
     L('/assets/loot/drop_rune_fire.png'),
@@ -768,9 +846,25 @@ async function loadSpriteBundleInternal(): Promise<SpriteBundle> {
   const sorcerer = sorcererRaw ?? createSorcererSprite();
   const paladin = paladinRaw ?? createKnightSprite();
   const druid = druidRaw ?? createSorcererSprite();
+  const rat = ratRaw ?? createRatSprite();
+  const carrionWyrm = carrionWyrmRaw ?? createRotwormSprite();
+  const skeleton = skeletonRaw ?? createSkeletonSprite();
+  const minotaurArcher = minotaurArcherRaw ?? createMinotaurArcherSprite();
+  const dreadEye = dreadEyeRaw ?? createBeholderSprite();
+  const poisonSpider = poisonSpiderRaw ?? createPoisonSpiderSprite();
+  const cyclops = cyclopsRaw ?? createCyclopsSprite();
+  const giantSpider = giantSpiderRaw ?? createGiantSpiderSprite();
+  const dragon = dragonRaw ?? createDragonSprite(false);
   const cinderlord = cinderlordRaw ?? createDragonSprite(true);
+  const vampire = vampireRaw ?? createSkeletonSprite();
+  const necromancer = necromancerRaw ?? createSorcererSprite();
+  const banshee = bansheeRaw ?? createSkeletonSprite();
   const archLich = archLichRaw ?? createDragonSprite(true);
+  const magmaElemental = magmaElementalRaw ?? createCyclopsSprite();
+  const venomWyvern = venomWyvernRaw ?? createDragonSprite(false);
   const pyreWyrm = pyreWyrmRaw ?? createDragonSprite(true);
+  const hellhound = hellhoundRaw ?? createRatSprite();
+  const shadowWarlock = shadowWarlockRaw ?? createSorcererSprite();
   const abyssalOverlord = abyssalOverlordRaw ?? createDragonSprite(true);
 
   return {
@@ -784,28 +878,44 @@ async function loadSpriteBundleInternal(): Promise<SpriteBundle> {
     paladin_attack: paladinAtkRaw ?? paladin,
     druid,
     druid_attack: druidAtkRaw ?? druid,
-    rat: ratRaw ?? createRatSprite(),
-    carrion_wyrm: carrionWyrmRaw ?? createRotwormSprite(),
-    skeleton: skeletonRaw ?? createSkeletonSprite(),
-    minotaur_archer: minotaurArcherRaw ?? createMinotaurArcherSprite(),
-    dread_eye: dreadEyeRaw ?? createBeholderSprite(),
-    poison_spider: poisonSpiderRaw ?? createPoisonSpiderSprite(),
-    cyclops: cyclopsRaw ?? createCyclopsSprite(),
-    giant_spider: giantSpiderRaw ?? createGiantSpiderSprite(),
-    dragon: dragonRaw ?? createDragonSprite(false),
+    rat,
+    rat_attack: ratAtkRaw ?? rat,
+    carrion_wyrm: carrionWyrm,
+    carrion_wyrm_attack: carrionWyrmAtkRaw ?? carrionWyrm,
+    skeleton,
+    skeleton_attack: skeletonAtkRaw ?? skeleton,
+    minotaur_archer: minotaurArcher,
+    minotaur_archer_attack: minotaurArcherAtkRaw ?? minotaurArcher,
+    dread_eye: dreadEye,
+    dread_eye_attack: dreadEyeAtkRaw ?? dreadEye,
+    poison_spider: poisonSpider,
+    poison_spider_attack: poisonSpiderAtkRaw ?? poisonSpider,
+    cyclops,
+    cyclops_attack: cyclopsAtkRaw ?? cyclops,
+    giant_spider: giantSpider,
+    giant_spider_attack: giantSpiderAtkRaw ?? giantSpider,
+    dragon,
+    dragon_attack: dragonAtkRaw ?? dragon,
     cinderlord,
     cinderlord_attack: cinderlordAtkRaw ?? cinderlord,
-    vampire: vampireRaw ?? createSkeletonSprite(),
-    necromancer: necromancerRaw ?? createSorcererSprite(),
-    banshee: bansheeRaw ?? createSkeletonSprite(),
+    vampire,
+    vampire_attack: vampireAtkRaw ?? vampire,
+    necromancer,
+    necromancer_attack: necromancerAtkRaw ?? necromancer,
+    banshee,
+    banshee_attack: bansheeAtkRaw ?? banshee,
     arch_lich: archLich,
     arch_lich_attack: archLichAtkRaw ?? archLich,
-    magma_elemental: magmaElementalRaw ?? createCyclopsSprite(),
-    venom_wyvern: venomWyvernRaw ?? createDragonSprite(false),
+    magma_elemental: magmaElemental,
+    magma_elemental_attack: magmaElementalAtkRaw ?? magmaElemental,
+    venom_wyvern: venomWyvern,
+    venom_wyvern_attack: venomWyvernAtkRaw ?? venomWyvern,
     pyre_wyrm: pyreWyrm,
     pyre_wyrm_attack: pyreWyrmAtkRaw ?? pyreWyrm,
-    hellhound: hellhoundRaw ?? createRatSprite(),
-    shadow_warlock: shadowWarlockRaw ?? createSorcererSprite(),
+    hellhound,
+    hellhound_attack: hellhoundAtkRaw ?? hellhound,
+    shadow_warlock: shadowWarlock,
+    shadow_warlock_attack: shadowWarlockAtkRaw ?? shadowWarlock,
     abyssal_overlord: abyssalOverlord,
     abyssal_overlord_attack: abyssalOverlordAtkRaw ?? abyssalOverlord,
     propBarrel,
@@ -820,6 +930,7 @@ async function loadSpriteBundleInternal(): Promise<SpriteBundle> {
     priestess_lyssa: priestessLyssaRaw ?? createSorcererSprite(),
     merchant_aldric: merchantAldricRaw ?? sorcerer,
     blacksmith_vorak: blacksmithVorakRaw ?? knight,
+    gauntlet_chronicler: gauntletChroniclerRaw ?? sorcerer,
     templeForgeAnvil,
     gauntletObelisk,
     cathedralBg,
@@ -867,10 +978,19 @@ async function loadSpriteBundleInternal(): Promise<SpriteBundle> {
     vfxDeathSkull,
     vfxArcaneWall,
     vfxCastSigil,
+    vfxBriarWall,
+    vfxFrostShard,
+    vfxHolySpear,
+    vfxPoisonCloud,
+    vfxBloodCleave,
+    vfxShieldSpark,
     lootGold,
     lootBag,
     lootMeat,
     corpseBones,
+    corpseBeastCarcass,
+    corpseAshEmbers,
+    corpseEctoplasmShroud,
     dropHpPotion,
     dropMpPotion,
     dropRuneFire,

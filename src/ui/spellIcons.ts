@@ -5,8 +5,6 @@
  * (zero opaque black-square icon backgrounds!).
  */
 export function getActionIconUrl(actionId: string): string {
-  if (actionId === 'adventurer_strike') return '/assets/spells/front_sweep.png';
-  if (actionId === 'adventurer_mend') return '/assets/spells/wound_mend.png';
   if (actionId === 'use_hp_potion') return '/assets/loot/drop_hp_potion.png';
   if (actionId === 'use_mp_potion') return '/assets/loot/drop_mp_potion.png';
   if (actionId === 'rune_death') return '/assets/loot/drop_rune_death.png';
@@ -20,9 +18,9 @@ export function getActionIconUrl(actionId: string): string {
 
 const ITEM_ICON_MAP: Record<string, string> = {
   // Rookgaard Adventurer Starters
-  short_sword: '/assets/items/sword_steel.png',
-  wooden_buckler: '/assets/items/shield_iron.png',
-  leather_tunic: '/assets/items/ranger_jerkin.png',
+  short_sword: '/assets/items/short_sword.png',
+  wooden_buckler: '/assets/items/wooden_buckler.png',
+  leather_tunic: '/assets/items/leather_tunic.png',
 
   // Weapons
   spike_sword: '/assets/items/sword_steel.png',
@@ -30,14 +28,14 @@ const ITEM_ICON_MAP: Record<string, string> = {
   fire_sword: '/assets/items/sword_fire.png',
   abyssal_blade: '/assets/items/abyssal_blade.png',
   wand_of_vortex: '/assets/items/wand_arcane.png',
-  wand_of_inferno: '/assets/items/wand_arcane.png',
+  wand_of_inferno: '/assets/items/wand_of_inferno.png',
   scepter_of_storms: '/assets/items/scepter_of_storms.png',
   hunting_spear: '/assets/items/hunting_spear.png',
   hunting_bow: '/assets/items/hunting_bow.png',
-  elven_crossbow: '/assets/items/hunting_bow.png',
+  elven_crossbow: '/assets/items/elven_crossbow.png',
   infernal_arbalest: '/assets/items/infernal_arbalest.png',
   hailstorm_rod: '/assets/items/hailstorm_rod.png',
-  glacial_rod: '/assets/items/hailstorm_rod.png',
+  glacial_rod: '/assets/items/glacial_rod.png',
   frostspire_rod: '/assets/items/frostspire_rod.png',
 
   // Shields / Offhands
@@ -49,8 +47,8 @@ const ITEM_ICON_MAP: Record<string, string> = {
 
   // Armor & Boots
   plate_armor: '/assets/items/armor_plate.png',
-  knight_armor: '/assets/items/armor_plate.png',
-  dragon_scale_mail: '/assets/items/runed_plate_armor.png',
+  knight_armor: '/assets/items/knight_armor.png',
+  dragon_scale_mail: '/assets/items/dragon_scale_mail.png',
   runed_plate_armor: '/assets/items/runed_plate_armor.png',
   spirit_cloak: '/assets/items/mage_robes.png',
   ranger_jerkin: '/assets/items/ranger_jerkin.png',
@@ -71,9 +69,9 @@ const ITEM_ICON_MAP: Record<string, string> = {
   strong_health_potion: '/assets/items/strong_hp_potion.png',
   mana_potion: '/assets/loot/drop_mp_potion.png',
   strong_mana_potion: '/assets/items/strong_mp_potion.png',
-  cheese: '/assets/loot/loot_meat.png',
+  cheese: '/assets/items/cheese.png',
   meat: '/assets/loot/loot_meat.png',
-  ham: '/assets/loot/loot_meat.png',
+  ham: '/assets/items/ham.png',
   dragon_ham: '/assets/items/dragon_ham.png',
 
   // Runes

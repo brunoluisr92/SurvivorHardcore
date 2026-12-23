@@ -14,13 +14,24 @@ describe('Milestone 4.2 — HD-2D Icon Visual Unity', () => {
     expect(getActionIconUrl('eternal_winter')).toBe('/assets/spells/eternal_winter.png');
     expect(getActionIconUrl('lantern_light')).toBe('/assets/spells/lantern_light.png');
     expect(getActionIconUrl('haste')).toBe('/assets/spells/haste.png');
-    expect(getActionIconUrl('adventurer_strike')).toBe('/assets/spells/front_sweep.png');
+    expect(getActionIconUrl('adventurer_strike')).toBe('/assets/spells/adventurer_strike.png');
+    expect(getActionIconUrl('adventurer_mend')).toBe('/assets/spells/adventurer_mend.png');
   });
 
   it('maps distinct chase relics & rings to unique transparent HD-2D item PNGs', () => {
     expect(getItemIconUrl('dragon_shield')).toBe('/assets/items/dragon_shield.png');
     expect(getItemIconUrl('serpent_sword')).toBe('/assets/items/serpent_sword.png');
     expect(getItemIconUrl('dragon_ham')).toBe('/assets/items/dragon_ham.png');
+    expect(getItemIconUrl('short_sword')).toBe('/assets/items/short_sword.png');
+    expect(getItemIconUrl('wooden_buckler')).toBe('/assets/items/wooden_buckler.png');
+    expect(getItemIconUrl('leather_tunic')).toBe('/assets/items/leather_tunic.png');
+    expect(getItemIconUrl('wand_of_inferno')).toBe('/assets/items/wand_of_inferno.png');
+    expect(getItemIconUrl('elven_crossbow')).toBe('/assets/items/elven_crossbow.png');
+    expect(getItemIconUrl('glacial_rod')).toBe('/assets/items/glacial_rod.png');
+    expect(getItemIconUrl('knight_armor')).toBe('/assets/items/knight_armor.png');
+    expect(getItemIconUrl('dragon_scale_mail')).toBe('/assets/items/dragon_scale_mail.png');
+    expect(getItemIconUrl('cheese')).toBe('/assets/items/cheese.png');
+    expect(getItemIconUrl('ham')).toBe('/assets/items/ham.png');
     expect(getItemIconUrl('time_ring')).toBe('/assets/items/time_ring.png');
     expect(getItemIconUrl('might_ring')).toBe('/assets/items/might_ring.png');
     expect(getItemIconUrl('energy_ring')).toBe('/assets/items/energy_ring.png');
