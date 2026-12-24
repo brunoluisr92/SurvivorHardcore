@@ -117,7 +117,7 @@ export function LevelUpModal({
               }}
             >
               <img
-                src={`/assets/sprites/${hud.vocationId}.png`}
+                src={`assets/sprites/${hud.vocationId}.png`}
                 alt={vocDef.name}
                 style={{ width: '52px', height: '52px', objectFit: 'contain' }}
               />
@@ -576,7 +576,7 @@ export function VocationAwakeningModal({
                   }}
                 >
                   <img
-                    src={`/assets/sprites/${vid}.png`}
+                    src={`assets/sprites/${vid}.png`}
                     alt={v.name}
                     style={{
                       height: '104px',
@@ -1031,7 +1031,7 @@ export function PauseModal({
         <div
           className="rpg-window-banner"
           style={{
-            backgroundImage: 'url(/assets/sanctuary/character_hall_bg.jpg)',
+            backgroundImage: 'url(assets/sanctuary/character_hall_bg.jpg)',
             padding: '14px 16px',
             display: 'flex',
             justifyContent: 'space-between',
@@ -1052,7 +1052,7 @@ export function PauseModal({
               }}
             >
               <img
-                src={`/assets/sprites/${hud.vocationId}.png`}
+                src={`assets/sprites/${hud.vocationId}.png`}
                 alt={vocDef.name}
                 style={{ width: '54px', height: '54px', objectFit: 'contain' }}
               />
@@ -1550,7 +1550,7 @@ export function TombstoneChoiceModal({
             }}
           >
             <img
-              src="/assets/props/prop_tombstone.png"
+              src="assets/props/prop_tombstone.png"
               alt="Fallen Hero Tombstone"
               style={{ width: '62px', height: '62px', objectFit: 'contain' }}
             />
@@ -1631,7 +1631,7 @@ export function TombstoneChoiceModal({
             </div>
             <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
               <img
-                src="/assets/props/prop_tombstone_consecrated.png"
+                src="assets/props/prop_tombstone_consecrated.png"
                 alt="Consecrated"
                 style={{ width: '32px', height: '32px', objectFit: 'contain' }}
               />
@@ -1866,7 +1866,7 @@ export function RunEndModal({
         <div
           className="rpg-window-banner"
           style={{
-            backgroundImage: `url(${extracted ? '/assets/sanctuary/vault_banner.jpg' : '/assets/sanctuary/oracle_banner.jpg'})`,
+            backgroundImage: `url(${extracted ? 'assets/sanctuary/vault_banner.jpg' : 'assets/sanctuary/oracle_banner.jpg'})`,
             padding: '22px 24px 18px',
             display: 'flex',
             alignItems: 'center',
@@ -1892,10 +1892,10 @@ export function RunEndModal({
             <img
               src={
                 extracted
-                  ? `/assets/sprites/${hud.vocationId}.png`
+                  ? `assets/sprites/${hud.vocationId}.png`
                   : killerSpriteId
-                    ? `/assets/sprites/${killerSpriteId}.png`
-                    : '/assets/loot/corpse_bones.png'
+                    ? `assets/sprites/${killerSpriteId}.png`
+                    : 'assets/loot/corpse_bones.png'
               }
               alt={extracted ? hud.vocationId : hud.killerName || 'Slain'}
               style={{ width: '62px', height: '62px', objectFit: 'contain' }}

@@ -80,7 +80,7 @@ export function LandingScreen({
         style={{
           position: 'absolute',
           inset: 0,
-          backgroundImage: 'url(/assets/landing_bg.jpg)',
+          backgroundImage: 'url(assets/landing_bg.jpg)',
           backgroundSize: 'cover',
           backgroundPosition: 'center',
           filter: 'brightness(0.66) contrast(1.06)',

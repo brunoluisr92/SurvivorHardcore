@@ -336,7 +336,7 @@ export function HudOverlay({
                 }}
               >
                 <img
-                  src={`/assets/sprites/${hud.vocationId}.png`}
+                  src={`assets/sprites/${hud.vocationId}.png`}
                   alt={hud.vocationId}
                   style={{ width: isCompactViewport ? '38px' : '52px', height: isCompactViewport ? '38px' : '52px', objectFit: 'contain' }}
                 />
@@ -403,7 +403,7 @@ export function HudOverlay({
                 {/* Compact Icon Stat Strip */}
                 <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: isCompactViewport ? '6px' : '12px', fontSize: isCompactViewport ? '8.5px' : '9px' }}>
                   <span style={{ color: '#f0c75e', display: 'flex', alignItems: 'center', gap: '3px' }} title="Gold carried this run">
-                    <img src="/assets/loot/loot_gold.png" alt="gp" style={{ width: isCompactViewport ? '12px' : '15px', height: isCompactViewport ? '12px' : '15px', objectFit: 'contain' }} />
+                    <img src="assets/loot/loot_gold.png" alt="gp" style={{ width: isCompactViewport ? '12px' : '15px', height: isCompactViewport ? '12px' : '15px', objectFit: 'contain' }} />
                     {hud.gold}
                   </span>
                   <span style={{ color: '#d4cedb', display: 'flex', alignItems: 'center', gap: '3px' }} title="Monsters slain this run">
@@ -419,7 +419,7 @@ export function HudOverlay({
                           : 'Hungry: HP & Mana food regen paused. Collect Cheese, Meat, or Ham from slain enemies or Barrels!'
                       }
                     >
-                      <img src="/assets/loot/loot_meat.png" alt="food" style={{ width: '15px', height: '15px', objectFit: 'contain' }} />
+                      <img src="assets/loot/loot_meat.png" alt="food" style={{ width: '15px', height: '15px', objectFit: 'contain' }} />
                       {hud.foodTimer > 0 ? `FED ${Math.ceil(hud.foodTimer)}s` : 'HUNGRY'}
                     </span>
                   )}
@@ -777,7 +777,7 @@ export function HudOverlay({
                       }}
                     >
                       <img
-                        src={`/assets/sprites/${hud.bossDefId}.png`}
+                        src={`assets/sprites/${hud.bossDefId}.png`}
                         alt={hud.bossName}
                         style={{ width: isCompactViewport ? '28px' : '38px', height: isCompactViewport ? '28px' : '38px', objectFit: 'contain' }}
                       />

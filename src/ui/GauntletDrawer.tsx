@@ -180,7 +180,7 @@ export function GauntletDrawer({
             }}
           >
             <img
-              src="/assets/sprites/gauntlet_chronicler.png"
+              src="assets/sprites/gauntlet_chronicler.png"
               alt="Warden Vael"
               style={{ width: '32px', height: '32px', objectFit: 'contain' }}
             />
@@ -260,7 +260,7 @@ export function GauntletDrawer({
                 }}
               >
                 <img
-                  src={`/assets/sprites/${spec.vocationId}.png`}
+                  src={`assets/sprites/${spec.vocationId}.png`}
                   alt={vocDef.name}
                   style={{ width: '44px', height: '44px', objectFit: 'contain' }}
                 />
@@ -285,7 +285,7 @@ export function GauntletDrawer({
               style={{ width: '44px', height: '44px', display: 'grid', placeItems: 'center', borderColor: '#9e7840', flexShrink: 0 }}
             >
               <img
-                src="/assets/sprites/gauntlet_obelisk.png"
+                src="assets/sprites/gauntlet_obelisk.png"
                 alt="Gauntlet Obelisk"
                 style={{ width: '36px', height: '40px', objectFit: 'contain' }}
               />

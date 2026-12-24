@@ -206,12 +206,12 @@ export async function renderRunChronicleCanvas(
 
   // 4. Load Portraits + Equipped Relic Icons in Parallel
   const equipIds = Object.values(hud.equipment).filter((id): id is string => Boolean(id)).slice(0, 6);
-  const heroPortraitSrc = `/assets/sprites/${hud.vocationId}.png`;
+  const heroPortraitSrc = `assets/sprites/${hud.vocationId}.png`;
   const rightPortraitSrc = extracted
-    ? '/assets/loot/loot_gold.png'
+    ? 'assets/loot/loot_gold.png'
     : killerSpriteId
-      ? `/assets/sprites/${killerSpriteId}.png`
-      : '/assets/loot/corpse_bones.png';
+      ? `assets/sprites/${killerSpriteId}.png`
+      : 'assets/loot/corpse_bones.png';
 
   const [heroImg, rightImg, ...equipImgs] = await Promise.all([
     loadImageSafe(heroPortraitSrc),

@@ -239,7 +239,7 @@ export function CharacterCreateScreen({
         style={{
           position: 'fixed',
           inset: 0,
-          backgroundImage: 'url(/assets/sanctuary/character_hall_bg.jpg)',
+          backgroundImage: 'url(assets/sanctuary/character_hall_bg.jpg)',
           backgroundSize: 'cover',
           backgroundPosition: 'center',
           filter: 'brightness(0.62) contrast(1.06)',
@@ -386,9 +386,9 @@ export function CharacterCreateScreen({
                   }}
                 />
                 <img
-                  src="/assets/sprites/adventurer.png"
+                  src="assets/sprites/adventurer.png"
                   onError={(e) => {
-                    (e.currentTarget as HTMLImageElement).src = '/assets/sprites/knight.png';
+                    (e.currentTarget as HTMLImageElement).src = 'assets/sprites/knight.png';
                   }}
                   alt="Novice Adventurer"
                   style={{
@@ -644,9 +644,9 @@ export function CharacterCreateScreen({
                           }}
                         >
                           <img
-                            src={`/assets/sprites/${hero.vocationId}.png`}
+                            src={`assets/sprites/${hero.vocationId}.png`}
                             onError={(e) => {
-                              (e.currentTarget as HTMLImageElement).src = '/assets/sprites/knight.png';
+                              (e.currentTarget as HTMLImageElement).src = 'assets/sprites/knight.png';
                             }}
                             alt={hero.name}
                             style={{ width: '42px', height: '42px', objectFit: 'contain' }}
@@ -769,7 +769,7 @@ export function CharacterCreateScreen({
                         />
                       )}
                       <img
-                        src={`/assets/sprites/${focusedHero.vocationId}.png`}
+                        src={`assets/sprites/${focusedHero.vocationId}.png`}
                         alt={focusedHero.name}
                         style={{ height: '120px', width: 'auto', objectFit: 'contain', filter: 'drop-shadow(0 8px 14px rgba(0,0,0,0.9))', position: 'relative', zIndex: 1 }}
                       />

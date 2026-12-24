@@ -40,6 +40,7 @@ function strictProductionCspPlugin() {
 }
 
 export default defineConfig({
+  base: './',
   plugins: [react(), strictProductionCspPlugin()],
   build: {
     rollupOptions: {

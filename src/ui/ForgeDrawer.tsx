@@ -174,7 +174,7 @@ export function ForgeDrawer({
             }}
           >
             <img
-              src="/assets/sprites/blacksmith_vorak.png"
+              src="assets/sprites/blacksmith_vorak.png"
               alt="Blacksmith Vorak"
               style={{ width: '32px', height: '32px', objectFit: 'contain' }}
             />
@@ -188,7 +188,7 @@ export function ForgeDrawer({
         <div style={{ display: 'flex', alignItems: 'center', gap: '6px', flexWrap: 'wrap' }}>
           <div className="rpg-tag-iron" style={{ borderColor: '#9e7840', color: '#e6c16c', padding: '3px 8px', fontSize: '11px' }}>
             <img
-              src="/assets/loot/loot_gold.png"
+              src="assets/loot/loot_gold.png"
               alt="Gold"
               style={{ width: '14px', height: '14px', objectFit: 'contain' }}
             />

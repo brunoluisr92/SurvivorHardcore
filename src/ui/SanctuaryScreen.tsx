@@ -1122,7 +1122,7 @@ export function SanctuaryScreen({
               }}
             >
               <img
-                src="/assets/loot/loot_gold.png"
+                src="assets/loot/loot_gold.png"
                 alt="Gold"
                 style={{ width: '18px', height: '18px', objectFit: 'contain' }}
               />
@@ -1494,20 +1494,20 @@ export function SanctuaryScreen({
               style={{
                 backgroundImage:
                   activeDrawer === 'vault'
-                    ? 'url(/assets/sanctuary/vault_banner.jpg)'
+                    ? 'url(assets/sanctuary/vault_banner.jpg)'
                     : activeDrawer === 'merchant'
-                      ? 'url(/assets/sanctuary/merchant_banner.jpg)'
+                      ? 'url(assets/sanctuary/merchant_banner.jpg)'
                       : activeDrawer === 'blessings'
-                        ? 'url(/assets/sanctuary/blessings_banner.jpg)'
+                        ? 'url(assets/sanctuary/blessings_banner.jpg)'
                         : activeDrawer === 'vocation'
-                          ? 'url(/assets/sanctuary/oracle_banner.jpg)'
+                          ? 'url(assets/sanctuary/oracle_banner.jpg)'
                           : activeDrawer === 'forge'
-                            ? 'url(/assets/sanctuary/forge_banner.jpg)'
+                            ? 'url(assets/sanctuary/forge_banner.jpg)'
                             : activeDrawer === 'bestiary'
-                              ? 'url(/assets/sanctuary/bestiary_banner.jpg)'
+                              ? 'url(assets/sanctuary/bestiary_banner.jpg)'
                               : activeDrawer === 'gauntlet'
-                                ? 'url(/assets/sanctuary/gauntlet_banner.jpg)'
-                                : 'url(/assets/sanctuary/stairs_banner.jpg)',
+                                ? 'url(assets/sanctuary/gauntlet_banner.jpg)'
+                                : 'url(assets/sanctuary/stairs_banner.jpg)',
                 padding: '10px 16px',
                 minHeight: '72px',
                 display: 'flex',
@@ -1891,7 +1891,7 @@ export function SanctuaryScreen({
                 <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '12px', flexWrap: 'wrap' }}>
                   <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
                     <div className="rpg-slot" style={{ width: '48px', height: '48px', display: 'grid', placeItems: 'center', borderColor: '#4ade80', flexShrink: 0 }}>
-                      <img src="/assets/sprites/merchant_aldric.png" alt="Merchant Aldric" style={{ width: '42px', height: '42px', objectFit: 'contain' }} />
+                      <img src="assets/sprites/merchant_aldric.png" alt="Merchant Aldric" style={{ width: '42px', height: '42px', objectFit: 'contain' }} />
                     </div>
                     <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap' }}>
                       <button
@@ -1920,7 +1920,7 @@ export function SanctuaryScreen({
                   </div>
                   <div style={{ display: 'flex', gap: '6px', alignItems: 'center' }}>
                     <div className="rpg-well" style={{ padding: '5px 10px', borderColor: '#c89b3c', display: 'flex', alignItems: 'center', gap: '6px' }}>
-                      <img src="/assets/loot/loot_gold.png" alt="Gold" style={{ width: '18px', height: '18px', objectFit: 'contain' }} />
+                      <img src="assets/loot/loot_gold.png" alt="Gold" style={{ width: '18px', height: '18px', objectFit: 'contain' }} />
                       <span style={{ fontSize: '12px', fontWeight: 700, color: 'var(--ui-gold-bright)' }}>{depot.gold.toLocaleString()} gp</span>
                     </div>
                     <div className="rpg-well" style={{ padding: '5px 10px', borderColor: '#7b5594', fontSize: '11px', fontWeight: 700, color: '#c4a1db' }}>
@@ -2438,7 +2438,7 @@ export function SanctuaryScreen({
                           {promoted ? promoInfo.title.toUpperCase() : v.name.toUpperCase()}
                         </div>
                         <img
-                          src={`/assets/sprites/${vid}.png`}
+                          src={`assets/sprites/${vid}.png`}
                           alt={v.name}
                           style={{ width: '82px', height: '82px', objectFit: 'contain' }}
                         />
@@ -2593,7 +2593,7 @@ export function SanctuaryScreen({
                 <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '12px', flexWrap: 'wrap' }}>
                   <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
                     <div className="rpg-slot" style={{ width: '52px', height: '52px', display: 'grid', placeItems: 'center', borderColor: '#f97316', flexShrink: 0 }}>
-                      <img src="/assets/sprites/priestess_lyssa.png" alt="Priestess Lyssa" style={{ width: '44px', height: '44px', objectFit: 'contain' }} />
+                      <img src="assets/sprites/priestess_lyssa.png" alt="Priestess Lyssa" style={{ width: '44px', height: '44px', objectFit: 'contain' }} />
                     </div>
                     <div>
                       <div style={{ fontSize: '11px', color: '#f97316' }}>PRIESTESS LYSSA OF ASHGATE</div>
@@ -2607,7 +2607,7 @@ export function SanctuaryScreen({
                       {depot.consecrationKarma} KARMA{karmaDiscountPct > 0 ? ` (-${karmaDiscountPct}%)` : ''}
                     </div>
                     <div className="rpg-well" style={{ padding: '5px 10px', borderColor: '#9e7840', display: 'flex', alignItems: 'center', gap: '6px' }}>
-                      <img src="/assets/loot/loot_gold.png" alt="Gold" style={{ width: '18px', height: '18px', objectFit: 'contain' }} />
+                      <img src="assets/loot/loot_gold.png" alt="Gold" style={{ width: '18px', height: '18px', objectFit: 'contain' }} />
                       <span style={{ fontSize: '12px', fontWeight: 700, color: 'var(--ui-gold-bright)' }}>{depot.gold.toLocaleString()} gp</span>
                     </div>
                   </div>
@@ -3305,7 +3305,7 @@ export function SanctuaryScreen({
                 style={{ width: '56px', height: '56px', display: 'grid', placeItems: 'center', borderColor: '#c89b3c', flexShrink: 0 }}
               >
                 <img
-                  src={`/assets/sprites/${inspectedPeer.vocationId}.png`}
+                  src={`assets/sprites/${inspectedPeer.vocationId}.png`}
                   alt={inspectedPeer.name}
                   style={{ width: '48px', height: '48px', objectFit: 'contain' }}
                 />

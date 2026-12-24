@@ -70,7 +70,7 @@ describe('Milestone 6.0A — True Hardcore Combat, Stakes, Strict Class Locks & 
       expect(def.isClassUnique).toBe(true);
       expect(def.uniqueSummary?.length).toBeGreaterThan(20);
       expect(def.uniqueTradeoff?.length).toBeGreaterThan(10);
-      expect(getItemIconUrl(id)).toBe(`/assets/items/${id}.png`);
+      expect(getItemIconUrl(id)).toBe(`assets/items/${id}.png`);
     }
 
     // 65% smart-biased relic picker favors active vocation while still rolling off-class drops

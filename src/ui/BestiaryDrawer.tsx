@@ -152,7 +152,7 @@ export function BestiaryDrawer({ depot, onUpdateProfile, onInspectItem, onTabCha
                         }}
                       >
                         <img
-                          src={`/assets/sprites/${mid}.png`}
+                          src={`assets/sprites/${mid}.png`}
                           alt={def.name}
                           style={{
                             width: '48px',
