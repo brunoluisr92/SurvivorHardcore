@@ -58,6 +58,7 @@ export interface SpriteBundle {
   shadow_warlock_attack: Texture;
   abyssal_overlord: Texture;
   abyssal_overlord_attack: Texture;
+  treasure_goblin: Texture;
   propBarrel: Texture | null;
   propOilCask: Texture | null;
   propBossBell: Texture | null;
@@ -649,6 +650,7 @@ async function loadSpriteBundleInternal(): Promise<SpriteBundle> {
     shadowWarlockAtkRaw,
     abyssalOverlordRaw,
     abyssalOverlordAtkRaw,
+    treasureGoblinRaw,
     propBarrel,
     propOilCask,
     propBossBell,
@@ -791,6 +793,7 @@ async function loadSpriteBundleInternal(): Promise<SpriteBundle> {
     L(manifest.sprites['shadow_warlock_attack'] ?? 'assets/sprites/shadow_warlock_attack.png'),
     L(manifest.sprites['abyssal_overlord']),
     L('assets/sprites/abyssal_overlord_attack.png'),
+    L('assets/sprites/treasure_goblin.png'),
     L('assets/sprites/prop_barrel.png'),
     L('assets/props/prop_oil_cask.png'),
     L('assets/props/prop_boss_bell.png'),
@@ -961,6 +964,7 @@ async function loadSpriteBundleInternal(): Promise<SpriteBundle> {
     shadow_warlock_attack: shadowWarlockAtkRaw ?? shadowWarlock,
     abyssal_overlord: abyssalOverlord,
     abyssal_overlord_attack: abyssalOverlordAtkRaw ?? abyssalOverlord,
+    treasure_goblin: treasureGoblinRaw ?? rat,
     propBarrel,
     propOilCask,
     propBossBell,

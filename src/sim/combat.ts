@@ -9,7 +9,11 @@ import { getActiveRelicSets } from '../data/sets';
 import type { ElementType, RelicSetId, StatusEffectType, UniqueEffectId } from '../data/types';
 import { getVocationDef } from '../data/vocations';
 import type { GameSimulation } from './engine';
-import type { MonsterEntity, PlayerState } from './types';
+import type { EliteAffix, MonsterEntity, PlayerState } from './types';
+
+export function hasEliteAffix(monster: MonsterEntity, affix: EliteAffix): boolean {
+  return monster.eliteAffix === affix || Boolean(monster.eliteAffixes?.includes(affix));
+}
 
 export interface DerivedPlayerStats {
   maxHp: number;
@@ -805,6 +809,11 @@ export function applyDamageToMonster(
 ): number {
   if (monster.hp <= 0) return 0;
 
+  // Taking damage immediately spooks a Covetous Treasure Goblin into full sprint!
+  if (monster.isTreasureGoblin) {
+    monster.goblinAlerted = true;
+  }
+
   // Brief invulnerable roar window during Boss Phase II transition (distinct INVULNERABLE tag!)
   if ((monster.phaseInvulnTimer ?? 0) > 0) {
     sim.emit({
@@ -850,14 +859,16 @@ export function applyDamageToMonster(
   const sigilMult = hasStatus(sim.player.statuses, 'abyssal_surge') ? 1.3 : 1.0;
   // Additive Critical Precision bonus on top of base 1.6x crit multiplier (1.6 -> 1.75/1.85/1.98x, not multiplicative 2.21x!)
   const critBonusMult = isCrit && pStatsForDmg.critDamageBonus > 0 ? (1.6 + pStatsForDmg.critDamageBonus) / 1.6 : 1;
+  // Shielding Elite dome reduces incoming damage by 85% while active!
+  const shieldingMult = (monster.shieldingActiveTimer ?? 0) > 0 ? 0.15 : 1.0;
   const finalDamage = Math.max(
     1,
-    Math.round(rawDamage * (1 - resist) * charmMult * bossMult * sigilMult * critBonusMult),
+    Math.round(rawDamage * (1 - resist) * charmMult * bossMult * sigilMult * critBonusMult * shieldingMult),
   );
 
   // Arcane-Warded Elite barrier absorbs incoming damage before HP!
   let hpDamage = finalDamage;
-  if (monster.eliteAffix === 'arcane_ward' && (monster.eliteShield ?? 0) > 0) {
+  if (hasEliteAffix(monster, 'arcane_ward') && (monster.eliteShield ?? 0) > 0) {
     monster.eliteShieldDelay = 3.5;
     const absorbed = Math.min(monster.eliteShield!, hpDamage);
     monster.eliteShield = Math.max(0, monster.eliteShield! - absorbed);
@@ -874,7 +885,7 @@ export function applyDamageToMonster(
         manaAbsorbed: true,
       });
     }
-  } else if (monster.eliteAffix === 'arcane_ward') {
+  } else if (hasEliteAffix(monster, 'arcane_ward')) {
     monster.eliteShieldDelay = 3.5;
   }
 

@@ -405,6 +405,7 @@ export function App() {
       consecrationKarma: depot.consecrationKarma,
       gauntletMeta: activeRun.gauntletMeta,
       hauntedGhosts: activeRun.hauntedGhosts,
+      atlasNodes: activeRun.gauntletMeta ? [] : depot.atlasNodes,
     });
     sim.autoLockTarget = settingsRef.current.autoLockTarget;
     simRef.current = sim;

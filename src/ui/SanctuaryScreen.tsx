@@ -7,6 +7,12 @@ import {
   type GearInstance,
 } from '../data/affixes';
 import {
+  ATLAS_BRANCHES,
+  ATLAS_RESPEC_GOLD_COST,
+  getAtlasBranchNodes,
+  MAX_ATLAS_POINTS,
+} from '../data/atlas';
+import {
   BLESSING_LIST,
   getWaypointStartLevel,
   PROMOTION_COST,
@@ -66,6 +72,7 @@ import {
 import type { InventoryStack } from '../sim/types';
 import {
   addItemToStash,
+  allocateAtlasNode,
   applyCharacterVocationChoice,
   bulkSalvageDuplicateGear,
   bulkSalvageOffClassGear,
@@ -73,6 +80,7 @@ import {
   buyKarmaRerollToken,
   buySmugglerItem,
   claimAbyssalContract,
+  computeEarnedAtlasPoints,
   craftUnownedCodexRelic,
   type CloakAccentId,
   decodeRecoveryRune,
@@ -82,6 +90,7 @@ import {
   hasActiveGauntletCrown,
   removeItemFromStash,
   rerollSmugglerStock,
+  respecAtlasTree,
   salvageGearInstance,
   saveDepot,
   sellGearInstance,
@@ -206,7 +215,7 @@ export function SanctuaryScreen({
   const [activeDrawer, setActiveDrawer] = useState<DrawerId>(initialDrawer);
   const [bestiaryTab, setBestiaryTab] = useState<'monsters' | 'codex'>('monsters');
   const [merchantTab, setMerchantTab] = useState<'apothecary' | 'smuggler'>('apothecary');
-  const [stairsTab, setStairsTab] = useState<'depths' | 'pinnacles'>('depths');
+  const [stairsTab, setStairsTab] = useState<'depths' | 'pinnacles' | 'atlas'>('depths');
   const [endlessDepth, setEndlessDepth] = useState<number>(() => Math.max(5, depot.unlockedMaxFloor));
   const [terrorTick, setTerrorTick] = useState<number>(() => Date.now());
   useEffect(() => {
@@ -2974,11 +2983,14 @@ export function SanctuaryScreen({
               const endlessDef = buildEndlessFloorDef(clampedEndlessDepth);
               const targetFloorDef = getFloorDef(selectedFloor);
               const selectedIsTerrorized = selectedFloor === activeTerror.floorNumber;
+              const earnedAtlasPts = computeEarnedAtlasPoints(depot);
+              const spentAtlasPts = (depot.atlasNodes ?? []).length;
+              const availableAtlasPts = Math.max(0, earnedAtlasPts - spentAtlasPts);
               return (
                 <div className="rpg-iron-panel" style={{ padding: '14px', display: 'flex', flexDirection: 'column', gap: '12px' }}>
-                  {/* 2-Tab Stairs Selector: Depths vs Boss-Key Pinnacle Portals */}
+                  {/* 3-Tab Stairs Selector: Depths, Boss-Key Pinnacle Portals & Abyssal Atlas Tree */}
                   <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
-                    <div style={{ display: 'flex', gap: '6px' }}>
+                    <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap' }}>
                       <button
                         type="button"
                         onClick={() => setStairsTab('depths')}
@@ -2994,6 +3006,21 @@ export function SanctuaryScreen({
                         style={{ padding: '7px 14px', fontFamily: 'var(--font-title)', fontSize: '11.5px', fontWeight: 700 }}
                       >
                         PINNACLE PORTALS ({depot.abyssalKeys ?? 0} KEY{(depot.abyssalKeys ?? 0) === 1 ? '' : 'S'})
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setStairsTab('atlas')}
+                        className={stairsTab === 'atlas' ? 'rpg-btn-brass' : 'rpg-btn-iron'}
+                        style={{
+                          padding: '7px 14px',
+                          fontFamily: 'var(--font-title)',
+                          fontSize: '11.5px',
+                          fontWeight: 700,
+                          borderColor: availableAtlasPts > 0 ? '#facc15' : undefined,
+                          color: availableAtlasPts > 0 && stairsTab !== 'atlas' ? '#fef08a' : undefined,
+                        }}
+                      >
+                        ABYSSAL ATLAS ({availableAtlasPts > 0 ? `${availableAtlasPts} PTS READY` : `${spentAtlasPts}/${earnedAtlasPts}`})
                       </button>
                     </div>
                     <div style={{ fontSize: '10.5px', color: '#fca5a5', fontWeight: 700 }}>
@@ -3309,6 +3336,174 @@ export function SanctuaryScreen({
                                   ? `ENTER ${portal.name.toUpperCase()} (${portal.keyCost} KEY${portal.keyCost > 1 ? 'S' : ''}) →`
                                   : `NEED ${portal.keyCost} KEY${portal.keyCost > 1 ? 'S' : ''} (HAVE ${keysHeld})`}
                               </button>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  )}
+
+                  {stairsTab === 'atlas' && (
+                    <div style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
+                      {/* Atlas Header & Respec Bar */}
+                      <div
+                        className="rpg-well"
+                        style={{
+                          padding: '9px 12px',
+                          display: 'flex',
+                          justifyContent: 'space-between',
+                          alignItems: 'center',
+                          flexWrap: 'wrap',
+                          gap: '8px',
+                          borderColor: availableAtlasPts > 0 ? '#facc15' : '#574a3a',
+                        }}
+                      >
+                        <div>
+                          <div style={{ fontFamily: 'var(--font-title)', fontSize: '13px', fontWeight: 700, color: '#fef08a' }}>
+                            ACCOUNT-WIDE ABYSSAL ATLAS • {availableAtlasPts} UNSPENT ({spentAtlasPts}/{earnedAtlasPts} EARNED • MAX {MAX_ATLAS_POINTS})
+                          </div>
+                          <div style={{ fontFamily: 'var(--font-log)', fontSize: '13.5px', color: '#d4c6ae', marginTop: '1px' }}>
+                            Earn +1 Atlas Point per unique Floor, Endless Depth, or Pinnacle Portal conquered. Active across all normal expeditions (disabled in Daily Gauntlet).
+                          </div>
+                        </div>
+                        <button
+                          type="button"
+                          disabled={spentAtlasPts === 0 || depot.gold < ATLAS_RESPEC_GOLD_COST}
+                          onClick={() => {
+                            const res = respecAtlasTree(depot);
+                            if (res.ok) {
+                              onUpdateDepot(res.nextDepot);
+                              setDrawerNotice(`Abyssal Atlas reset for ${ATLAS_RESPEC_GOLD_COST} gp — all ${earnedAtlasPts} points refunded!`);
+                            } else if (res.reason) {
+                              setDrawerNotice(res.reason);
+                            }
+                          }}
+                          className="rpg-btn-iron"
+                          style={{
+                            padding: '6px 12px',
+                            fontFamily: 'var(--font-title)',
+                            fontSize: '10.5px',
+                            fontWeight: 700,
+                            borderColor: spentAtlasPts > 0 && depot.gold >= ATLAS_RESPEC_GOLD_COST ? '#f59e0b' : undefined,
+                            opacity: spentAtlasPts > 0 && depot.gold >= ATLAS_RESPEC_GOLD_COST ? 1 : 0.48,
+                            cursor: spentAtlasPts > 0 && depot.gold >= ATLAS_RESPEC_GOLD_COST ? 'pointer' : 'not-allowed',
+                          }}
+                        >
+                          RESPEC ALL ({ATLAS_RESPEC_GOLD_COST} gp)
+                        </button>
+                      </div>
+
+                      {/* 3 Specialization Branches (18 Nodes Total) */}
+                      <div
+                        style={{
+                          display: 'grid',
+                          gridTemplateColumns: 'repeat(3, minmax(0, 1fr))',
+                          gap: '10px',
+                        }}
+                      >
+                        {ATLAS_BRANCHES.map((branch) => {
+                          const nodes = getAtlasBranchNodes(branch.id);
+                          const branchAllocatedCount = nodes.filter((n) => (depot.atlasNodes ?? []).includes(n.id)).length;
+                          return (
+                            <div
+                              key={branch.id}
+                              className="rpg-gold-frame"
+                              style={{
+                                padding: '9px',
+                                borderColor: branchAllocatedCount > 0 ? branch.accentColor : '#4b3f35',
+                                background: 'linear-gradient(180deg, rgba(22,17,15,0.96), rgba(11,9,9,0.98))',
+                                display: 'flex',
+                                flexDirection: 'column',
+                                gap: '5px',
+                              }}
+                            >
+                              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', gap: '4px' }}>
+                                <span style={{ fontFamily: 'var(--font-title)', fontSize: '12px', fontWeight: 700, color: branch.accentColor }}>
+                                  {branch.name.toUpperCase()}
+                                </span>
+                                <span style={{ fontSize: '10px', fontWeight: 700, color: '#cbd5e1' }}>
+                                  {branchAllocatedCount}/6
+                                </span>
+                              </div>
+                              <div style={{ fontSize: '10px', color: '#a89f91', marginBottom: '2px' }}>
+                                {branch.subtitle}
+                              </div>
+
+                              {nodes.map((node) => {
+                                const allocated = (depot.atlasNodes ?? []).includes(node.id);
+                                const prereqMet = !node.requires || (depot.atlasNodes ?? []).includes(node.requires);
+                                const canAlloc = !allocated && prereqMet && availableAtlasPts > 0;
+                                return (
+                                  <button
+                                    key={node.id}
+                                    type="button"
+                                    disabled={!canAlloc}
+                                    title={node.description}
+                                    onClick={() => {
+                                      const res = allocateAtlasNode(depot, node.id);
+                                      if (res.ok) {
+                                        onUpdateDepot(res.nextDepot);
+                                        setDrawerNotice(`Allocated ${node.name}: ${node.shortEffect}`);
+                                      } else if (res.reason) {
+                                        setDrawerNotice(res.reason);
+                                      }
+                                    }}
+                                    style={{
+                                      textAlign: 'left',
+                                      padding: node.isKeystone ? '7px 8px' : '5px 7px',
+                                      borderRadius: '3px',
+                                      border: allocated
+                                        ? `1.5px solid ${branch.accentColor}`
+                                        : canAlloc
+                                          ? '1.5px solid #facc15'
+                                          : node.isKeystone
+                                            ? '1px solid #785a28'
+                                            : '1px solid #322a24',
+                                      background: allocated
+                                        ? 'linear-gradient(90deg, rgba(64,45,16,0.72), rgba(28,20,16,0.92))'
+                                        : canAlloc
+                                          ? 'rgba(42,33,19,0.78)'
+                                          : 'rgba(16,13,12,0.78)',
+                                      opacity: allocated || canAlloc ? 1 : 0.56,
+                                      cursor: canAlloc ? 'pointer' : 'default',
+                                      display: 'flex',
+                                      flexDirection: 'column',
+                                      gap: '2px',
+                                    }}
+                                  >
+                                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '4px' }}>
+                                      <span
+                                        style={{
+                                          fontFamily: 'var(--font-title)',
+                                          fontSize: node.isKeystone ? '11px' : '10.5px',
+                                          fontWeight: 700,
+                                          color: allocated
+                                            ? '#fef08a'
+                                            : node.isKeystone
+                                              ? '#fbbf24'
+                                              : canAlloc
+                                                ? '#f8fafc'
+                                                : '#b6aba0',
+                                        }}
+                                      >
+                                        {node.isKeystone ? `★ ${node.name}` : `T${node.tier}. ${node.name}`}
+                                      </span>
+                                      <span
+                                        style={{
+                                          fontSize: '9px',
+                                          fontWeight: 700,
+                                          color: allocated ? '#86efac' : canAlloc ? '#fde047' : '#78716c',
+                                        }}
+                                      >
+                                        {allocated ? '✓ ACTIVE' : canAlloc ? '+ ALLOCATE' : 'LOCKED'}
+                                      </span>
+                                    </div>
+                                    <div style={{ fontSize: '10px', color: allocated ? '#e5e7eb' : '#a8a29e', lineHeight: 1.22 }}>
+                                      {node.shortEffect}
+                                    </div>
+                                  </button>
+                                );
+                              })}
                             </div>
                           );
                         })}

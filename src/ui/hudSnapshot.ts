@@ -21,7 +21,13 @@ import type {
 import { computePlayerStats, type DerivedPlayerStats } from '../sim/combat';
 import type { GameSimulation } from '../sim/engine';
 import { findNearestInteractableProp } from '../sim/props';
-import type { DungeonPropKind, GreedAltarState, InventoryStack, RunPhase } from '../sim/types';
+import type {
+  BreachEventState,
+  DungeonPropKind,
+  GreedAltarState,
+  InventoryStack,
+  RunPhase,
+} from '../sim/types';
 
 export interface ServerLogLine {
   id: number;
@@ -128,6 +134,13 @@ export interface HudSnapshot {
   labyrinthSealsLit: number;
   pinnacleRewardChoices: string[];
   greedAltar: GreedAltarState;
+  breachEvent: BreachEventState;
+  activeGoblin: {
+    hp: number;
+    maxHp: number;
+    escapeRemaining: number;
+    alerted: boolean;
+  } | null;
 }
 
 export function buildHudSnapshot(sim: GameSimulation): HudSnapshot {
@@ -240,5 +253,16 @@ export function buildHudSnapshot(sim: GameSimulation): HudSnapshot {
     labyrinthSealsLit: sim.labyrinthSealsLit,
     pinnacleRewardChoices: [...sim.pinnacleRewardChoices],
     greedAltar: { ...sim.greedAltar },
+    breachEvent: { ...sim.breachEvent },
+    activeGoblin: (() => {
+      const gob = sim.monsters.find((m) => m.isTreasureGoblin && m.hp > 0);
+      if (!gob) return null;
+      return {
+        hp: Math.ceil(gob.hp),
+        maxHp: Math.ceil(gob.maxHp),
+        escapeRemaining: gob.goblinEscapeTimer ?? 14,
+        alerted: Boolean(gob.goblinAlerted),
+      };
+    })(),
   };
 }

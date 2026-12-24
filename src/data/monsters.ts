@@ -1144,6 +1144,25 @@ export const MONSTERS: Record<string, MonsterDef> = {
     accentColor: '#F0C75E',
     raidAnnouncement: 'THE ABYSSAL OVERLORD DESCENDS UPON THE SANCTUM — SURVIVE OR PERISH!',
   },
+
+  treasure_goblin: {
+    id: 'treasure_goblin',
+    name: 'Covetous Treasure Goblin',
+    tier: 2,
+    maxHp: 220,
+    speed: 138,
+    radius: 15,
+    spriteSize: 48,
+    xp: 240,
+    goldMin: 180,
+    goldMax: 320,
+    resistances: {},
+    attacks: [],
+    lootTable: [],
+    bloodType: 'red',
+    bodyColor: '#B45309',
+    accentColor: '#FACC15',
+  },
 };
 
 export function getMonsterDef(id: string): MonsterDef {

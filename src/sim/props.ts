@@ -120,8 +120,9 @@ export function spawnFloorProps(sim: GameSimulation): void {
     return null;
   };
 
-  // 1. Spawn 2 Cursed Strongboxes (Hardcore Strongbox ambush chests)
-  for (let i = 0; i < 2; i++) {
+  // 1. Spawn 2 (+ Atlas Vault Rumors) Cursed Strongboxes (Hardcore Strongbox ambush chests)
+  const strongboxCount = 2 + (sim.atlasMods?.extraStrongboxes ?? 0);
+  for (let i = 0; i < strongboxCount; i++) {
     const pos = pickSpot(150, 180);
     if (!pos) continue;
     sim.props.push({
@@ -134,6 +135,26 @@ export function spawnFloorProps(sim: GameSimulation): void {
       guardiansRemaining: 0,
       label: 'Cursed Strongbox',
     });
+  }
+
+  // 1a. Optional Abyssal Breach Tear (50% base chance; 100% with Widening Tears Atlas node!)
+  if (!sim.gauntletMeta && sim.pinnacleMode !== 'demon_crucible') {
+    const breachChance = Math.min(1, 0.5 * (sim.atlasMods?.breachSpawnMult ?? 1));
+    if (sim.rng.chance(breachChance)) {
+      const breachPos = pickSpot(155, 175);
+      if (breachPos) {
+        sim.props.push({
+          id: sim.allocateEntityId(),
+          kind: 'breach_tear',
+          x: breachPos.x,
+          y: breachPos.y,
+          radius: 22,
+          state: 'intact',
+          guardiansRemaining: 0,
+          label: 'Abyssal Breach Tear',
+        });
+      }
+    }
   }
 
   // 1b. Spawn 1 Fallen Hero Tombstone (Solo / Online Grave guarded by its Enraged Killer!)
@@ -653,6 +674,25 @@ export function updatePropProximityInteractions(sim: GameSimulation, dt: number)
       continue;
     }
 
+    // Abyssal Breach Tear: 0.45s walk-on channel (or click / [T]) unleashes a 20s-24s expanding Breach Swarm!
+    if (prop.kind === 'breach_tear') {
+      if (sim.breachEvent.active || sim.greedAltar.active) {
+        prop.channelProgress = 0;
+        continue;
+      }
+      if (dist <= 54) {
+        const next = Math.min(1, (prop.channelProgress ?? 0) + dt / 0.45);
+        prop.channelProgress = next;
+        if (next >= 1) {
+          prop.channelProgress = 0;
+          activateProp(sim, prop);
+        }
+      } else if ((prop.channelProgress ?? 0) > 0) {
+        prop.channelProgress = Math.max(0, prop.channelProgress! - dt * 2.6);
+      }
+      continue;
+    }
+
     // Crypt Brazier (Floor -2): walk directly over to ignite permanent golden sanctuary aura
     if (prop.kind === 'crypt_brazier' && dist <= 44) {
       activateProp(sim, prop);
@@ -691,6 +731,10 @@ export function activateProp(sim: GameSimulation, prop: DungeonPropEntity): bool
       return true;
     }
     return false;
+  }
+
+  if (prop.kind === 'breach_tear') {
+    return sim.igniteBreachTear(prop);
   }
 
   if (prop.kind === 'blood_seal') {
@@ -891,13 +935,24 @@ export function handleCursedGuardianKilled(sim: GameSimulation, chestId: number)
   sim.spawnLootDrop(chest.x + 16, chest.y + 8, runeId, 2, false);
 
   if (relicDef) {
-    sim.spawnLootDrop(chest.x, chest.y - 10, relicDef.id, 1, false);
+    sim.spawnLootDrop(chest.x, chest.y - 10, relicDef.id, 1, false, { isElite: true });
     sim.emit({ type: 'loot_dropped', itemId: relicDef.id, isRare: true, x: chest.x, y: chest.y - 10 });
+  }
+
+  let orbNote = '';
+  if (!sim.gauntletMeta && (sim.atlasMods?.arcanistStrongboxChance ?? 0) > 0 && sim.rng.chance(sim.atlasMods.arcanistStrongboxChance)) {
+    if (sim.rng.chance(0.65)) {
+      sim.orbsEarned.chaos_orb += 1;
+      orbNote = ' +1 Chaos Orb (Arcanist Coffers)!';
+    } else {
+      sim.orbsEarned.exalt_orb += 1;
+      orbNote = ' +1 Exalt Slam (Arcanist Coffers)!';
+    }
   }
 
   sim.emit({
     type: 'server_log',
     tone: 'loot',
-    text: `CURSED STRONGBOX UNLOCKED! Claim your ${relicDef?.name ?? 'Relic'}, ${goldAmt} gp, and runes!`,
+    text: `CURSED STRONGBOX UNLOCKED! Claim your ${relicDef?.name ?? 'Relic'}, ${goldAmt} gp, and runes!${orbNote}`,
   });
 }

@@ -5,6 +5,12 @@ import {
   type CraftingOrbId,
   type GearInstance,
 } from '../data/affixes';
+import {
+  computeAtlasModifiers,
+  sanitizeAtlasNodes,
+  type AtlasModifiers,
+  type AtlasNodeId,
+} from '../data/atlas';
 import { getBestiaryRareLootMult } from '../data/bestiary';
 import { getWaypointStartLevel } from '../data/blessings';
 import { buildPinnacleFloorDef } from '../data/endgame';
@@ -54,6 +60,7 @@ import {
   applyStatus,
   computePlayerStats,
   evaluateDiagonalDuelist,
+  hasEliteAffix,
   hasStatus,
   removeStatus,
 } from './combat';
@@ -75,6 +82,7 @@ import {
 import { SeededRng } from './rng';
 import { SpatialHash } from './spatialHash';
 import type {
+  BreachEventState,
   BufferedAction,
   CorpseEntity,
   DelayedHazardEntity,
@@ -144,6 +152,8 @@ export interface RunStartOptions {
   terrorized?: boolean;
   /** Optional Pinnacle Quest Portal mode ('demon_crucible' or 'cinder_labyrinth') */
   pinnacleMode?: PinnacleMode;
+  /** Account-wide allocated Abyssal Atlas Tree nodes (disabled in Daily Gauntlet for parity) */
+  atlasNodes?: AtlasNodeId[];
 }
 
 export function computeXpToNext(level: number, vocationId: VocationId): number {
@@ -237,6 +247,26 @@ export class GameSimulation {
     waveTimer: 0,
     burnTickTimer: 0,
   };
+  /** Optional Abyssal Breach Tear expanding void encounter (Milestone 7.0B) */
+  breachEvent: BreachEventState = {
+    active: false,
+    completed: false,
+    centerX: 0,
+    centerY: 0,
+    radius: 120,
+    maxRadius: 260,
+    remaining: 0,
+    duration: 20,
+    kills: 0,
+    tier: 1,
+    spawnTimer: 0,
+  };
+  /** Account-wide Abyssal Atlas Tree nodes & computed modifiers (Milestone 7.0B) */
+  atlasNodes: AtlasNodeId[] = [];
+  atlasMods: AtlasModifiers = computeAtlasModifiers([]);
+  goblinSpawnedThisFloor = false;
+  private goblinCheckTimer = 24;
+  twinBossActive = false;
   private backspawnTimer = 25;
 
   private waveSpawnTimer = 0.6;
@@ -305,6 +335,8 @@ export class GameSimulation {
     this.consecrationKarma = Math.max(0, Math.floor(options.consecrationKarma ?? 0));
     this.gauntletMeta = options.gauntletMeta ? { ...options.gauntletMeta } : undefined;
     this.activeSeals = sanitizeSeals(options.activeSeals);
+    this.atlasNodes = options.gauntletMeta ? [] : sanitizeAtlasNodes(options.atlasNodes);
+    this.atlasMods = computeAtlasModifiers(this.atlasNodes);
     this.isTerrorized = Boolean(options.terrorized) && !options.gauntletMeta && !options.pinnacleMode;
     this.pinnacleMode = options.pinnacleMode;
     const sealMods = computeSealModifiers(this.activeSeals);
@@ -319,7 +351,8 @@ export class GameSimulation {
           : 25;
     const mapSeed = this.rng.int(1, 0x7fffffff);
     this.map = new DungeonMap(this.floor, mapSeed);
-    this.eliteSpawnTimer = (this.floor.floorNumber >= 3 ? 28 : 34) / sealMods.eliteRateMult;
+    this.eliteSpawnTimer =
+      (this.floor.floorNumber >= 3 ? 28 : 34) / (sealMods.eliteRateMult * this.atlasMods.eliteRateMult);
 
     const voc = getVocationDef(options.vocationId);
     const center = this.map.getCenterPx();
@@ -737,7 +770,34 @@ export class GameSimulation {
     this.bossSpawned = true;
     const bossDef = getMonsterDef(this.floor.bossId);
     const anchor = this.pickFarSpawnAnchor();
-    this.spawnMonster(bossDef.id, anchor.x, anchor.y);
+    const primary = this.spawnMonster(bossDef.id, anchor.x, anchor.y);
+
+    // Sovereign Keystone: Twin Throne (20% Twin Raid Boss pair on Endless Depth -5+ for 2x Spoils!)
+    if (
+      !this.gauntletMeta &&
+      !this.pinnacleMode &&
+      this.floor.floorNumber >= 5 &&
+      this.atlasMods.twinThroneChance > 0 &&
+      this.rng.chance(this.atlasMods.twinThroneChance)
+    ) {
+      this.twinBossActive = true;
+      const twinPos = this.map.snapToOpenPosition(anchor.x + 84, anchor.y - 48, primary.radius);
+      const twin = this.spawnMonster(bossDef.id, twinPos.x, twinPos.y);
+      primary.maxHp = Math.round(primary.maxHp * 0.78);
+      primary.hp = primary.maxHp;
+      twin.maxHp = Math.round(twin.maxHp * 0.78);
+      twin.hp = twin.maxHp;
+      const twinAnnouncement = `TWIN THRONE AWAKENED! TWO ${bossDef.name.toUpperCase()}S DESCEND — SLAY BOTH FOR 2× KEYS, 2× EMBERS & GUARANTEED UNIQUE!`;
+      this.emit({
+        type: 'boss_spawned',
+        monsterId: bossDef.id,
+        name: `TWIN ${bossDef.name.toUpperCase()}`,
+        announcement: twinAnnouncement,
+      });
+      this.emit({ type: 'server_log', tone: 'raid', text: twinAnnouncement });
+      return true;
+    }
+
     const announcement =
       bossDef.raidAnnouncement ?? `${bossDef.name} has entered the dungeon!`;
     this.emit({
@@ -848,9 +908,10 @@ export class GameSimulation {
     // 9. Corpses & tight-proximity loot pickup
     this.updateCorpsesAndLoot(dt);
 
-    // 10. Wave Director, Greed Altar & Raid Boss
+    // 10. Wave Director, Greed Altar, Abyssal Breach & Raid Boss
     this.updateWaveDirector(dt);
     this.updateGreedAltar(dt);
+    this.updateBreachEvent(dt);
 
     // 11. Record compact 4 Hz Haunted Ghost trail during Daily Sunken Gauntlet runs
     if (this.gauntletMeta) {
@@ -1477,13 +1538,13 @@ export class GameSimulation {
       }
 
       // Tick attack cooldowns (Hasted elites & Phase II Raid Bosses recover faster!)
-      const cdRate = m.eliteAffix === 'hasted' ? 1.32 : m.isBoss && m.bossPhase === 2 ? 1.35 : 1.0;
+      const cdRate = hasEliteAffix(m, 'hasted') ? 1.32 : m.isBoss && m.bossPhase === 2 ? 1.35 : 1.0;
       for (const atkId of Object.keys(m.attackCooldowns)) {
         m.attackCooldowns[atkId] = Math.max(0, (m.attackCooldowns[atkId] ?? 0) - dt * cdRate);
       }
 
       // Arcane-Warded Elite barrier regeneration after 3.5s out of combat
-      if (m.eliteAffix === 'arcane_ward' && (m.eliteShieldMax ?? 0) > 0) {
+      if (hasEliteAffix(m, 'arcane_ward') && (m.eliteShieldMax ?? 0) > 0) {
         if ((m.eliteShieldDelay ?? 0) > 0) {
           m.eliteShieldDelay = Math.max(0, m.eliteShieldDelay! - dt);
         } else if ((m.eliteShield ?? 0) < m.eliteShieldMax!) {
@@ -1491,8 +1552,21 @@ export class GameSimulation {
         }
       }
 
+      // Shielding Elite periodic 1.8s 85% DR arcane dome (every 7.0s)
+      if (hasEliteAffix(m, 'shielding')) {
+        if ((m.shieldingActiveTimer ?? 0) > 0) {
+          m.shieldingActiveTimer = Math.max(0, m.shieldingActiveTimer! - dt);
+        } else {
+          m.shieldingTimer = (m.shieldingTimer ?? 5.2) - dt;
+          if (m.shieldingTimer <= 0) {
+            m.shieldingActiveTimer = 1.8;
+            m.shieldingTimer = 7.0;
+          }
+        }
+      }
+
       // Molten Elite burning trail ember pools
-      if (m.eliteAffix === 'molten') {
+      if (hasEliteAffix(m, 'molten')) {
         m.moltenTrailTimer = (m.moltenTrailTimer ?? 1.4) - dt;
         if (m.moltenTrailTimer <= 0) {
           m.moltenTrailTimer = 1.45;
@@ -1525,7 +1599,7 @@ export class GameSimulation {
       // Tick monster statuses (Burn, Poison, Haste, Chill, Paralyze/Stun, etc.)
       const sealMods = computeSealModifiers(this.activeSeals);
       let speedMult = 1 + sealMods.monsterSpeedBonus;
-      if (m.eliteAffix === 'hasted') speedMult += 0.3;
+      if (hasEliteAffix(m, 'hasted')) speedMult += 0.3;
       if (m.isBoss && m.bossPhase === 2) speedMult += 0.18;
       let isStunned = false;
       for (let s = m.statuses.length - 1; s >= 0; s--) {
@@ -1592,6 +1666,87 @@ export class GameSimulation {
       const dx = p.x - m.x;
       const dy = p.y - m.y;
       const dist = Math.hypot(dx, dy);
+
+      // Covetous Treasure Goblin Flee AI (sprints away, trails gold coins, escapes through portal in 14s!)
+      if (m.isTreasureGoblin) {
+        if (!m.goblinAlerted && dist <= 255) {
+          m.goblinAlerted = true;
+          this.emit({
+            type: 'server_log',
+            tone: 'loot',
+            text: 'A COVETOUS TREASURE GOBLIN spotted you and is fleeing! Slay it before its gilded escape rift opens!',
+          });
+        }
+        if (m.goblinAlerted) {
+          m.goblinEscapeTimer = (m.goblinEscapeTimer ?? 14.0) - dt;
+          if (m.goblinEscapeTimer <= 0) {
+            this.emit({ type: 'monster_vanished', x: m.x, y: m.y, toX: m.x, toY: m.y });
+            this.emit({
+              type: 'server_log',
+              tone: 'system',
+              text: 'The Covetous Treasure Goblin dove into a golden portal and escaped!',
+            });
+            if (p.lockedTargetId === m.id) p.lockedTargetId = null;
+            this.monsters.splice(i, 1);
+            continue;
+          }
+          m.goblinTrailTimer = (m.goblinTrailTimer ?? 1.2) - dt;
+          if (m.goblinTrailTimer <= 0) {
+            m.goblinTrailTimer = 1.35;
+            this.spawnLootDrop(m.x, m.y, 'gold', this.rng.int(12, 26), true);
+          }
+          const awayAng = Math.atan2(m.y - p.y, m.x - p.x);
+          const candidateAngles = [awayAng, awayAng + 0.72, awayAng - 0.72, awayAng + 1.4, awayAng - 1.4];
+          let chosenAng = awayAng;
+          for (const ang of candidateAngles) {
+            const probeX = m.x + Math.cos(ang) * 34;
+            const probeY = m.y + Math.sin(ang) * 34;
+            const tx = Math.floor(probeX / this.map.tileSize);
+            const ty = Math.floor(probeY / this.map.tileSize);
+            if (!this.map.isTileBlocked(tx, ty)) {
+              chosenAng = ang;
+              break;
+            }
+          }
+          const fleeSpeed = def.speed * speedMult;
+          m.vx = m.vx * 0.8 + Math.cos(chosenAng) * fleeSpeed * 0.2;
+          m.vy = m.vy * 0.8 + Math.sin(chosenAng) * fleeSpeed * 0.2;
+          m.facing = vectorToDirection4(m.vx, m.vy, m.facing);
+          m.animTimer += dt * (fleeSpeed / 72);
+          m.x += m.vx * dt;
+          m.y += m.vy * dt;
+          this.map.resolveCircleCollision(m, m.radius);
+        } else {
+          // Idle mischievous pace before alerted
+          m.vx *= 0.85;
+          m.vy *= 0.85;
+          m.x += Math.sin(this.elapsedTime * 1.8 + m.id) * 20 * dt;
+          m.y += Math.cos(this.elapsedTime * 1.5 + m.id) * 20 * dt;
+          this.map.resolveCircleCollision(m, m.radius);
+        }
+        continue;
+      }
+
+      // Teleporter Elite: blinks behind the hero every 5.5s when within combat engagement range!
+      if (hasEliteAffix(m, 'teleporter') && !isStunned && !m.telegraph) {
+        m.teleportTimer = (m.teleportTimer ?? 5.5) - dt;
+        if (m.teleportTimer <= 0 && dist > 82 && dist <= 360) {
+          m.teleportTimer = 5.5;
+          const behindAng = p.aimAngle + Math.PI + this.rng.range(-0.35, 0.35);
+          const blinkPos = this.map.snapToOpenPosition(
+            p.x + Math.cos(behindAng) * 82,
+            p.y + Math.sin(behindAng) * 82,
+            m.radius,
+          );
+          const fromX = m.x;
+          const fromY = m.y;
+          m.x = blinkPos.x;
+          m.y = blinkPos.y;
+          m.vx = 0;
+          m.vy = 0;
+          this.emit({ type: 'monster_vanished', x: fromX, y: fromY, toX: m.x, toY: m.y });
+        }
+      }
 
       // Radiant Lantern continuously reveals invisible Shadow Warlocks inside its warm glow!
       if (dist <= 320 && hasStatus(p.statuses, 'light') && hasStatus(m.statuses, 'invisible')) {
@@ -1805,7 +1960,7 @@ export class GameSimulation {
           (m.isBoss && m.bossPhase === 2 ? 1.18 : 1.0);
         const raw = Math.round(this.rng.range(atk.minDamage, atk.maxDamage) * dmgScale);
         const dealt = applyDamageToPlayer(this, raw, atk.element, true, def.name, m.id);
-        if (dealt > 0 && m.eliteAffix === 'vampiric') {
+        if (dealt > 0 && hasEliteAffix(m, 'vampiric')) {
           const leech = Math.max(4, Math.round(dealt * 0.35));
           m.hp = Math.min(m.maxHp, m.hp + leech);
           this.emit({ type: 'heal', target: 'monster', x: m.x, y: m.y, amount: leech });
@@ -1874,7 +2029,7 @@ export class GameSimulation {
           (m.isBoss && m.bossPhase === 2 ? 1.18 : 1.0);
         const raw = Math.round(this.rng.range(atk.minDamage, atk.maxDamage) * dmgScale);
         const dealt = applyDamageToPlayer(this, raw, atk.element, true, def.name, m.id);
-        if (dealt > 0 && m.eliteAffix === 'vampiric') {
+        if (dealt > 0 && hasEliteAffix(m, 'vampiric')) {
           const leech = Math.max(4, Math.round(dealt * 0.35));
           m.hp = Math.min(m.maxHp, m.hp + leech);
           this.emit({ type: 'heal', target: 'monster', x: m.x, y: m.y, amount: leech });
@@ -1905,11 +2060,6 @@ export class GameSimulation {
       const dx = p.x - m.x;
       const dy = p.y - m.y;
       const dist = Math.hypot(dx, dy);
-
-      // Radiant Lantern continuously reveals invisible Shadow Warlocks inside its warm glow!
-      if (dist <= 320 && hasStatus(p.statuses, 'light') && hasStatus(m.statuses, 'invisible')) {
-        removeStatus(m.statuses, 'invisible');
-      }
       if (dist <= atk.range + p.radius) {
         const angleToP = Math.atan2(dy, dx);
         const delta = Math.abs(normalizeAngle(angleToP - telegraph.angle));
@@ -2893,6 +3043,13 @@ export class GameSimulation {
       handleCursedGuardianKilled(this, m.cursedChestId);
     }
 
+    // Track Abyssal Breach kills & Reward Tier progression (I -> IV)
+    if (m.isBreachMob && this.breachEvent.active) {
+      this.breachEvent.kills += 1;
+      const k = this.breachEvent.kills;
+      this.breachEvent.tier = k >= 22 ? 4 : k >= 14 ? 3 : k >= 6 ? 2 : 1;
+    }
+
     // Kill leech upgrades + Seal of Arcane Drought (+12 MP) + Arcane Siphon Imbuement!
     const manaLeech = p.upgradeStacks['mana_leech'] ?? 0;
     const lifeLeech = p.upgradeStacks['life_leech'] ?? 0;
@@ -2979,7 +3136,7 @@ export class GameSimulation {
     if (this.corpses.length > 90) this.corpses.shift();
 
     // Molten Elite telegraphed 1.2s death explosion!
-    if (m.eliteAffix === 'molten') {
+    if (hasEliteAffix(m, 'molten')) {
       this.delayedHazards.push({
         id: this.nextEntityId++,
         x: m.x,
@@ -2991,6 +3148,83 @@ export class GameSimulation {
         element: 'fire',
         label: `Molten ${def.name}'s Death Nova`,
       });
+    }
+
+    // Covetous Treasure Goblin Loot Piñata Explosion!
+    if (m.isTreasureGoblin) {
+      const goblinIlvl =
+        computeDropItemLevel(this.floor.floorNumber, { isElite: true, isTerrorized: this.isTerrorized }) +
+        2 +
+        this.atlasMods.eliteGoblinIlvlBonus;
+      for (let g = 0; g < 4; g++) {
+        const ang = (g * Math.PI) / 2 + this.rng.range(-0.3, 0.3);
+        const burstGold = Math.round(
+          this.rng.int(65, 110) *
+            (1 + Math.max(0, this.floor.floorNumber - 1) * 0.25) *
+            sealMods.goldMult *
+            delveGoldMult,
+        );
+        this.spawnLootDrop(m.x + Math.cos(ang) * 26, m.y + Math.sin(ang) * 26, 'gold', burstGold, true);
+      }
+      const uniquePool = getClassUniqueIds();
+      const rarePool =
+        this.floor.floorNumber >= 3
+          ? [
+              'runed_plate_armor',
+              'scepter_of_storms',
+              'infernal_arbalest',
+              'frostspire_rod',
+              'abyssal_blade',
+              'whispering_boots',
+              'voidsilk_archrobe',
+              'valkyrie_cuirass',
+              'starfall_quiver',
+              'elderwood_shroud',
+            ]
+          : [
+              'fire_sword',
+              'dragon_shield',
+              'boots_of_haste',
+              'time_ring',
+              'stealth_ring',
+              'stormcaller_vestments',
+              'codex_of_the_tempest',
+              'seraphim_scale_mail',
+              'sanctified_bolt_case',
+              'glacierhide_coat',
+              'heartwood_chalice',
+            ];
+      // Guaranteed rolled Relic + second roll (Apex Predator guarantees Class Unique!)
+      const drop1 = pickSmartBiasedRelic(rarePool, p.vocationId, () => this.rng.next(), 0.7);
+      this.spawnLootDrop(m.x - 18, m.y - 12, drop1, 1, false, { itemLevel: goblinIlvl });
+      this.emit({ type: 'loot_dropped', itemId: drop1, isRare: true, x: m.x - 18, y: m.y - 12 });
+
+      const drop2Pool =
+        this.atlasMods.apexPredator || this.rng.chance(0.42) ? uniquePool : rarePool;
+      const drop2 = pickSmartBiasedRelic(drop2Pool, p.vocationId, () => this.rng.next(), 0.72);
+      this.spawnLootDrop(m.x + 18, m.y - 12, drop2, 1, false, { itemLevel: goblinIlvl });
+      this.emit({ type: 'loot_dropped', itemId: drop2, isRare: true, x: m.x + 18, y: m.y - 12 });
+
+      const gobOrbs: string[] = [];
+      if (!this.gauntletMeta) {
+        if (this.atlasMods.apexPredator || this.rng.chance(0.85)) {
+          this.orbsEarned.chaos_orb += 1;
+          gobOrbs.push('+1 Chaos Orb');
+        }
+        if (this.rng.chance(this.atlasMods.apexPredator ? 0.65 : 0.35)) {
+          this.orbsEarned.exalt_orb += 1;
+          gobOrbs.push('+1 Exalt Slam');
+        }
+      }
+      this.emit({
+        type: 'server_log',
+        tone: 'loot',
+        text: `TREASURE GOBLIN SLAIN! Loot Piñata erupted — gold shower, 2 High-iLvl Relics${
+          gobOrbs.length > 0 ? ` & ${gobOrbs.join(' ')}` : ''
+        }!`,
+      });
+      this.grantXp(Math.round(def.xp * 1.5));
+      return;
     }
 
     // Roll Gold & Tibia Loot (auto-merge nearby gold piles within 28px; Elites drop 3x gold & guaranteed Runes!)
@@ -3044,7 +3278,7 @@ export class GameSimulation {
         itemDef.rarity === 'rare' ||
         itemDef.rarity === 'epic' ||
         itemDef.rarity === 'legendary';
-      const terrorMult = this.isTerrorized ? 1.45 : 1.0;
+      const terrorMult = this.isTerrorized ? 1.45 + this.atlasMods.terrorExtraMult : 1.0;
       const depthUniqueMult = this.floor.floorNumber >= 5 ? 1 + (this.floor.floorNumber - 4) * 0.2 : 1.0;
       const luckMult = computePlayerStats(p).lootLuckMult;
       const chance = isRare
@@ -3057,22 +3291,30 @@ export class GameSimulation {
 
       const dropX = m.x + this.rng.range(-16, 16);
       const dropY = m.y + this.rng.range(-16, 16);
+      const eliteBonusIlvl = m.eliteAffix ? this.atlasMods.eliteGoblinIlvlBonus : 0;
+      const dropIlvl =
+        computeDropItemLevel(this.floor.floorNumber, {
+          isBoss: Boolean(def.isBoss),
+          isElite: Boolean(m.eliteAffix),
+          isTerrorized: this.isTerrorized,
+        }) + eliteBonusIlvl;
       this.spawnLootDrop(dropX, dropY, itemDef.id, count, false, {
         isBoss: Boolean(def.isBoss),
         isElite: Boolean(m.eliteAffix),
+        itemLevel: dropIlvl,
       });
       if (isRare) {
         this.emit({ type: 'loot_dropped', itemId: itemDef.id, isRare: true, x: dropX, y: dropY });
       }
     }
 
-    // Milestone 7.0A: Elite Champion Crafting Orb drops (Chaos Reforge & Exalted Ember Slam!)
+    // Milestone 7.0A + 7.0B: Elite Champion Crafting Orb drops (boosted by Atlas Orb Hoarders!)
     if (m.eliteAffix && !this.gauntletMeta) {
-      if (this.rng.chance(0.18)) {
+      if (this.rng.chance(Math.min(0.9, 0.18 * this.atlasMods.eliteOrbMult))) {
         this.orbsEarned.chaos_orb += 1;
         lootSummary.push('a Chaos Reforge Orb');
       }
-      if (this.floor.floorNumber >= 3 && this.rng.chance(0.06)) {
+      if (this.floor.floorNumber >= 3 && this.rng.chance(Math.min(0.7, 0.06 * this.atlasMods.eliteOrbMult))) {
         this.orbsEarned.exalt_orb += 1;
         lootSummary.push('an Exalted Ember Slam');
       }
@@ -3098,7 +3340,8 @@ export class GameSimulation {
         this.spawnLootDrop(rx, ry, runeDef.id, 2, false);
         lootSummary.push(`2x ${runeDef.name.toLowerCase()}`);
       }
-      if (this.rng.chance(Math.min(0.95, 0.45 * sealMods.rareLootMult * delveRareMult))) {
+      const apexBonus = this.atlasMods.apexPredator ? 1.4 : 1.0;
+      if (this.rng.chance(Math.min(0.98, 0.45 * sealMods.rareLootMult * delveRareMult * apexBonus))) {
         const relicPool =
           this.floor.floorNumber >= 3
             ? [
@@ -3151,7 +3394,12 @@ export class GameSimulation {
         if (relicDef) {
           const rx = m.x + this.rng.range(-20, 20);
           const ry = m.y + this.rng.range(-20, 20);
-          this.spawnLootDrop(rx, ry, relicDef.id, 1, false, { isElite: true });
+          const eliteDropIlvl =
+            computeDropItemLevel(this.floor.floorNumber, {
+              isElite: true,
+              isTerrorized: this.isTerrorized,
+            }) + this.atlasMods.eliteGoblinIlvlBonus;
+          this.spawnLootDrop(rx, ry, relicDef.id, 1, false, { isElite: true, itemLevel: eliteDropIlvl });
           this.emit({ type: 'loot_dropped', itemId: relicDef.id, isRare: true, x: rx, y: ry });
           lootSummary.push(`a ${relicDef.name.toLowerCase()}`);
         }
@@ -3160,9 +3408,11 @@ export class GameSimulation {
 
     // Classic green Tibia Loot Server Log
     if (lootSummary.length > 0 && (def.tier >= 2 || lootSummary.length > 1 || def.isBoss || m.eliteAffix)) {
-      const affixPrefix = m.eliteAffix
-        ? `${m.eliteAffix === 'arcane_ward' ? 'arcane-warded' : m.eliteAffix} `
-        : '';
+      const affixes = m.eliteAffixes && m.eliteAffixes.length > 0 ? m.eliteAffixes : m.eliteAffix ? [m.eliteAffix] : [];
+      const affixPrefix =
+        affixes.length > 0
+          ? `${affixes.map((a) => (a === 'arcane_ward' ? 'arcane-warded' : a)).join(' • ')} `
+          : '';
       this.emit({
         type: 'server_log',
         tone: 'loot',
@@ -3187,12 +3437,18 @@ export class GameSimulation {
           this.pinnacleCleared = 'demon_crucible';
           this.bossEmbersEarned += 2;
           this.orbsEarned.corruption_orb += 1;
-          // Roll 3 distinct Build-Defining Class Uniques (prioritizing active vocation!)
+          // Roll 3 (or 4 with Atlas Pinnacle Fortune!) distinct Build-Defining Class Uniques
+          const choiceCount = this.atlasMods.pinnacleFortune ? 4 : 3;
           const ownUniques = getClassUniqueIds(p.vocationId);
           const allUniques = getClassUniqueIds();
-          const pool = ownUniques.length >= 3 ? [...ownUniques] : [...allUniques];
+          const pool = ownUniques.length >= choiceCount ? [...ownUniques] : [...allUniques];
           const picks: string[] = [];
-          while (picks.length < 3 && pool.length > 0) {
+          for (const ownId of ownUniques) {
+            if (picks.length >= choiceCount) break;
+            const idx = pool.indexOf(ownId);
+            if (idx >= 0) picks.push(pool.splice(idx, 1)[0]!);
+          }
+          while (picks.length < choiceCount && pool.length > 0) {
             const idx = this.rng.int(0, pool.length - 1);
             picks.push(pool.splice(idx, 1)[0]!);
           }
@@ -3201,7 +3457,7 @@ export class GameSimulation {
           this.emit({
             type: 'server_log',
             tone: 'raid',
-            text: 'THE DEMON CRUCIBLE CONQUERED! Claim 1 of 3 Build-Defining Class Uniques + "Crucible Champion" Title!',
+            text: `THE DEMON CRUCIBLE CONQUERED! Claim 1 of ${picks.length} Build-Defining Class Uniques + "Crucible Champion" Title!`,
           });
           this.emit({ type: 'floor_cleared', floorNumber: this.floor.floorNumber });
         }
@@ -3211,7 +3467,8 @@ export class GameSimulation {
       if (this.pinnacleMode === 'cinder_labyrinth') {
         this.bossDefeated = true;
         this.pinnacleCleared = 'cinder_labyrinth';
-        this.bossEmbersEarned += 3;
+        const labEmbers = 3 + (this.atlasMods.pinnacleFortune ? 1 : 0);
+        this.bossEmbersEarned += labEmbers;
         this.orbsEarned.corruption_orb += 1;
         this.orbsEarned.exalt_orb += 1;
         const uniquePool = getClassUniqueIds();
@@ -3222,37 +3479,55 @@ export class GameSimulation {
         this.emit({
           type: 'server_log',
           tone: 'raid',
-          text: 'THE CINDER LABYRINTH CONQUERED! +3 Boss Embers, guaranteed Class Unique & "Labyrinth Conqueror" Title — enter the Sanctuary Portal!',
+          text: `THE CINDER LABYRINTH CONQUERED! +${labEmbers} Boss Embers, guaranteed Class Unique & "Labyrinth Conqueror" Title — enter the Sanctuary Portal!`,
         });
         this.emit({ type: 'floor_cleared', floorNumber: this.floor.floorNumber });
         return;
       }
 
+      // Sovereign Keystone Twin Throne check: wait until BOTH Twin Raid Bosses fall!
+      if (this.twinBossActive) {
+        const twinStillAlive = this.monsters.some((other) => other.id !== m.id && other.isBoss && other.hp > 0);
+        if (twinStillAlive) {
+          this.emit({
+            type: 'server_log',
+            tone: 'raid',
+            text: `1 of 2 Twin Raid Bosses fallen! Defeat its twin to claim 2× Keys, 2× Embers & a Guaranteed Class Unique!`,
+          });
+          return;
+        }
+      }
+
       // Standard / Terrorized / Endless Abyssal Depths Boss kill
+      const isTwinVictory = this.twinBossActive;
+      this.twinBossActive = false;
       this.bossDefeated = true;
       const baseEmbers = this.gauntletMeta ? 0 : getBossEmberDropCount(this.floor.floorNumber);
       const streakBonus =
         !this.gauntletMeta && this.delveStreak > 0 && this.floor.floorNumber >= 3 ? 1 : 0;
-      const embers = baseEmbers + streakBonus;
+      const atlasEmbers = this.gauntletMeta ? 0 : this.atlasMods.extraBossEmbers;
+      const embers = (baseEmbers + streakBonus + atlasEmbers) * (isTwinVictory ? 2 : 1);
       if (embers > 0) {
         this.bossEmbersEarned += embers;
       }
 
-      // Award Abyssal Seal Keys (Guaranteed on Floor -4 & Endless -5+; 45% Terrorized; +14%/Seal!)
+      // Award Abyssal Seal Keys (Guaranteed on Floor -4 & Endless -5+; Terrorized + Atlas Keymaster's Instinct!)
       let keysGained = 0;
       if (!this.gauntletMeta) {
         if (this.floor.floorNumber >= 4) {
           keysGained += 1;
         } else {
-          const keyChance = (this.isTerrorized ? 0.45 : 0.12) + sealMods.keyDropBonus;
+          const terrorKeyBase = this.isTerrorized ? 0.45 + this.atlasMods.terrorExtraMult : 0.12;
+          const keyChance = terrorKeyBase + sealMods.keyDropBonus + this.atlasMods.earlyBossKeyBonus;
           if (this.rng.chance(Math.min(0.95, keyChance))) keysGained += 1;
         }
       }
+      if (isTwinVictory) keysGained *= 2;
       if (keysGained > 0) {
         this.abyssalKeysEarned += keysGained;
       }
 
-      // Milestone 7.0A: Raid Boss Crafting Orb drops (Chaos, Exalt & Abyssal Corruption!)
+      // Milestone 7.0A + 7.0B: Raid Boss Crafting Orb drops (boosted by Sovereign's Tribute!)
       const orbsText: string[] = [];
       if (!this.gauntletMeta) {
         if (this.rng.chance(0.55)) {
@@ -3269,16 +3544,27 @@ export class GameSimulation {
           this.orbsEarned.corruption_orb += 1;
           orbsText.push('+1 Corruption Orb');
         }
+        if (this.atlasMods.bossOrbBonusChance > 0 && this.rng.chance(this.atlasMods.bossOrbBonusChance)) {
+          if (this.rng.chance(0.55)) {
+            this.orbsEarned.exalt_orb += 1;
+            orbsText.push('+1 Exalt (Sovereign)');
+          } else {
+            this.orbsEarned.corruption_orb += 1;
+            orbsText.push('+1 Corruption (Sovereign)');
+          }
+        }
       }
 
-      // On Endless Depth -5+ or Terrorized Boss kills, bonus guaranteed smart-biased Unique/Relic roll!
-      if (!this.gauntletMeta && (this.floor.floorNumber >= 5 || this.isTerrorized)) {
+      // On Endless Depth -5+, Terrorized, or Twin Throne Boss kills, bonus guaranteed smart-biased Unique/Relic roll!
+      if (!this.gauntletMeta && (isTwinVictory || this.floor.floorNumber >= 5 || this.isTerrorized)) {
         const uniquePool = getClassUniqueIds();
-        const bonusUniqueChance = this.floor.floorNumber >= 5
-          ? Math.min(0.9, 0.35 + (this.floor.floorNumber - 5) * 0.15)
-          : 0.32;
+        const bonusUniqueChance = isTwinVictory
+          ? 1.0
+          : this.floor.floorNumber >= 5
+            ? Math.min(0.95, 0.35 + (this.floor.floorNumber - 5) * 0.15)
+            : 0.32 + this.atlasMods.terrorExtraMult;
         if (this.rng.chance(bonusUniqueChance)) {
-          const uid = pickSmartBiasedRelic(uniquePool, p.vocationId, () => this.rng.next(), 0.65);
+          const uid = pickSmartBiasedRelic(uniquePool, p.vocationId, () => this.rng.next(), 0.7);
           this.spawnLootDrop(m.x + 18, m.y - 12, uid, 1, false, { isBoss: true });
           this.emit({ type: 'loot_dropped', itemId: uid, isRare: true, x: m.x + 18, y: m.y - 12 });
         }
@@ -3290,8 +3576,8 @@ export class GameSimulation {
       this.emit({
         type: 'server_log',
         tone: 'raid',
-        text: `${def.name} slain!${embers > 0 ? ` +${embers} Boss Ember${embers > 1 ? 's' : ''}` : ''}${
-          keysGained > 0 ? ` • +${keysGained} Abyssal Seal Key!` : ''
+        text: `${isTwinVictory ? 'TWIN THRONE CONQUERED! ' : ''}${def.name} slain!${embers > 0 ? ` +${embers} Boss Ember${embers > 1 ? 's' : ''}` : ''}${
+          keysGained > 0 ? ` • +${keysGained} Abyssal Seal Key${keysGained > 1 ? 's' : ''}!` : ''
         }${orbsText.length > 0 ? ` • ${orbsText.join(' ')}` : ''} Walk into the glowing Sanctuary Guide Portal to Extract, Ignite Greed Altar, or Descend!`,
       });
       this.emit({ type: 'floor_cleared', floorNumber: this.floor.floorNumber });
@@ -3872,20 +4158,36 @@ export class GameSimulation {
       }
     }
 
-    // Periodic Elite Affix Champion spawns (every 34s on Floors -1/-2, 28s on Floors -3/-4; 2x faster with Blood Moon Seal!)
+    // Periodic Elite Affix Champion spawns (boosted by Blood Moon Seal & Atlas Pack Bloodlust!)
     const sealMods = computeSealModifiers(this.activeSeals);
     this.eliteSpawnTimer -= dt;
     if (this.eliteSpawnTimer <= 0 && this.monsters.length < wave.maxAlive + 4) {
-      this.eliteSpawnTimer = (this.floor.floorNumber >= 3 ? 28 : 34) / sealMods.eliteRateMult;
+      this.eliteSpawnTimer =
+        (this.floor.floorNumber >= 3 ? 28 : 34) / (sealMods.eliteRateMult * this.atlasMods.eliteRateMult);
       const eliteCandidates = wave.weights.filter((w) => getMonsterDef(w.monsterId).tier >= 2);
       const chosenId =
         eliteCandidates.length > 0
           ? this.rollWeightedMonster(eliteCandidates)
           : this.rollWeightedMonster(wave.weights);
-      const affixes: EliteAffix[] = ['vampiric', 'molten', 'hasted', 'arcane_ward'];
+      const affixes: EliteAffix[] =
+        this.floor.floorNumber >= 4
+          ? ['vampiric', 'molten', 'hasted', 'arcane_ward', 'teleporter', 'shielding']
+          : ['vampiric', 'molten', 'hasted', 'arcane_ward'];
       const affix = this.rng.pick(affixes);
       const anchor = this.pickFarSpawnAnchor();
       this.spawnEliteMonster(chosenId, anchor.x, anchor.y, affix);
+    }
+
+    // Covetous Treasure Goblin rare encounter roll (once per floor; 2x chance with Atlas Gilded Trails!)
+    if (!this.goblinSpawnedThisFloor && !this.gauntletMeta && !this.pinnacleMode && !this.bossDefeated) {
+      this.goblinCheckTimer -= dt;
+      if (this.goblinCheckTimer <= 0) {
+        this.goblinCheckTimer = 28;
+        const goblinChance = Math.min(0.85, 0.24 * this.atlasMods.goblinSpawnMult);
+        if (this.rng.chance(goblinChance)) {
+          this.spawnTreasureGoblin();
+        }
+      }
     }
 
     this.waveSpawnTimer -= dt;
@@ -4030,8 +4332,10 @@ export class GameSimulation {
     const ga = this.greedAltar;
     if (!ga.active || this.phase !== 'playing') return;
     ga.remaining = Math.max(0, ga.remaining - dt);
-    const frac = ga.remaining / Math.max(1, ga.duration);
-    ga.radius = Math.round(155 + (ga.maxRadius - 155) * frac);
+    const shrinkRate = this.atlasMods.lordOfAvarice ? 1.15 : 1.0;
+    const elapsedFrac = Math.min(1, ((ga.duration - ga.remaining) / Math.max(1, ga.duration)) * shrinkRate);
+    const minRad = this.atlasMods.lordOfAvarice ? 140 : 155;
+    ga.radius = Math.round(ga.maxRadius - (ga.maxRadius - minRad) * elapsedFrac);
 
     // Punish stepping outside the crimson Ultimatum circle!
     const dist = Math.hypot(this.player.x - ga.centerX, this.player.y - ga.centerY);
@@ -4062,17 +4366,20 @@ export class GameSimulation {
       }
     }
 
-    // VICTORY! Survive all 35 seconds -> Double Gold + Guaranteed Class Unique + Abyssal Seal Key!
+    // VICTORY! Survive all 35 seconds -> Double (or 2.5x Lord of Avarice!) Gold + Guaranteed Class Unique + Keys!
     if (ga.remaining <= 0) {
       ga.active = false;
       ga.completed = true;
       this.monsters = [];
       this.projectiles = [];
-      const bonusGold = Math.max(250, this.player.gold);
+      const bonusGold = this.atlasMods.lordOfAvarice
+        ? Math.max(375, Math.round(this.player.gold * 1.5))
+        : Math.max(250, this.player.gold);
       this.player.gold += bonusGold;
-      this.abyssalKeysEarned += 1;
+      const keysAwarded = 1 + this.atlasMods.greedExtraKeys;
+      this.abyssalKeysEarned += keysAwarded;
       this.orbsEarned.chaos_orb += 1;
-      const gotCorrupt = this.rng.chance(0.5);
+      const gotCorrupt = this.atlasMods.lordOfAvarice || this.rng.chance(0.5);
       if (gotCorrupt) this.orbsEarned.corruption_orb += 1;
       const uniquePool = getClassUniqueIds();
       const uniqueId = pickSmartBiasedRelic(uniquePool, this.player.vocationId, () => this.rng.next(), 0.7);
@@ -4090,11 +4397,182 @@ export class GameSimulation {
       this.emit({
         type: 'server_log',
         tone: 'loot',
-        text: `GREED ALTAR CONQUERED! +${bonusGold} Bonus Gold, +1 Abyssal Key, +1 Chaos Orb${
-          gotCorrupt ? ', +1 Corruption Orb' : ''
-        } & Guaranteed Unique: ${uDef?.name ?? uniqueId}!`,
+        text: `GREED ALTAR CONQUERED! +${bonusGold} Bonus Gold, +${keysAwarded} Abyssal Key${
+          keysAwarded > 1 ? 's' : ''
+        }, +1 Chaos Orb${gotCorrupt ? ', +1 Corruption Orb' : ''} & Guaranteed Unique: ${uDef?.name ?? uniqueId}!`,
       });
       this.openShrine();
+    }
+  }
+
+  /** Spawns a Covetous Treasure Goblin (Milestone 7.0B) that flees & drops a Loot Piñata on kill! */
+  spawnTreasureGoblin(x?: number, y?: number): MonsterEntity {
+    this.goblinSpawnedThisFloor = true;
+    const pos =
+      x !== undefined && y !== undefined
+        ? this.map.snapToOpenPosition(x, y, 16)
+        : this.pickFarSpawnAnchor();
+    const entity = this.spawnMonster('treasure_goblin', pos.x, pos.y);
+    entity.isTreasureGoblin = true;
+    entity.goblinAlerted = false;
+    entity.goblinEscapeTimer = 14.0;
+    entity.goblinTrailTimer = 1.0;
+    this.emit({
+      type: 'server_log',
+      tone: 'loot',
+      text: 'A COVETOUS TREASURE GOBLIN cackles nearby! Track the golden coin glint before it escapes!',
+    });
+    return entity;
+  }
+
+  /** Ignites an optional Abyssal Breach Tear into a 20s (24s w/ Lingering Rifts) expanding void swarm! */
+  igniteBreachTear(prop: DungeonPropEntity): boolean {
+    if (prop.state !== 'intact' || this.breachEvent.active || this.greedAltar.active) return false;
+    prop.state = 'used';
+    const dur = 20 + this.atlasMods.breachDurationBonus;
+    this.breachEvent = {
+      active: true,
+      completed: false,
+      centerX: prop.x,
+      centerY: prop.y,
+      radius: 120,
+      maxRadius: 260,
+      remaining: dur,
+      duration: dur,
+      kills: 0,
+      tier: 1,
+      spawnTimer: 1.4,
+    };
+    this.emit({
+      type: 'prop_activated',
+      kind: 'breach_tear',
+      x: prop.x,
+      y: prop.y,
+      label: 'ABYSSAL BREACH OPENED!',
+    });
+    this.emit({
+      type: 'server_log',
+      tone: 'raid',
+      text: `ABYSSAL BREACH TORN OPEN (${dur}s)! Slay Breach hordes inside the expanding void ring to escalate the Breach Coffer to Tier IV!`,
+    });
+    this.spawnBreachWave(4, false);
+    return true;
+  }
+
+  private spawnBreachWave(count: number, includeElite: boolean): void {
+    const be = this.breachEvent;
+    const waveWeights =
+      this.floor.waves[Math.min(this.floor.waves.length - 1, Math.max(0, this.lastWavePhaseIdx))]?.weights ??
+      this.floor.waves[0]?.weights ??
+      [];
+    for (let i = 0; i < count; i++) {
+      if (this.monsters.length >= 60) break;
+      const ang = this.rng.range(0, Math.PI * 2);
+      const dist = this.rng.range(Math.max(70, be.radius * 0.55), Math.max(95, be.radius - 14));
+      const pt = this.map.snapToOpenPosition(be.centerX + Math.cos(ang) * dist, be.centerY + Math.sin(ang) * dist, 18);
+      const mId = waveWeights.length > 0 ? this.rollWeightedMonster(waveWeights) : 'skeleton';
+      if (includeElite && i === 0) {
+        const affixes: EliteAffix[] = ['hasted', 'vampiric', 'molten', 'teleporter', 'shielding'];
+        const el = this.spawnEliteMonster(mId, pt.x, pt.y, this.rng.pick(affixes), undefined, true);
+        el.isBreachMob = true;
+      } else {
+        const m = this.spawnMonster(mId, pt.x, pt.y);
+        m.isBreachMob = true;
+        m.packRole = 'punisher';
+        m.flankAngleOffset = i % 2 === 0 ? 0.42 : -0.42;
+      }
+    }
+  }
+
+  private updateBreachEvent(dt: number): void {
+    const be = this.breachEvent;
+    if (!be.active || this.phase !== 'playing') return;
+
+    be.remaining = Math.max(0, be.remaining - dt);
+    const progress = 1 - be.remaining / Math.max(1, be.duration);
+    be.radius = Math.round(120 + (be.maxRadius - 120) * progress);
+
+    be.spawnTimer -= dt;
+    if (be.spawnTimer <= 0 && be.remaining > 2.0) {
+      be.spawnTimer = 2.6;
+      const shouldSpawnElite = be.kills >= 6 && this.rng.chance(0.45);
+      this.spawnBreachWave(3, shouldSpawnElite);
+    }
+
+    if (be.remaining <= 0) {
+      be.active = false;
+      be.completed = true;
+      for (let i = this.monsters.length - 1; i >= 0; i--) {
+        if (this.monsters[i]!.isBreachMob) {
+          if (this.player.lockedTargetId === this.monsters[i]!.id) this.player.lockedTargetId = null;
+          this.monsters.splice(i, 1);
+        }
+      }
+      const lootMult = this.atlasMods.breachLootMult;
+      const tier = be.tier;
+      const goldBurst = Math.round((85 + tier * 75) * lootMult * (1 + (this.floor.floorNumber - 1) * 0.2));
+      this.spawnLootDrop(be.centerX, be.centerY, 'gold', goldBurst, true);
+
+      const summary: string[] = [`${goldBurst} gp`];
+      if (!this.gauntletMeta) {
+        if (tier >= 3 || (tier === 2 && this.rng.chance(Math.min(1, 0.6 * lootMult)))) {
+          this.orbsEarned.chaos_orb += 1;
+          summary.push('+1 Chaos Orb');
+        }
+        if (tier >= 4 || (tier === 3 && this.rng.chance(Math.min(1, 0.45 * lootMult)))) {
+          this.orbsEarned.exalt_orb += 1;
+          summary.push('+1 Exalt Slam');
+        }
+        if (tier >= 4) {
+          this.bossEmbersEarned += 1;
+          summary.push('+1 Boss Ember');
+          if (this.rng.chance(0.5)) {
+            this.orbsEarned.corruption_orb += 1;
+            summary.push('+1 Corruption Orb');
+          }
+        }
+      }
+
+      const dropCount = tier >= 4 ? 2 : tier >= 2 ? 1 : 0;
+      const relicPool =
+        tier >= 4
+          ? getClassUniqueIds()
+          : this.floor.floorNumber >= 3
+            ? [
+                'runed_plate_armor',
+                'scepter_of_storms',
+                'infernal_arbalest',
+                'frostspire_rod',
+                'abyssal_blade',
+                'voidsilk_archrobe',
+                'valkyrie_cuirass',
+                'elderwood_shroud',
+              ]
+            : [
+                'fire_sword',
+                'dragon_shield',
+                'boots_of_haste',
+                'stormcaller_vestments',
+                'seraphim_scale_mail',
+                'glacierhide_coat',
+              ];
+      for (let d = 0; d < dropCount; d++) {
+        const rid = pickSmartBiasedRelic(relicPool, this.player.vocationId, () => this.rng.next(), 0.7);
+        const ilvl =
+          computeDropItemLevel(this.floor.floorNumber, { isElite: true, isTerrorized: this.isTerrorized }) +
+          (tier >= 4 ? 2 : 1);
+        this.spawnLootDrop(be.centerX + (d === 0 ? -18 : 18), be.centerY - 12, rid, 1, false, { itemLevel: ilvl });
+        this.emit({ type: 'loot_dropped', itemId: rid, isRare: true, x: be.centerX, y: be.centerY });
+        const rDef = getItemDef(rid);
+        if (rDef) summary.push(rDef.name);
+      }
+
+      const tierRoman = tier === 4 ? 'IV' : tier === 3 ? 'III' : tier === 2 ? 'II' : 'I';
+      this.emit({
+        type: 'server_log',
+        tone: 'loot',
+        text: `ABYSSAL BREACH COLLAPSED (TIER ${tierRoman} • ${be.kills} KILLS)! Breach Coffer erupted: ${summary.join(', ')}!`,
+      });
     }
   }
 
@@ -4166,33 +4644,80 @@ export class GameSimulation {
     return entity;
   }
 
-  spawnEliteMonster(defId: string, x: number, y: number, affix: EliteAffix): MonsterEntity {
+  spawnEliteMonster(
+    defId: string,
+    x: number,
+    y: number,
+    affix: EliteAffix,
+    extraAffixes?: EliteAffix[],
+    skipTwin = false,
+  ): MonsterEntity {
     const entity = this.spawnMonster(defId, x, y);
     const def = getMonsterDef(defId);
-    entity.eliteAffix = affix;
-    entity.maxHp = Math.round(entity.maxHp * 1.85);
+    const allAffixes: EliteAffix[] = [
+      'vampiric',
+      'molten',
+      'hasted',
+      'arcane_ward',
+      'teleporter',
+      'shielding',
+    ];
+    const targetCount = this.floor.floorNumber >= 8 ? 3 : this.floor.floorNumber >= 5 ? 2 : 1;
+    const affixList: EliteAffix[] = [affix];
+    if (extraAffixes && extraAffixes.length > 0) {
+      for (const ex of extraAffixes) {
+        if (!affixList.includes(ex)) affixList.push(ex);
+      }
+    } else {
+      const remaining = allAffixes.filter((a) => !affixList.includes(a));
+      while (affixList.length < targetCount && remaining.length > 0) {
+        const idx = this.rng.int(0, remaining.length - 1);
+        affixList.push(remaining.splice(idx, 1)[0]!);
+      }
+    }
+
+    entity.eliteAffix = affixList[0];
+    entity.eliteAffixes = affixList;
+    const apexHpMult = this.atlasMods.apexPredator ? 1.15 : 1.0;
+    const multiAffixHpMult = 1 + (affixList.length - 1) * 0.14;
+    entity.maxHp = Math.round(entity.maxHp * 1.85 * apexHpMult * multiAffixHpMult);
     entity.hp = entity.maxHp;
     entity.radius = Math.min(26, Math.round(entity.radius * 1.15));
-    if (affix === 'arcane_ward') {
+
+    if (affixList.includes('arcane_ward')) {
       entity.eliteShieldMax = Math.round(entity.maxHp * 0.45);
       entity.eliteShield = entity.eliteShieldMax;
       entity.eliteShieldDelay = 0;
-    } else if (affix === 'molten') {
+    }
+    if (affixList.includes('molten')) {
       entity.moltenTrailTimer = 1.2;
     }
-    const affixLabel =
-      affix === 'vampiric'
+    if (affixList.includes('teleporter')) {
+      entity.teleportTimer = 5.5;
+    }
+    if (affixList.includes('shielding')) {
+      entity.shieldingTimer = 5.0;
+      entity.shieldingActiveTimer = 0;
+    }
+
+    const formatAffix = (a: EliteAffix): string =>
+      a === 'vampiric'
         ? 'VAMPIRIC'
-        : affix === 'molten'
+        : a === 'molten'
           ? 'MOLTEN'
-          : affix === 'hasted'
+          : a === 'hasted'
             ? 'HASTED'
-            : 'ARCANE-WARDED';
+            : a === 'arcane_ward'
+              ? 'ARCANE-WARDED'
+              : a === 'teleporter'
+                ? 'TELEPORTER'
+                : 'SHIELDING';
+    const affixLabel = affixList.map(formatAffix).join(' • ');
     this.emit({
       type: 'elite_spawned',
       monsterId: entity.id,
       name: `${affixLabel} ${def.name.toUpperCase()}`,
-      affix,
+      affix: affixList[0]!,
       x: entity.x,
       y: entity.y,
     });
@@ -4201,6 +4726,23 @@ export class GameSimulation {
       tone: 'danger',
       text: `ELITE CHAMPION: A ${affixLabel} ${def.name} enters the chamber!`,
     });
+
+    // Atlas Path of the Hunter: Twin Champions (25% chance to summon a Twin Elite partner!)
+    if (
+      !skipTwin &&
+      !this.gauntletMeta &&
+      this.atlasMods.twinEliteChance > 0 &&
+      this.rng.chance(this.atlasMods.twinEliteChance)
+    ) {
+      const twinPos = this.map.snapToOpenPosition(entity.x + 52, entity.y - 34, entity.radius);
+      this.spawnEliteMonster(defId, twinPos.x, twinPos.y, affix, affixList.slice(1), true);
+      this.emit({
+        type: 'server_log',
+        tone: 'raid',
+        text: `TWIN CHAMPIONS! A second ${affixLabel} ${def.name} spawns for double spoils!`,
+      });
+    }
+
     return entity;
   }
 
@@ -4306,6 +4848,11 @@ export class GameSimulation {
     this.isTerrorized = false;
     this.greedAltar.active = false;
     this.greedAltar.completed = false;
+    this.breachEvent.active = false;
+    this.breachEvent.completed = false;
+    this.goblinSpawnedThisFloor = false;
+    this.goblinCheckTimer = 24;
+    this.twinBossActive = false;
     const mapSeed = this.rng.int(1, 0x7fffffff);
     this.map = new DungeonMap(this.floor, mapSeed);
     const center = this.map.getCenterPx();
@@ -4346,7 +4893,8 @@ export class GameSimulation {
     }
     this.delveStreak += 1;
     this.floorTime = 0;
-    this.eliteSpawnTimer = (this.floor.floorNumber >= 3 ? 28 : 34) / sealMods.eliteRateMult;
+    this.eliteSpawnTimer =
+      (this.floor.floorNumber >= 3 ? 28 : 34) / (sealMods.eliteRateMult * this.atlasMods.eliteRateMult);
     this.bossSpawned = false;
     this.bossDefeated = false;
     this.lastWavePhaseIdx = -1;

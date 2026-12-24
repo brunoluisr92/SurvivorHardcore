@@ -799,6 +799,8 @@ export class GameRenderer {
         return attacking ? this.sprites.shadow_warlock_attack : this.sprites.shadow_warlock;
       case 'abyssal_overlord':
         return attacking ? this.sprites.abyssal_overlord_attack : this.sprites.abyssal_overlord;
+      case 'treasure_goblin':
+        return this.sprites.treasure_goblin;
       default:
         return attacking ? this.sprites.rat_attack : this.sprites.rat;
     }
@@ -2464,6 +2466,21 @@ export class GameRenderer {
       g.stroke({ color: 0xdc2626, width: 1.6, alpha: 0.85 * pulse });
     }
 
+    // Optional Abyssal Breach Tear: Expanding Violet Void Ring!
+    if (sim.breachEvent.active) {
+      const be = sim.breachEvent;
+      const pulse = this.reducedMotion ? 0.9 : 0.75 + Math.sin(sim.elapsedTime * 11) * 0.25;
+      g.circle(be.centerX, be.centerY, be.radius);
+      g.fill({ color: 0x6b21a8, alpha: 0.11 * pulse });
+      g.stroke({ color: 0xe879f9, width: 3.2, alpha: 0.92 * pulse });
+      g.circle(be.centerX, be.centerY, Math.max(18, be.radius - 8));
+      g.stroke({ color: 0xa855f7, width: 1.5, alpha: 0.72 * pulse });
+      // Central swirling rift core
+      g.circle(be.centerX, be.centerY, 18 + Math.sin(sim.elapsedTime * 8) * 3);
+      g.fill({ color: 0x3b0764, alpha: 0.55 });
+      g.stroke({ color: 0xf0abfc, width: 2, alpha: 0.95 });
+    }
+
     // Delayed Boss Phase II Arena Telegraphs & Molten Death Novas (exact-edge timing fills!)
     for (const h of sim.delayedHazards) {
       const progress = Math.max(0, Math.min(1, 1 - h.remaining / Math.max(0.05, h.duration)));
@@ -3046,7 +3063,9 @@ export class GameRenderer {
                   ? (this.sprites.priestess_lyssa ?? this.sprites.propWaygate ?? this.sprites.tileBlessingShrine ?? this.sprites.tileFloor)
                   : prop.kind === 'blood_seal'
                     ? (this.sprites.propAbyssalSigil ?? this.sprites.propBossBell ?? this.sprites.tileBrazierHd ?? this.sprites.tileFloor)
-                    : prop.kind === 'boss_bell'
+                    : prop.kind === 'breach_tear'
+                      ? (this.sprites.propAbyssalSigil ?? this.sprites.vfxCastSigil ?? this.sprites.tileFloor)
+                      : prop.kind === 'boss_bell'
                       ? (this.sprites.propBossBell ?? this.sprites.propShrineFury ?? this.sprites.tileFloor)
                       : prop.kind === 'waygate'
                         ? (this.sprites.propWaygate ?? this.sprites.propShrineMana ?? this.sprites.tileFloor)
@@ -3062,7 +3081,10 @@ export class GameRenderer {
                                   ? (this.sprites.propShrineMana ?? this.sprites.propShrineHeal ?? this.sprites.tileFloor)
                                   : (this.sprites.propShrineHeal ?? this.sprites.tileBlessingShrine ?? this.sprites.tileFloor);
         const sprite = new Sprite(propTex);
-        sprite.anchor.set(0.5, prop.kind === 'abyssal_sigil' || prop.kind === 'blood_seal' ? 0.5 : 0.78);
+        sprite.anchor.set(
+          0.5,
+          prop.kind === 'abyssal_sigil' || prop.kind === 'blood_seal' || prop.kind === 'breach_tear' ? 0.5 : 0.78,
+        );
         const flameGfx = new Graphics();
         container.addChild(aura);
         container.addChild(sprite);
@@ -3075,7 +3097,9 @@ export class GameRenderer {
                 ? 'PRIESTESS LYSSA • WALK IN OR [T] TO DESCEND'
                 : prop.kind === 'blood_seal'
                   ? 'BLOOD SEAL • STAND OR [T] TO IGNITE'
-                  : prop.kind === 'cursed_chest'
+                  : prop.kind === 'breach_tear'
+                    ? 'ABYSSAL BREACH • WALK IN OR [T]'
+                    : prop.kind === 'cursed_chest'
                     ? 'STAND OR [T] • UNSEAL'
                     : prop.kind === 'tombstone'
                       ? 'STAND OR [T] • HONOR GRAVE'
@@ -3101,8 +3125,8 @@ export class GameRenderer {
                     ? '#FCA5A5'
                     : prop.kind === 'tombstone' || prop.kind === 'waygate'
                       ? '#7DD3FC'
-                      : prop.kind === 'abyssal_sigil'
-                        ? '#E9D5FF'
+                      : prop.kind === 'abyssal_sigil' || prop.kind === 'breach_tear'
+                        ? '#F0ABFC'
                         : '#E4D5BC',
               stroke: { color: '#090807', width: 3.2 },
             }),
@@ -3143,7 +3167,9 @@ export class GameRenderer {
               ? 64
               : prop.kind === 'blood_seal'
                 ? 62
-                : prop.kind === 'boss_bell'
+                : prop.kind === 'breach_tear'
+                  ? 66
+                  : prop.kind === 'boss_bell'
                   ? 64
                   : prop.kind === 'abyssal_sigil'
                     ? 76
@@ -3161,7 +3187,10 @@ export class GameRenderer {
       entry.sprite.scale.set(sc * flipX, sc);
       entry.container.x = prop.x;
       entry.container.y = prop.y;
-      entry.container.zIndex = prop.kind === 'abyssal_sigil' || prop.kind === 'blood_seal' ? prop.y - 120 : prop.y;
+      entry.container.zIndex =
+        prop.kind === 'abyssal_sigil' || prop.kind === 'blood_seal' || prop.kind === 'breach_tear'
+          ? prop.y - 120
+          : prop.y;
       const keepFullBright =
         Boolean(prop.consecrated) ||
         prop.kind === 'crypt_brazier' ||
@@ -3238,6 +3267,16 @@ export class GameRenderer {
         ag.stroke({ color: lit ? 0x86efac : 0xf87171, width: 2.5, alpha: 0.92 * pulse });
       }
 
+      if (prop.kind === 'breach_tear' && prop.state === 'intact') {
+        const pulse = 0.72 + Math.sin(sim.elapsedTime * 6.5 + prop.id) * 0.28;
+        ag.circle(0, 0, 44 * pulse);
+        ag.fill({ color: 0x7e22ce, alpha: 0.24 * pulse });
+        ag.stroke({ color: 0xf0abfc, width: 2.6, alpha: 0.95 * pulse });
+        ag.circle(0, 0, 22);
+        ag.fill({ color: 0x2e1065, alpha: 0.7 });
+        ag.stroke({ color: 0xc084fc, width: 1.8, alpha: 0.9 });
+      }
+
       if (prop.kind === 'abyssal_sigil') {
         const pulse = 0.7 + Math.sin(sim.elapsedTime * 5.2 + prop.id) * 0.25;
         ag.circle(0, 0, 54);
@@ -3265,8 +3304,8 @@ export class GameRenderer {
                 ? 0xf97316
                 : prop.kind === 'tombstone' || prop.kind === 'waygate'
                   ? 0x38bdf8
-                  : prop.kind === 'abyssal_sigil'
-                    ? 0xc084fc
+                  : prop.kind === 'abyssal_sigil' || prop.kind === 'breach_tear'
+                    ? 0xd946ef
                     : prop.kind === 'crypt_brazier'
                       ? 0xfacc15
                       : prop.kind === 'shrine_heal'
@@ -3274,7 +3313,12 @@ export class GameRenderer {
                         : prop.kind === 'shrine_mana'
                           ? 0x38bdf8
                           : 0xf97316;
-        if (prop.kind !== 'abyssal_sigil' && prop.kind !== 'descent_shrine' && prop.kind !== 'blood_seal') {
+        if (
+          prop.kind !== 'abyssal_sigil' &&
+          prop.kind !== 'descent_shrine' &&
+          prop.kind !== 'blood_seal' &&
+          prop.kind !== 'breach_tear'
+        ) {
           ag.ellipse(0, 5, near ? 28 : 22, near ? 12 : 9);
           ag.fill({ color: col, alpha: (near ? 0.24 : 0.12) * pulse });
           ag.stroke({ color: col, width: near ? 2.2 : 1.4, alpha: (near ? 0.95 : 0.6) * pulse });
@@ -3288,7 +3332,8 @@ export class GameRenderer {
             prop.kind === 'boss_bell' ||
             prop.kind === 'waygate' ||
             prop.kind === 'descent_shrine' ||
-            prop.kind === 'blood_seal') &&
+            prop.kind === 'blood_seal' ||
+            prop.kind === 'breach_tear') &&
           prop.state === 'intact' &&
           ch > 0.01
         ) {
@@ -3327,6 +3372,7 @@ export class GameRenderer {
               near ||
               prop.kind === 'descent_shrine' ||
               prop.kind === 'blood_seal' ||
+              prop.kind === 'breach_tear' ||
               prop.kind === 'waygate' ||
               prop.kind === 'boss_bell';
             if (prop.kind === 'descent_shrine') {
@@ -3334,6 +3380,11 @@ export class GameRenderer {
                 ch > 0.05
                   ? `ENTERING SHRINE... ${Math.round(ch * 100)}%`
                   : 'PRIESTESS LYSSA • WALK IN OR [T] TO DESCEND';
+            } else if (prop.kind === 'breach_tear') {
+              entry.promptText.text =
+                ch > 0.05
+                  ? `TEARING BREACH... ${Math.round(ch * 100)}%`
+                  : 'ABYSSAL BREACH • WALK IN OR [T]';
             } else if (prop.kind === 'blood_seal') {
               entry.promptText.text =
                 ch > 0.05
@@ -3470,15 +3521,35 @@ export class GameRenderer {
         container.addChild(sprite);
         container.setChildIndex(hpBar, 1);
         let eliteLabel: Text | undefined;
-        if (m.eliteAffix) {
-          const affixText =
-            m.eliteAffix === 'vampiric'
-              ? '★ VAMPIRIC'
-              : m.eliteAffix === 'molten'
-                ? '★ MOLTEN'
-                : m.eliteAffix === 'hasted'
-                  ? '★ HASTED'
-                  : '★ WARDED';
+        if (m.isTreasureGoblin) {
+          eliteLabel = new Text({
+            text: '★ TREASURE GOBLIN',
+            style: new TextStyle({
+              fontFamily: 'Almendra, Georgia, serif',
+              fontSize: 10.5,
+              fontWeight: '700',
+              fill: '#FDE047',
+              stroke: { color: '#09070c', width: 3.2 },
+            }),
+          });
+          eliteLabel.anchor.set(0.5);
+          container.addChild(eliteLabel);
+        } else if (m.eliteAffix) {
+          const affixes =
+            m.eliteAffixes && m.eliteAffixes.length > 0 ? m.eliteAffixes : [m.eliteAffix];
+          const labelFor = (a: typeof m.eliteAffix) =>
+            a === 'vampiric'
+              ? 'VAMPIRIC'
+              : a === 'molten'
+                ? 'MOLTEN'
+                : a === 'hasted'
+                  ? 'HASTED'
+                  : a === 'teleporter'
+                    ? 'TELEPORTER'
+                    : a === 'shielding'
+                      ? 'SHIELDING'
+                      : 'WARDED';
+          const affixText = `★ ${affixes.map(labelFor).join(' • ')}`;
           const affixFill =
             m.eliteAffix === 'vampiric'
               ? '#FCA5A5'
@@ -3486,12 +3557,16 @@ export class GameRenderer {
                 ? '#FDBA74'
                 : m.eliteAffix === 'hasted'
                   ? '#7DD3FC'
-                  : '#E9D5FF';
+                  : m.eliteAffix === 'teleporter'
+                    ? '#F0ABFC'
+                    : m.eliteAffix === 'shielding'
+                      ? '#22D3EE'
+                      : '#E9D5FF';
           eliteLabel = new Text({
             text: affixText,
             style: new TextStyle({
               fontFamily: 'Almendra, Georgia, serif',
-              fontSize: 10,
+              fontSize: affixes.length >= 3 ? 9 : 10,
               fontWeight: '700',
               fill: affixFill,
               stroke: { color: '#09070c', width: 3 },
@@ -3607,7 +3682,24 @@ export class GameRenderer {
         this.decalGraphics.ellipse(m.x, m.y + 6, sRad, sRad * 0.42);
         this.decalGraphics.fill({ color: 0x07050a, alpha: 0.48 });
 
+        if (m.isTreasureGoblin) {
+          const gp = 0.72 + Math.sin(sim.elapsedTime * 10 + m.id) * 0.28;
+          this.decalGraphics.ellipse(m.x, m.y + 6, sRad + 10, (sRad + 10) * 0.48);
+          this.decalGraphics.fill({ color: 0xfacc15, alpha: 0.26 * gp });
+          this.decalGraphics.stroke({ color: 0xfef08a, width: 2.4, alpha: 0.95 * gp });
+          if (emitStatusTick) {
+            this.spawnParticles(m.x, m.y - 10, 2, 0xfacc15, 0xfef9c3, 45, 'spark', -45);
+          }
+          if (entry.eliteLabel) {
+            entry.eliteLabel.text = m.goblinAlerted
+              ? `★ GOBLIN • ${Math.ceil(m.goblinEscapeTimer ?? 0)}s`
+              : '★ TREASURE GOBLIN';
+          }
+        }
+
         if (m.eliteAffix) {
+          const hasMolten = m.eliteAffix === 'molten' || Boolean(m.eliteAffixes?.includes('molten'));
+          const hasArcaneWard = m.eliteAffix === 'arcane_ward' || Boolean(m.eliteAffixes?.includes('arcane_ward'));
           const ep = 0.72 + Math.sin(sim.elapsedTime * 6 + m.id) * 0.24;
           const eCol =
             m.eliteAffix === 'vampiric'
@@ -3616,13 +3708,23 @@ export class GameRenderer {
                 ? 0xf97316
                 : m.eliteAffix === 'hasted'
                   ? 0x38bdf8
-                  : 0xc084fc;
+                  : m.eliteAffix === 'teleporter'
+                    ? 0xe879f9
+                    : m.eliteAffix === 'shielding'
+                      ? 0x22d3ee
+                      : 0xc084fc;
           this.decalGraphics.ellipse(m.x, m.y + 6, sRad + 7, (sRad + 7) * 0.46);
           this.decalGraphics.fill({ color: eCol, alpha: 0.18 * ep });
           this.decalGraphics.stroke({ color: eCol, width: 2, alpha: 0.88 * ep });
-          if (emitStatusTick && m.eliteAffix === 'molten') {
+          if ((m.shieldingActiveTimer ?? 0) > 0) {
+            // Active 85% DR Cyan Arcane Shielding Dome!
+            this.decalGraphics.circle(m.x, m.y - 12, m.radius + 14);
+            this.decalGraphics.fill({ color: 0x06b6d4, alpha: 0.22 });
+            this.decalGraphics.stroke({ color: 0x67e8f9, width: 2.8, alpha: 0.95 });
+          }
+          if (emitStatusTick && hasMolten) {
             this.spawnParticles(m.x, m.y - 6, 1, 0xf97316, 0xfef08a, 46, 'spark', -55);
-          } else if (emitStatusTick && m.eliteAffix === 'arcane_ward' && (m.eliteShield ?? 0) > 0) {
+          } else if (emitStatusTick && hasArcaneWard && (m.eliteShield ?? 0) > 0) {
             this.spawnParticles(m.x, m.y - 10, 1, 0xc084fc, 0xe0f2fe, 38, 'spark', -30);
           }
         }
@@ -3677,7 +3779,8 @@ export class GameRenderer {
       bar.fill({ color: hpCol });
 
       // Arcane-Warded Elite violet shield bar right above HP bar!
-      if (m.eliteAffix === 'arcane_ward' && (m.eliteShieldMax ?? 0) > 0 && (m.eliteShield ?? 0) > 0) {
+      const hasWard = m.eliteAffix === 'arcane_ward' || Boolean(m.eliteAffixes?.includes('arcane_ward'));
+      if (hasWard && (m.eliteShieldMax ?? 0) > 0 && (m.eliteShield ?? 0) > 0) {
         const sRatio = Math.max(0, Math.min(1, m.eliteShield! / m.eliteShieldMax!));
         bar.rect(-bw / 2 - 1, by - 5, bw + 2, 3.5);
         bar.fill({ color: 0x0c0a0e });
@@ -3686,7 +3789,7 @@ export class GameRenderer {
       }
       if (entry.eliteLabel) {
         entry.eliteLabel.x = 0;
-        entry.eliteLabel.y = by - (m.eliteAffix === 'arcane_ward' ? 13 : 9);
+        entry.eliteLabel.y = by - (hasWard ? 13 : 9);
       }
 
       // Red Tibia target-lock frame anchored strictly around sprite torso + crisp gold corner brackets
@@ -4542,22 +4645,35 @@ export class GameRenderer {
     this.beaconLabel.visible = false;
 
     // Priority 1: Post-boss Priestess Lyssa Sanctuary Guide portal beacon
-    let targetProp = sim.bossDefeated && !sim.greedAltar.active
+    let targetPos: { x: number; y: number } | undefined = sim.bossDefeated && !sim.greedAltar.active
       ? sim.props.find((pr) => pr.kind === 'descent_shrine' && pr.state === 'intact')
       : undefined;
     let labelText = 'PRIESTESS LYSSA • NEXT FLOOR';
     let mainColor = 0xfef08a;
     let fillColor = 0xd4a857;
 
+    // Priority 1b: Live Covetous Treasure Goblin off-screen beacon!
+    if (!targetPos) {
+      const gob = sim.monsters.find((m) => m.isTreasureGoblin && m.hp > 0);
+      if (gob) {
+        targetPos = gob;
+        labelText = gob.goblinAlerted
+          ? `TREASURE GOBLIN (${Math.ceil(gob.goblinEscapeTimer ?? 0)}s)`
+          : 'TREASURE GOBLIN NEARBY!';
+        mainColor = 0xfde047;
+        fillColor = 0xd97706;
+      }
+    }
+
     // Priority 2: Nearest unlit Cinder Labyrinth Blood Seal
-    if (!targetProp && sim.pinnacleMode === 'cinder_labyrinth' && !sim.bossSpawned) {
+    if (!targetPos && sim.pinnacleMode === 'cinder_labyrinth' && !sim.bossSpawned) {
       let bestDist = Infinity;
       for (const pr of sim.props) {
         if (pr.kind === 'blood_seal' && pr.state === 'intact') {
           const d = Math.hypot(pr.x - sim.player.x, pr.y - sim.player.y);
           if (d < bestDist) {
             bestDist = d;
-            targetProp = pr;
+            targetPos = pr;
           }
         }
       }
@@ -4566,12 +4682,12 @@ export class GameRenderer {
       fillColor = 0xdc2626;
     }
 
-    if (!targetProp) return;
+    if (!targetPos) return;
 
     const sw = this.app.screen.width;
     const sh = this.app.screen.height;
-    const sx = sw * 0.5 + (targetProp.x - this.cameraX) * this.zoom;
-    const sy = sh * 0.5 + (targetProp.y - this.cameraY) * this.zoom;
+    const sx = sw * 0.5 + (targetPos.x - this.cameraX) * this.zoom;
+    const sy = sh * 0.5 + (targetPos.y - this.cameraY) * this.zoom;
     const padX = 88;
     const padTop = 98;
     const padBottom = 112;

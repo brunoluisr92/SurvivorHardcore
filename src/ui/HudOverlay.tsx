@@ -246,8 +246,8 @@ export function HudOverlay({
               ? '#38bdf8'
               : prop.kind === 'boss_bell'
                 ? '#ef4444'
-                : prop.kind === 'abyssal_sigil'
-                  ? '#c084fc'
+                : prop.kind === 'abyssal_sigil' || prop.kind === 'breach_tear'
+                  ? '#e879f9'
                   : prop.kind === 'crypt_brazier'
                     ? '#fef08a'
                     : prop.kind === 'cursed_chest'
@@ -259,7 +259,12 @@ export function HudOverlay({
                           : prop.kind === 'shrine_mana'
                             ? '#38bdf8'
                             : '#facc15';
-      const sz = prop.kind === 'descent_shrine' ? 6.5 : prop.kind === 'waygate' || prop.kind === 'boss_bell' || prop.kind === 'blood_seal' ? 5 : 4;
+      const sz =
+        prop.kind === 'descent_shrine'
+          ? 6.5
+          : prop.kind === 'waygate' || prop.kind === 'boss_bell' || prop.kind === 'blood_seal' || prop.kind === 'breach_tear'
+            ? 5.5
+            : 4;
       ctx.fillRect(rx - sz / 2, ry - sz / 2, sz, sz);
     }
 
@@ -275,8 +280,14 @@ export function HudOverlay({
     for (const m of sim.monsters) {
       const mx = (m.x / map.widthPx) * canvas.width;
       const my = (m.y / map.heightPx) * canvas.height;
-      ctx.fillStyle = m.isBoss ? '#facc15' : m.eliteAffix ? '#c084fc' : '#ef4444';
-      const sz = m.isBoss ? 5.5 : m.eliteAffix ? 4 : 2.5;
+      ctx.fillStyle = m.isBoss
+        ? '#facc15'
+        : m.isTreasureGoblin
+          ? '#fde047'
+          : m.eliteAffix
+            ? '#c084fc'
+            : '#ef4444';
+      const sz = m.isBoss || m.isTreasureGoblin ? 5.5 : m.eliteAffix ? 4 : 2.5;
       ctx.fillRect(mx - sz / 2, my - sz / 2, sz, sz);
     }
 
@@ -654,6 +665,62 @@ export function HudOverlay({
                       width: `${Math.max(0, Math.min(100, (1 - hud.greedAltar.remaining / Math.max(1, hud.greedAltar.duration)) * 100))}%`,
                       height: '100%',
                       background: 'linear-gradient(90deg, #dc2626, #f97316, #fef08a)',
+                    }}
+                  />
+                </div>
+              </div>
+            )}
+
+            {/* Active Abyssal Breach Tear Live Tier I-IV Tracker */}
+            {hud.breachEvent.active && hud.phase === 'playing' && (
+              <div
+                className="rpg-gold-frame"
+                style={{
+                  padding: '6px 14px',
+                  minWidth: '285px',
+                  background: 'linear-gradient(90deg, rgba(76,29,149,0.95), rgba(30,10,58,0.98), rgba(76,29,149,0.95))',
+                  borderColor: '#e879f9',
+                  boxShadow: '0 0 20px rgba(217, 70, 239, 0.45)',
+                  textAlign: 'center',
+                }}
+              >
+                <div style={{ fontFamily: 'var(--font-title)', fontSize: '11.5px', fontWeight: 700, color: '#f5d0fe', letterSpacing: '0.9px' }}>
+                  ABYSSAL BREACH • TIER {hud.breachEvent.tier === 4 ? 'IV' : hud.breachEvent.tier === 3 ? 'III' : hud.breachEvent.tier === 2 ? 'II' : 'I'} • {hud.breachEvent.kills} KILLS • {Math.ceil(hud.breachEvent.remaining)}s
+                </div>
+                <div className="rpg-bar-track" style={{ height: '6px', marginTop: '4px' }}>
+                  <div
+                    style={{
+                      width: `${Math.max(0, Math.min(100, (hud.breachEvent.remaining / Math.max(1, hud.breachEvent.duration)) * 100))}%`,
+                      height: '100%',
+                      background: 'linear-gradient(90deg, #9333ea, #e879f9, #fef08a)',
+                    }}
+                  />
+                </div>
+              </div>
+            )}
+
+            {/* Live Covetous Treasure Goblin Alert & Escape Countdown */}
+            {hud.activeGoblin && hud.phase === 'playing' && (
+              <div
+                className="rpg-gold-frame"
+                style={{
+                  padding: '5px 14px',
+                  minWidth: '270px',
+                  background: 'linear-gradient(90deg, rgba(120,53,15,0.95), rgba(45,22,8,0.98), rgba(120,53,15,0.95))',
+                  borderColor: '#facc15',
+                  boxShadow: '0 0 18px rgba(250, 204, 21, 0.5)',
+                  textAlign: 'center',
+                }}
+              >
+                <div style={{ fontFamily: 'var(--font-title)', fontSize: '11px', fontWeight: 700, color: '#fef08a', letterSpacing: '0.8px' }}>
+                  TREASURE GOBLIN • {hud.activeGoblin.alerted ? `ESCAPES IN ${Math.ceil(hud.activeGoblin.escapeRemaining)}s` : 'TRACK THE GOLDEN GLINT!'}
+                </div>
+                <div className="rpg-bar-track" style={{ height: '5px', marginTop: '3px' }}>
+                  <div
+                    style={{
+                      width: `${Math.max(0, Math.min(100, (hud.activeGoblin.hp / Math.max(1, hud.activeGoblin.maxHp)) * 100))}%`,
+                      height: '100%',
+                      background: 'linear-gradient(90deg, #d97706, #facc15, #fef9c3)',
                     }}
                   />
                 </div>

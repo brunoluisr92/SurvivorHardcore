@@ -146,7 +146,7 @@ export interface TelegraphState {
   element: ElementType;
 }
 
-export type EliteAffix = 'vampiric' | 'molten' | 'hasted' | 'arcane_ward';
+export type EliteAffix = 'vampiric' | 'molten' | 'hasted' | 'arcane_ward' | 'teleporter' | 'shielding';
 
 export interface DelayedHazardEntity {
   id: number;
@@ -193,12 +193,26 @@ export interface MonsterEntity {
   cursedChestId?: number;
   /** Non-null when this monster is an Enraged Fallen Hero Tombstone guardian tethered to prop.id */
   tombstonePropId?: number;
-  /** Elite Affix Champion modifier (Vampiric, Molten, Hasted, Arcane-Warded) */
+  /** Elite Affix Champion modifier (primary affix for legacy callers; full stack in eliteAffixes!) */
   eliteAffix?: EliteAffix;
+  /** Stacked Elite Affixes (1 on Floors -1..-4, 2 on Depth -5..-7, 3 on Depth -8+) */
+  eliteAffixes?: EliteAffix[];
   eliteShield?: number;
   eliteShieldMax?: number;
   eliteShieldDelay?: number;
   moltenTrailTimer?: number;
+  /** Teleporter Elite blink countdown */
+  teleportTimer?: number;
+  /** Shielding Elite cycle timer (counts down to dome activation) & active 85% DR dome timer */
+  shieldingTimer?: number;
+  shieldingActiveTimer?: number;
+  /** Covetous Treasure Goblin flags & escape countdown */
+  isTreasureGoblin?: boolean;
+  goblinAlerted?: boolean;
+  goblinEscapeTimer?: number;
+  goblinTrailTimer?: number;
+  /** True when spawned by an active Abyssal Breach Tear */
+  isBreachMob?: boolean;
   /** Raid Boss Phase (1 -> 2 Enrage at 50% HP!) */
   bossPhase?: 1 | 2;
   /** Brief 1.1s invulnerable roar window on Phase 2 transition */
@@ -245,7 +259,8 @@ export type DungeonPropKind =
   | 'crypt_brazier'
   | 'abyssal_sigil'
   | 'descent_shrine'
-  | 'blood_seal';
+  | 'blood_seal'
+  | 'breach_tear';
 
 export interface DungeonPropEntity {
   id: number;
@@ -385,6 +400,20 @@ export interface GreedAltarState {
   duration: number;
   waveTimer: number;
   burnTickTimer: number;
+}
+
+export interface BreachEventState {
+  active: boolean;
+  completed: boolean;
+  centerX: number;
+  centerY: number;
+  radius: number;
+  maxRadius: number;
+  remaining: number;
+  duration: number;
+  kills: number;
+  tier: 1 | 2 | 3 | 4;
+  spawnTimer: number;
 }
 
 export type SimEvent =

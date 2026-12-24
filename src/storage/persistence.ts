@@ -10,6 +10,13 @@ import {
   type LootFilterMode,
 } from '../data/affixes';
 import {
+  ATLAS_NODES,
+  ATLAS_RESPEC_GOLD_COST,
+  MAX_ATLAS_POINTS,
+  sanitizeAtlasNodes,
+  type AtlasNodeId,
+} from '../data/atlas';
+import {
   CHAOS_CRAFT_DUST,
   CHAOS_CRAFT_GOLD,
   computeDuplicateSalvagePlan,
@@ -182,6 +189,8 @@ export interface DepotState {
   abyssalKeys: number;
   /** Pinnacle Quest Portal completion counters */
   pinnacleClears: Record<PinnacleMode, number>;
+  /** Account-wide allocated 18-Node Abyssal Atlas Tree nodes (Milestone 7.0B) */
+  atlasNodes: AtlasNodeId[];
   /** True once player has slain at least one Raid Boss (unlocks permanent Promotions) */
   cinderlordDefeated: boolean;
   /** Permanent Consecration Karma earned by honoring Fallen Hero Tombstones (1/5/15 tiers!) */
@@ -361,6 +370,7 @@ export function createDefaultDepot(): DepotState {
     deepestAbyssDepth: 0,
     abyssalKeys: 0,
     pinnacleClears: { demon_crucible: 0, cinder_labyrinth: 0 },
+    atlasNodes: [],
     cinderlordDefeated: false,
     consecrationKarma: 0,
     fallenGraves: [],
@@ -700,6 +710,7 @@ export function sanitizeDepotObject(parsed: Partial<DepotState>): DepotState {
       demon_crucible: clampFiniteInt(parsed.pinnacleClears?.demon_crucible, 0, 9999, 0),
       cinder_labyrinth: clampFiniteInt(parsed.pinnacleClears?.cinder_labyrinth, 0, 9999, 0),
     },
+    atlasNodes: sanitizeAtlasNodes(parsed.atlasNodes, MAX_ATLAS_POINTS),
     cinderlordDefeated: Boolean(parsed.cinderlordDefeated),
     consecrationKarma: clampFiniteInt(parsed.consecrationKarma, 0, 99999, 0),
     fallenGraves: Array.isArray(parsed.fallenGraves)
@@ -2051,4 +2062,72 @@ export function useCraftingOrbOnGear(
   };
   saveDepot(nextDepot);
   return { nextDepot, ok: true, summary: res.summary, outcome: res.outcome };
+}
+
+// ── Milestone 7.0B: Account-Wide 18-Node Abyssal Atlas Tree ──
+
+export function computeEarnedAtlasPoints(depot: DepotState): number {
+  const campaignCleared = Math.min(
+    4,
+    Math.max(
+      Math.max(0, (depot.unlockedMaxFloor ?? 1) - 1),
+      (depot.deepestAbyssDepth ?? 0) >= 4 ? 4 : 0,
+    ),
+  );
+  const endlessCleared = Math.max(0, Math.min(12, (depot.deepestAbyssDepth ?? 0) - 4));
+  const pinnaclePts =
+    ((depot.pinnacleClears?.demon_crucible ?? 0) > 0 ? 1 : 0) +
+    ((depot.pinnacleClears?.cinder_labyrinth ?? 0) > 0 ? 1 : 0);
+  return Math.min(MAX_ATLAS_POINTS, campaignCleared + endlessCleared + pinnaclePts);
+}
+
+export function allocateAtlasNode(
+  depot: DepotState,
+  nodeId: AtlasNodeId,
+): { nextDepot: DepotState; ok: boolean; reason?: string } {
+  const def = ATLAS_NODES[nodeId];
+  if (!def) return { nextDepot: depot, ok: false, reason: 'Unknown Atlas node.' };
+  const current = depot.atlasNodes ?? [];
+  if (current.includes(nodeId)) {
+    return { nextDepot: depot, ok: false, reason: 'Node already allocated.' };
+  }
+  const totalPts = computeEarnedAtlasPoints(depot);
+  if (current.length >= totalPts) {
+    return {
+      nextDepot: depot,
+      ok: false,
+      reason: `No unspent Atlas Points (${current.length}/${totalPts} used). Clear deeper Floors, Endless Depths, or Pinnacles!`,
+    };
+  }
+  if (def.requires && !current.includes(def.requires)) {
+    return {
+      nextDepot: depot,
+      ok: false,
+      reason: `Requires ${ATLAS_NODES[def.requires].name} first.`,
+    };
+  }
+  const nextDepot: DepotState = {
+    ...depot,
+    atlasNodes: [...current, nodeId],
+  };
+  saveDepot(nextDepot);
+  return { nextDepot, ok: true };
+}
+
+export function respecAtlasTree(
+  depot: DepotState,
+): { nextDepot: DepotState; ok: boolean; reason?: string } {
+  if ((depot.atlasNodes ?? []).length === 0) {
+    return { nextDepot: depot, ok: false, reason: 'No allocated Atlas nodes to reset.' };
+  }
+  if (depot.gold < ATLAS_RESPEC_GOLD_COST) {
+    return { nextDepot: depot, ok: false, reason: `Needs ${ATLAS_RESPEC_GOLD_COST} gp to respec.` };
+  }
+  const nextDepot: DepotState = {
+    ...depot,
+    gold: depot.gold - ATLAS_RESPEC_GOLD_COST,
+    atlasNodes: [],
+  };
+  saveDepot(nextDepot);
+  return { nextDepot, ok: true };
 }
