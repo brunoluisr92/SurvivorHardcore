@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { DarkMedievalMusicEngine, type MusicTheme } from './audio/music';
 import { RetroSfxEngine } from './audio/sfx';
+import type { GearInstance } from './data/affixes';
 import { buildPinnacleFloorDef } from './data/endgame';
 import { getFloorDef } from './data/floors';
 import type { ActiveImbuement, ImbuementSlot } from './data/forge';
@@ -63,6 +64,7 @@ interface ActiveRunConfig {
     magicLevel: number;
   };
   carriedEquipment: Partial<Record<EquipmentSlot, string>>;
+  carriedGearInstances?: Partial<Record<EquipmentSlot, GearInstance>>;
   carriedBackpack: InventoryStack[];
   floorNumber: number;
   seed?: number;
@@ -233,6 +235,9 @@ export function App() {
             bossEmbersEarned: sim.bossEmbersEarned,
             abyssalKeysEarned: sim.abyssalKeysEarned,
             pinnacleCleared: sim.pinnacleCleared,
+            orbsEarned: { ...sim.orbsEarned },
+            equippedInstances: { ...(sim.player.equippedInstances ?? {}) },
+            gearBackpack: [...(sim.player.gearBackpack ?? [])],
             heroName: runCfg.heroName,
             characterProgress: {
               level: sim.player.level,
@@ -292,6 +297,7 @@ export function App() {
       rendererRef.current.enableHitStop = depot.settings.hitStop;
       rendererRef.current.reducedMotion = depot.settings.reducedMotion;
       rendererRef.current.enableHauntedGhosts = depot.settings.showHauntedGhosts;
+      rendererRef.current.lootFilterMode = depot.settings.lootFilter ?? 'all';
     }
     if (simRef.current) {
       simRef.current.autoLockTarget = depot.settings.autoLockTarget;
@@ -380,6 +386,7 @@ export function App() {
       vocationId: activeRun.vocationId,
       seed: activeRun.seed,
       carriedEquipment: activeRun.carriedEquipment,
+      carriedGearInstances: activeRun.carriedGearInstances,
       carriedBackpack: activeRun.carriedBackpack,
       floorNumber: activeRun.floorNumber,
       startingLevel: activeRun.startingLevel,
@@ -447,6 +454,7 @@ export function App() {
       renderer.enableHitStop = settingsRef.current.hitStop;
       renderer.reducedMotion = settingsRef.current.reducedMotion;
       renderer.enableHauntedGhosts = settingsRef.current.showHauntedGhosts;
+      renderer.lootFilterMode = settingsRef.current.lootFilter ?? 'all';
 
       detachInput = inputRef.current.attach(
         renderer.getCanvas(),
@@ -552,7 +560,11 @@ export function App() {
     carriedBackpack: InventoryStack[],
     floorNumber: number,
     activeSeals: AbyssalSealId[] = [],
-    extra?: { terrorized?: boolean; pinnacleMode?: PinnacleMode },
+    extra?: {
+      terrorized?: boolean;
+      pinnacleMode?: PinnacleMode;
+      carriedGearInstances?: Partial<Record<EquipmentSlot, GearInstance>>;
+    },
   ) => {
     setGauntletReward(null);
     const ch = getActiveCharacter(depot);
@@ -572,6 +584,7 @@ export function App() {
           }
         : undefined,
       carriedEquipment,
+      carriedGearInstances: extra?.carriedGearInstances,
       carriedBackpack,
       floorNumber,
       isPromoted: vocToUse !== 'adventurer' && depot.promotedVocations.includes(vocToUse),

@@ -7,6 +7,7 @@ import {
   TextStyle,
   Texture,
 } from 'pixi.js';
+import type { LootFilterMode } from '../data/affixes';
 import { getItemDef } from '../data/items';
 import { getMonsterDef } from '../data/monsters';
 import { computeSealModifiers } from '../data/seals';
@@ -218,6 +219,7 @@ export class GameRenderer {
   enableHitStop = true;
   reducedMotion = false;
   enableHauntedGhosts = true;
+  lootFilterMode: LootFilterMode = 'all';
 
   private currentFloorKey = '';
   private destroyed = false;
@@ -3920,6 +3922,14 @@ export class GameRenderer {
     const activeLootIds = new Set<number>();
 
     for (const drop of sim.lootDrops) {
+      // Milestone 7.0A In-Run Loot Filter: hide low-tier equipment clutter while ALWAYS showing Gold, Supplies, Runes & Rare/Unique gear!
+      if (!drop.isGold && this.lootFilterMode !== 'all') {
+        const def = getItemDef(drop.itemId);
+        if (def?.category === 'equipment' && !def.isClassUnique && def.id !== 'amulet_of_loss') {
+          if (this.lootFilterMode === 'hide_common' && def.rarity === 'common') continue;
+          if (this.lootFilterMode === 'rare_plus' && (def.rarity === 'common' || def.rarity === 'uncommon')) continue;
+        }
+      }
       activeLootIds.add(drop.id);
       // Snappy Diablo II parabolic spawn hop over first 0.28s!
       const hop = drop.age < 0.28 ? -Math.sin((drop.age / 0.28) * Math.PI) * (drop.isRare ? 22 : 14) : 0;

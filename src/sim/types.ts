@@ -1,3 +1,4 @@
+import type { GearInstance } from '../data/affixes';
 import type { ActiveImbuement, ImbuementSlot } from '../data/forge';
 import type { FallenHeroGrave } from '../data/graves';
 import type { MasteryTierLevel } from '../data/masteries';
@@ -67,8 +68,12 @@ export interface PlayerState {
   unlockedSpells: string[];
   /** Equipped gear by slot */
   equipment: Partial<Record<EquipmentSlot, string>>;
+  /** Rolled GearInstance objects backing equipped slots (Milestone 7.0A) */
+  equippedInstances?: Partial<Record<EquipmentSlot, GearInstance>>;
   /** Backpack items (potions, runes, food, extra rings/gear) */
   backpack: InventoryStack[];
+  /** Rolled GearInstance drops carried in this run's backpack (Milestone 7.0A) */
+  gearBackpack?: GearInstance[];
   /** Active buffs & ailments */
   statuses: ActiveStatusEffect[];
   /** Level-up upgrade stacks */
@@ -328,6 +333,8 @@ export interface LootDropEntity {
   age: number;
   colorHex: string;
   label: string;
+  /** Rolled GearInstance attached to equipment drops (Milestone 7.0A) */
+  gearInstance?: GearInstance;
 }
 
 export interface InputFrame {

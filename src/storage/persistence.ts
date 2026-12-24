@@ -1,6 +1,21 @@
 import {
+  applyAbyssalCorruption,
+  applyChaosReforge,
+  applyExaltSlam,
+  getGearInstanceScore,
+  rollGearInstance,
+  sanitizeGearInstance,
+  type CraftingOrbId,
+  type GearInstance,
+  type LootFilterMode,
+} from '../data/affixes';
+import {
+  CHAOS_CRAFT_DUST,
+  CHAOS_CRAFT_GOLD,
   computeDuplicateSalvagePlan,
   createDefaultForgeState,
+  EXALT_CRAFT_DUST,
+  EXALT_CRAFT_EMBERS,
   getSalvageDustValue,
   IMBUEMENT_TIER_COSTS,
   IMBUEMENTS,
@@ -13,6 +28,7 @@ import {
   type ImbuementSlot,
   type ImbuementTier,
 } from '../data/forge';
+import { canVocationEquip, getItemDef } from '../data/items';
 import {
   getBountyDelta,
   getPreviousUtcDateKey,
@@ -21,7 +37,6 @@ import {
   type HauntedGhostTrail,
 } from '../data/gauntlet';
 import { resolveKillerMonsterId, type FallenHeroGrave } from '../data/graves';
-import { getItemDef } from '../data/items';
 import { MASTERY_BY_ID, type MasteryTierLevel } from '../data/masteries';
 import { MONSTERS } from '../data/monsters';
 import {
@@ -132,12 +147,15 @@ export interface UserSettings {
   showHauntedGhosts: boolean;
   touchControlsMode: TouchControlsMode;
   keybindPreset: KeybindPreset;
+  lootFilter: LootFilterMode;
 }
 
 export interface DepotState {
   version: 2;
   gold: number;
   stash: InventoryStack[];
+  /** Rolled equipment GearInstances (Milestone 7.0A — every dropped weapon/armor/ring/relic has unique affixes!) */
+  gearStash: GearInstance[];
   bestiaryKills: Record<string, number>;
   /** Permanent list of discovered Rare/Epic/Legendary relic IDs */
   discoveredRelics: string[];
@@ -314,6 +332,7 @@ export function createDefaultDepot(): DepotState {
       { itemId: 'mana_potion', count: 3 },
       { itemId: 'rune_death', count: 2 },
     ],
+    gearStash: [],
     bestiaryKills: {},
     discoveredRelics: [],
     characters: [],
@@ -333,6 +352,7 @@ export function createDefaultDepot(): DepotState {
       showHauntedGhosts: true,
       touchControlsMode: 'auto',
       keybindPreset: 'classic',
+      lootFilter: 'all',
     },
     lastVocation: 'adventurer',
     promotedVocations: [],
@@ -561,7 +581,69 @@ export function sanitizeDepotObject(parsed: Partial<DepotState>): DepotState {
         ? rawSettings.touchControlsMode
         : 'auto',
     keybindPreset: rawSettings.keybindPreset === 'compact' ? 'compact' : 'classic',
+    lootFilter:
+      rawSettings.lootFilter === 'hide_common' || rawSettings.lootFilter === 'rare_plus'
+        ? rawSettings.lootFilter
+        : 'all',
   };
+
+  // Milestone 7.0A: Rolled GearInstance Vault + Clean Zero-Bloat Migration for pre-7.0 saves!
+  const safeUnlockedFloor = Math.max(
+    clampFiniteInt(parsed.unlockedMaxFloor, 1, 99, 1),
+    (cleanBestiary.abyssal_overlord ?? 0) >= 1 ? 5 : 1,
+  );
+  let migratedDustBonus = 0;
+  let gearStash: GearInstance[] = [];
+  if (Array.isArray(parsed.gearStash)) {
+    const seenUids = new Set<string>();
+    for (const rawG of parsed.gearStash) {
+      const cleanG = sanitizeGearInstance(rawG);
+      if (!cleanG || seenUids.has(cleanG.uid)) continue;
+      seenUids.add(cleanG.uid);
+      gearStash.push(cleanG);
+      if (gearStash.length >= 300) break;
+    }
+  } else {
+    // First-time 7.0A migration: keep 1 clean rolled GearInstance per distinct equipment itemId
+    // (or exact copies of Amulet of Loss up to 10) & convert unrolled duplicate gear stacks into Abyssal Dust!
+    const migIlvl = Math.max(2, Math.min(12, safeUnlockedFloor * 2));
+    const remainingSupplies: InventoryStack[] = [];
+    for (const s of stash) {
+      const def = getItemDef(s.itemId);
+      if (def?.category === 'equipment') {
+        let h = 2166136261 >>> 0;
+        for (let k = 0; k < s.itemId.length; k++) {
+          h = Math.imul(h ^ s.itemId.charCodeAt(k), 16777619) >>> 0;
+        }
+        const detRng = () => {
+          h = (Math.imul(h, 1664525) + 1013904223) >>> 0;
+          return h / 0x100000000;
+        };
+        if (s.itemId === 'amulet_of_loss') {
+          const copies = Math.min(10, s.count);
+          for (let c = 0; c < copies; c++) {
+            gearStash.push(
+              rollGearInstance(s.itemId, migIlvl, detRng, { uid: `mig_aol_${c + 1}` }),
+            );
+          }
+        } else {
+          gearStash.push(
+            rollGearInstance(s.itemId, migIlvl, detRng, { uid: `mig_${s.itemId}` }),
+          );
+          if (s.count > 1 && isSalvageableEquipment(s.itemId)) {
+            migratedDustBonus += (s.count - 1) * getSalvageDustValue(s.itemId);
+          }
+        }
+      } else {
+        remainingSupplies.push(s);
+      }
+    }
+    stash.length = 0;
+    stash.push(...remainingSupplies);
+  }
+  const hasVeteranOrbSeed =
+    parsed.forge?.chaosOrbs === undefined &&
+    ((cleanBestiary.abyssal_overlord ?? 0) >= 1 || safeUnlockedFloor >= 4);
 
   const resolvedBlessings = activeChar ? [...activeChar.activeBlessings] : legacyBlessings;
   const resolvedImbuements = activeChar ? { ...activeChar.activeImbuements } : legacyImbuements;
@@ -570,6 +652,7 @@ export function sanitizeDepotObject(parsed: Partial<DepotState>): DepotState {
     version: 2,
     gold: clampFiniteInt(parsed.gold, 0, 9_999_999, base.gold),
     stash,
+    gearStash,
     bestiaryKills: cleanBestiary,
     discoveredRelics: Array.from(
       new Set(
@@ -721,8 +804,23 @@ export function sanitizeDepotObject(parsed: Partial<DepotState>): DepotState {
       };
     })(),
     forge: {
-      abyssalDust: clampFiniteInt(parsed.forge?.abyssalDust, 0, 999_999, 0),
+      abyssalDust: Math.min(
+        999_999,
+        clampFiniteInt(parsed.forge?.abyssalDust, 0, 999_999, 0) + migratedDustBonus,
+      ),
       bossEmbers: clampFiniteInt(parsed.forge?.bossEmbers, 0, 99_999, 0),
+      chaosOrbs: Math.max(
+        clampFiniteInt(parsed.forge?.chaosOrbs, 0, 9999, 0),
+        hasVeteranOrbSeed ? 3 : 0,
+      ),
+      exaltOrbs: Math.max(
+        clampFiniteInt(parsed.forge?.exaltOrbs, 0, 9999, 0),
+        hasVeteranOrbSeed ? 2 : 0,
+      ),
+      corruptionOrbs: Math.max(
+        clampFiniteInt(parsed.forge?.corruptionOrbs, 0, 9999, 0),
+        hasVeteranOrbSeed ? 2 : 0,
+      ),
       activeImbuements: resolvedImbuements,
       totalSalvaged: clampFiniteInt(parsed.forge?.totalSalvaged, 0, 999_999, 0),
     },
@@ -881,6 +979,9 @@ export function bankRunLootToDepot(
     bossEmbersEarned?: number;
     abyssalKeysEarned?: number;
     pinnacleCleared?: PinnacleMode;
+    orbsEarned?: Partial<Record<CraftingOrbId, number>>;
+    equippedInstances?: Partial<Record<EquipmentSlot, GearInstance>>;
+    gearBackpack?: GearInstance[];
     heroName?: string;
     characterProgress?: {
       vocationId: VocationId;
@@ -895,6 +996,20 @@ export function bankRunLootToDepot(
   },
 ): DepotState {
   let stash = depot.stash.map((s) => ({ ...s }));
+  const gearStash: GearInstance[] = (depot.gearStash ?? []).map((g) => ({
+    ...g,
+    affixes: g.affixes.map((a) => ({ ...a })),
+  }));
+  const pushGear = (inst: GearInstance) => {
+    if (gearStash.length >= 300) return;
+    if (gearStash.some((g) => g.uid === inst.uid)) {
+      gearStash.push({ ...inst, uid: `${inst.uid}_${gearStash.length}` });
+    } else {
+      gearStash.push(inst);
+    }
+  };
+  const fallbackIlvl = Math.max(2, summary.floorNumber * 2);
+  const usingRolledGear = Boolean(options?.equippedInstances || options?.gearBackpack);
   let gold = depot.gold;
   const died = options?.died ?? !saveItems;
   const preservation = Boolean(options?.preservationActive);
@@ -916,25 +1031,45 @@ export function bankRunLootToDepot(
 
   const safeGoldEarned = clampFiniteInt(goldEarned, 0, 9_999_999, 0);
   if (!died) {
-    // Extracted alive: bank all unbanked gold, equipped relics, and backpack items!
+    // Extracted alive: bank all unbanked gold, equipped relics, rolled GearInstances, and supplies!
     gold = Math.min(9_999_999, gold + safeGoldEarned);
-    for (const itemId of Object.values(equipment)) {
-      if (!itemId) continue;
-      if (!STARTER_ITEM_IDS.has(itemId)) {
-        stash = addItemToStash(stash, itemId, 1);
+    for (const [slot, itemId] of Object.entries(equipment) as Array<[EquipmentSlot, string | undefined]>) {
+      if (!itemId || STARTER_ITEM_IDS.has(itemId)) continue;
+      const inst = options?.equippedInstances?.[slot];
+      if (inst) {
+        pushGear(inst);
+      } else {
+        pushGear(rollGearInstance(itemId, fallbackIlvl));
+        if (!usingRolledGear) stash = addItemToStash(stash, itemId, 1);
+      }
+    }
+    if (options?.gearBackpack) {
+      for (const g of options.gearBackpack) {
+        if (!STARTER_ITEM_IDS.has(g.itemId)) pushGear(g);
       }
     }
     for (const stack of backpack) {
-      if (stack.count > 0) {
+      if (stack.count <= 0) continue;
+      const def = getItemDef(stack.itemId);
+      if (def?.category === 'equipment') {
+        if (!usingRolledGear) {
+          stash = addItemToStash(stash, stack.itemId, stack.count);
+          for (let k = 0; k < stack.count; k++) pushGear(rollGearInstance(stack.itemId, fallbackIlvl));
+        }
+      } else {
         stash = addItemToStash(stash, stack.itemId, stack.count);
       }
     }
   } else if (saveItems) {
     // Amulet of Loss (Milestone 6.0A Hardcore Stakes): rescues EQUIPPED gear ONLY — never backpack loot or unbanked gold!
-    for (const itemId of Object.values(equipment)) {
-      if (!itemId) continue;
-      if (!STARTER_ITEM_IDS.has(itemId)) {
-        stash = addItemToStash(stash, itemId, 1);
+    for (const [slot, itemId] of Object.entries(equipment) as Array<[EquipmentSlot, string | undefined]>) {
+      if (!itemId || STARTER_ITEM_IDS.has(itemId)) continue;
+      const inst = options?.equippedInstances?.[slot];
+      if (inst) {
+        pushGear(inst);
+      } else {
+        pushGear(rollGearInstance(itemId, fallbackIlvl));
+        if (!usingRolledGear) stash = addItemToStash(stash, itemId, 1);
       }
     }
     if (preservation) {
@@ -944,7 +1079,13 @@ export function bankRunLootToDepot(
     gold = Math.min(9_999_999, gold + Math.floor(safeGoldEarned * 0.5));
     const wep = equipment.weapon;
     if (wep && !STARTER_ITEM_IDS.has(wep)) {
-      stash = addItemToStash(stash, wep, 1);
+      const wepInst = options?.equippedInstances?.weapon;
+      if (wepInst) {
+        pushGear(wepInst);
+      } else {
+        pushGear(rollGearInstance(wep, fallbackIlvl));
+        if (!usingRolledGear) stash = addItemToStash(stash, wep, 1);
+      }
     }
   }
 
@@ -1029,9 +1170,15 @@ export function bankRunLootToDepot(
     depot.consecrationKarma + Math.max(0, Math.floor(options?.consecratedCount ?? 0)),
   );
   const embersGained = Math.max(0, Math.floor(options?.bossEmbersEarned ?? 0));
+  const chaosGained = !died ? Math.max(0, Math.floor(options?.orbsEarned?.chaos_orb ?? 0)) : 0;
+  const exaltGained = !died ? Math.max(0, Math.floor(options?.orbsEarned?.exalt_orb ?? 0)) : 0;
+  const corruptGained = !died ? Math.max(0, Math.floor(options?.orbsEarned?.corruption_orb ?? 0)) : 0;
   const nextForge: ForgeState = {
     abyssalDust: prevForge.abyssalDust,
     bossEmbers: Math.min(99_999, prevForge.bossEmbers + embersGained),
+    chaosOrbs: Math.min(9999, (prevForge.chaosOrbs ?? 0) + chaosGained),
+    exaltOrbs: Math.min(9999, (prevForge.exaltOrbs ?? 0) + exaltGained),
+    corruptionOrbs: Math.min(9999, (prevForge.corruptionOrbs ?? 0) + corruptGained),
     activeImbuements: nextActiveImbuements,
     totalSalvaged: prevForge.totalSalvaged,
   };
@@ -1068,6 +1215,7 @@ export function bankRunLootToDepot(
     ...depot,
     gold,
     stash,
+    gearStash,
     bestiaryKills,
     discoveredRelics: Array.from(relicSet),
     characters,
@@ -1437,10 +1585,16 @@ export function buySmugglerItem(
     return { nextDepot: depot, ok: false, reason: 'Already purchased this rotation' };
   }
   if (depot.gold < price) return { nextDepot: depot, ok: false, reason: `Needs ${price} gp` };
+  const def = getItemDef(itemId)!;
+  const nextGear =
+    def.category === 'equipment'
+      ? [...(depot.gearStash ?? []), rollGearInstance(itemId, Math.max(4, depot.unlockedMaxFloor * 2))]
+      : (depot.gearStash ?? []);
   const nextDepot: DepotState = {
     ...depot,
     gold: depot.gold - price,
-    stash: addItemToStash(depot.stash, itemId, 1),
+    stash: def.category === 'equipment' ? depot.stash : addItemToStash(depot.stash, itemId, 1),
+    gearStash: nextGear,
     discoveredRelics: Array.from(new Set([...depot.discoveredRelics, itemId])),
     smugglerBoughtKeys: [...depot.smugglerBoughtKeys, slotKey],
   };
@@ -1479,10 +1633,16 @@ export function craftUnownedCodexRelic(
     return { nextDepot: depot, ok: false, reason: `Needs ${CODEX_CRAFT_DUST_COST} Abyssal Dust` };
   }
   const picked = unowned[(depot.smugglerSeed + depot.discoveredRelics.length) % unowned.length]!;
+  const pickedDef = getItemDef(picked);
+  const nextGear =
+    pickedDef?.category === 'equipment'
+      ? [...(depot.gearStash ?? []), rollGearInstance(picked, Math.max(6, depot.unlockedMaxFloor * 2))]
+      : (depot.gearStash ?? []);
   const nextDepot: DepotState = {
     ...depot,
     gold: depot.gold - CODEX_CRAFT_GOLD_COST,
-    stash: addItemToStash(depot.stash, picked, 1),
+    stash: pickedDef?.category === 'equipment' ? depot.stash : addItemToStash(depot.stash, picked, 1),
+    gearStash: nextGear,
     discoveredRelics: [...depot.discoveredRelics, picked],
     forge: {
       ...prevForge,
@@ -1623,4 +1783,272 @@ export function spendAbyssalKeys(
   };
   saveDepot(nextDepot);
   return { nextDepot, ok: true };
+}
+
+// ── Milestone 7.0A: Rolled Gear Vault & 3-Orb Hardcore Crafting Bench Actions ──
+
+export function toggleGearFavorite(depot: DepotState, uid: string): DepotState {
+  const nextDepot: DepotState = {
+    ...depot,
+    gearStash: (depot.gearStash ?? []).map((g) =>
+      g.uid === uid ? { ...g, favorite: !g.favorite } : g,
+    ),
+  };
+  saveDepot(nextDepot);
+  return nextDepot;
+}
+
+export function sellGearInstance(
+  depot: DepotState,
+  uid: string,
+): { nextDepot: DepotState; ok: boolean; goldGained: number; reason?: string } {
+  const target = (depot.gearStash ?? []).find((g) => g.uid === uid);
+  if (!target) return { nextDepot: depot, ok: false, goldGained: 0, reason: 'Item not found in Vault.' };
+  if (target.favorite) {
+    return { nextDepot: depot, ok: false, goldGained: 0, reason: 'Unstar this favorite item before selling.' };
+  }
+  const def = getItemDef(target.itemId);
+  const value = Math.max(0, (def?.sellValue ?? 0) + target.affixes.length * 10);
+  const nextDepot: DepotState = {
+    ...depot,
+    gold: Math.min(9_999_999, depot.gold + value),
+    gearStash: (depot.gearStash ?? []).filter((g) => g.uid !== uid),
+  };
+  saveDepot(nextDepot);
+  return { nextDepot, ok: true, goldGained: value };
+}
+
+export function salvageGearInstance(
+  depot: DepotState,
+  uid: string,
+): { nextDepot: DepotState; ok: boolean; dustGained: number; reason?: string } {
+  const target = (depot.gearStash ?? []).find((g) => g.uid === uid);
+  if (!target) return { nextDepot: depot, ok: false, dustGained: 0, reason: 'Item not found in Vault.' };
+  if (target.favorite) {
+    return { nextDepot: depot, ok: false, dustGained: 0, reason: 'Unstar this favorite item before salvaging.' };
+  }
+  if (!isSalvageableEquipment(target.itemId)) {
+    return { nextDepot: depot, ok: false, dustGained: 0, reason: 'This item cannot be salvaged.' };
+  }
+  const dust = getSalvageDustValue(target.itemId) + target.affixes.reduce((s, a) => s + a.tier * 2, 0);
+  const prevForge = depot.forge ?? createDefaultForgeState();
+  const nextDepot: DepotState = {
+    ...depot,
+    gearStash: (depot.gearStash ?? []).filter((g) => g.uid !== uid),
+    forge: {
+      ...prevForge,
+      abyssalDust: Math.min(999_999, prevForge.abyssalDust + dust),
+      totalSalvaged: Math.min(999_999, prevForge.totalSalvaged + 1),
+    },
+  };
+  saveDepot(nextDepot);
+  return { nextDepot, ok: true, dustGained: dust };
+}
+
+export function bulkSellCommonUncommonGear(
+  depot: DepotState,
+  excludedUids?: ReadonlySet<string>,
+): { nextDepot: DepotState; sold: number; goldGained: number } {
+  let sold = 0;
+  let goldGained = 0;
+  const kept: GearInstance[] = [];
+  for (const g of depot.gearStash ?? []) {
+    const def = getItemDef(g.itemId);
+    const eligible =
+      !g.favorite &&
+      !g.corruptedImplicit &&
+      !excludedUids?.has(g.uid) &&
+      def &&
+      (def.rarity === 'common' || def.rarity === 'uncommon') &&
+      def.id !== 'amulet_of_loss';
+    if (eligible) {
+      sold += 1;
+      goldGained += Math.max(5, def.sellValue + g.affixes.length * 8);
+    } else {
+      kept.push(g);
+    }
+  }
+  if (sold === 0) return { nextDepot: depot, sold: 0, goldGained: 0 };
+  const nextDepot: DepotState = {
+    ...depot,
+    gold: Math.min(9_999_999, depot.gold + goldGained),
+    gearStash: kept,
+  };
+  saveDepot(nextDepot);
+  return { nextDepot, sold, goldGained };
+}
+
+export function bulkSalvageDuplicateGear(
+  depot: DepotState,
+  excludedUids?: ReadonlySet<string>,
+): { nextDepot: DepotState; salvaged: number; dustGained: number } {
+  const bestByItemId = new Map<string, string>();
+  const bestScore = new Map<string, number>();
+  for (const g of depot.gearStash ?? []) {
+    const sc = getGearInstanceScore(g) + (g.favorite ? 1000 : 0);
+    if (sc > (bestScore.get(g.itemId) ?? -Infinity)) {
+      bestScore.set(g.itemId, sc);
+      bestByItemId.set(g.itemId, g.uid);
+    }
+  }
+  let salvaged = 0;
+  let dustGained = 0;
+  const kept: GearInstance[] = [];
+  for (const g of depot.gearStash ?? []) {
+    const isBest = bestByItemId.get(g.itemId) === g.uid;
+    const eligible =
+      !isBest &&
+      !g.favorite &&
+      !g.corruptedImplicit &&
+      !excludedUids?.has(g.uid) &&
+      isSalvageableEquipment(g.itemId);
+    if (eligible) {
+      salvaged += 1;
+      dustGained += getSalvageDustValue(g.itemId) + g.affixes.reduce((s, a) => s + a.tier * 2, 0);
+    } else {
+      kept.push(g);
+    }
+  }
+  if (salvaged === 0) return { nextDepot: depot, salvaged: 0, dustGained: 0 };
+  const prevForge = depot.forge ?? createDefaultForgeState();
+  const nextDepot: DepotState = {
+    ...depot,
+    gearStash: kept,
+    forge: {
+      ...prevForge,
+      abyssalDust: Math.min(999_999, prevForge.abyssalDust + dustGained),
+      totalSalvaged: Math.min(999_999, prevForge.totalSalvaged + salvaged),
+    },
+  };
+  saveDepot(nextDepot);
+  return { nextDepot, salvaged, dustGained };
+}
+
+export function bulkSalvageOffClassGear(
+  depot: DepotState,
+  vocationId: VocationId,
+  excludedUids?: ReadonlySet<string>,
+): { nextDepot: DepotState; salvaged: number; dustGained: number } {
+  let salvaged = 0;
+  let dustGained = 0;
+  const kept: GearInstance[] = [];
+  for (const g of depot.gearStash ?? []) {
+    const def = getItemDef(g.itemId);
+    const canWear = canVocationEquip(vocationId, g.itemId).ok;
+    const eligible =
+      !canWear &&
+      !g.favorite &&
+      !g.corruptedImplicit &&
+      !def?.isClassUnique &&
+      !excludedUids?.has(g.uid) &&
+      isSalvageableEquipment(g.itemId);
+    if (eligible) {
+      salvaged += 1;
+      dustGained += getSalvageDustValue(g.itemId) + g.affixes.reduce((s, a) => s + a.tier * 2, 0);
+    } else {
+      kept.push(g);
+    }
+  }
+  if (salvaged === 0) return { nextDepot: depot, salvaged: 0, dustGained: 0 };
+  const prevForge = depot.forge ?? createDefaultForgeState();
+  const nextDepot: DepotState = {
+    ...depot,
+    gearStash: kept,
+    forge: {
+      ...prevForge,
+      abyssalDust: Math.min(999_999, prevForge.abyssalDust + dustGained),
+      totalSalvaged: Math.min(999_999, prevForge.totalSalvaged + salvaged),
+    },
+  };
+  saveDepot(nextDepot);
+  return { nextDepot, salvaged, dustGained };
+}
+
+export function forgeCraftingOrb(
+  depot: DepotState,
+  orbId: 'chaos_orb' | 'exalt_orb',
+): { nextDepot: DepotState; ok: boolean; reason?: string } {
+  const prevForge = depot.forge ?? createDefaultForgeState();
+  if (orbId === 'chaos_orb') {
+    if (depot.gold < CHAOS_CRAFT_GOLD) return { nextDepot: depot, ok: false, reason: `Needs ${CHAOS_CRAFT_GOLD} gp` };
+    if (prevForge.abyssalDust < CHAOS_CRAFT_DUST) {
+      return { nextDepot: depot, ok: false, reason: `Needs ${CHAOS_CRAFT_DUST} Abyssal Dust` };
+    }
+    const nextDepot: DepotState = {
+      ...depot,
+      gold: depot.gold - CHAOS_CRAFT_GOLD,
+      forge: {
+        ...prevForge,
+        abyssalDust: prevForge.abyssalDust - CHAOS_CRAFT_DUST,
+        chaosOrbs: Math.min(9999, (prevForge.chaosOrbs ?? 0) + 1),
+      },
+    };
+    saveDepot(nextDepot);
+    return { nextDepot, ok: true };
+  }
+  if (prevForge.bossEmbers < EXALT_CRAFT_EMBERS) {
+    return { nextDepot: depot, ok: false, reason: `Needs ${EXALT_CRAFT_EMBERS} Boss Ember` };
+  }
+  if (prevForge.abyssalDust < EXALT_CRAFT_DUST) {
+    return { nextDepot: depot, ok: false, reason: `Needs ${EXALT_CRAFT_DUST} Abyssal Dust` };
+  }
+  const nextDepot: DepotState = {
+    ...depot,
+    forge: {
+      ...prevForge,
+      bossEmbers: prevForge.bossEmbers - EXALT_CRAFT_EMBERS,
+      abyssalDust: prevForge.abyssalDust - EXALT_CRAFT_DUST,
+      exaltOrbs: Math.min(9999, (prevForge.exaltOrbs ?? 0) + 1),
+    },
+  };
+  saveDepot(nextDepot);
+  return { nextDepot, ok: true };
+}
+
+export function useCraftingOrbOnGear(
+  depot: DepotState,
+  uid: string,
+  orbId: CraftingOrbId,
+  rng: () => number = Math.random,
+): { nextDepot: DepotState; ok: boolean; summary: string; outcome?: string } {
+  const prevForge = depot.forge ?? createDefaultForgeState();
+  const idx = (depot.gearStash ?? []).findIndex((g) => g.uid === uid);
+  if (idx < 0) return { nextDepot: depot, ok: false, summary: 'Select an item from your Vault first.' };
+  const target = depot.gearStash[idx]!;
+
+  const orbCount =
+    orbId === 'chaos_orb'
+      ? prevForge.chaosOrbs ?? 0
+      : orbId === 'exalt_orb'
+        ? prevForge.exaltOrbs ?? 0
+        : prevForge.corruptionOrbs ?? 0;
+  if (orbCount <= 0) {
+    return { nextDepot: depot, ok: false, summary: 'You do not hold any of this Crafting Orb.' };
+  }
+
+  let res: { ok: boolean; next: GearInstance; summary: string; outcome?: string };
+  if (orbId === 'chaos_orb') {
+    res = applyChaosReforge(target, rng);
+  } else if (orbId === 'exalt_orb') {
+    res = applyExaltSlam(target, rng);
+  } else {
+    res = applyAbyssalCorruption(target, rng);
+  }
+  if (!res.ok) return { nextDepot: depot, ok: false, summary: res.summary };
+
+  const nextGearStash = depot.gearStash.map((g, i) => (i === idx ? res.next : g));
+  const nextForge: ForgeState = {
+    ...prevForge,
+    chaosOrbs: orbId === 'chaos_orb' ? Math.max(0, (prevForge.chaosOrbs ?? 0) - 1) : (prevForge.chaosOrbs ?? 0),
+    exaltOrbs: orbId === 'exalt_orb' ? Math.max(0, (prevForge.exaltOrbs ?? 0) - 1) : (prevForge.exaltOrbs ?? 0),
+    corruptionOrbs:
+      orbId === 'corruption_orb' ? Math.max(0, (prevForge.corruptionOrbs ?? 0) - 1) : (prevForge.corruptionOrbs ?? 0),
+  };
+  const nextDepot: DepotState = {
+    ...depot,
+    gearStash: nextGearStash,
+    forge: nextForge,
+  };
+  saveDepot(nextDepot);
+  return { nextDepot, ok: true, summary: res.summary, outcome: res.outcome };
 }

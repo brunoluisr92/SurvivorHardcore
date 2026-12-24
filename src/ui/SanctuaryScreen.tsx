@@ -1,5 +1,12 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
+  formatAffixRoll,
+  formatCorruptedImplicit,
+  getGearInstanceScore,
+  rollGearInstance,
+  type GearInstance,
+} from '../data/affixes';
+import {
   BLESSING_LIST,
   getWaypointStartLevel,
   PROMOTION_COST,
@@ -60,6 +67,9 @@ import type { InventoryStack } from '../sim/types';
 import {
   addItemToStash,
   applyCharacterVocationChoice,
+  bulkSalvageDuplicateGear,
+  bulkSalvageOffClassGear,
+  bulkSellCommonUncommonGear,
   buyKarmaRerollToken,
   buySmugglerItem,
   claimAbyssalContract,
@@ -72,10 +82,13 @@ import {
   hasActiveGauntletCrown,
   removeItemFromStash,
   rerollSmugglerStock,
+  salvageGearInstance,
   saveDepot,
+  sellGearInstance,
   setActiveCharacterBlessings,
   setCharacterMasteryChoice,
   spendAbyssalKeys,
+  toggleGearFavorite,
   type DepotState,
 } from '../storage/persistence';
 import { BaroqueCorners } from './BaroqueFrame';
@@ -102,7 +115,11 @@ export interface SanctuaryScreenProps {
     carriedBackpack: InventoryStack[],
     floorNumber: number,
     activeSeals: AbyssalSealId[],
-    extra?: { terrorized?: boolean; pinnacleMode?: PinnacleMode },
+    extra?: {
+      terrorized?: boolean;
+      pinnacleMode?: PinnacleMode;
+      carriedGearInstances?: Partial<Record<EquipmentSlot, GearInstance>>;
+    },
   ) => void;
   onStartGauntlet: (isOfficial: boolean, onlineEntries: GauntletLeaderboardEntry[]) => void;
 }
@@ -180,9 +197,12 @@ export function SanctuaryScreen({
   );
   const [showOracleModal, setShowOracleModal] = useState(false);
   const [selectedFloor, setSelectedFloor] = useState<number>(1);
-  // Transactional staging: NEVER mutates depot.stash until handleLaunch()!
+  // Transactional staging: NEVER mutates depot.stash / depot.gearStash until handleLaunch()!
   const [stagedEquipment, setStagedEquipment] = useState<Partial<Record<EquipmentSlot, string>>>({});
+  const [stagedGearInstances, setStagedGearInstances] = useState<Partial<Record<EquipmentSlot, GearInstance>>>({});
   const [stagedBackpack, setStagedBackpack] = useState<InventoryStack[]>([]);
+  const [vaultTab, setVaultTab] = useState<'all' | 'uniques' | 'weapons' | 'armor' | 'supplies'>('all');
+  const [onlyMyClass, setOnlyMyClass] = useState<boolean>(false);
   const [activeDrawer, setActiveDrawer] = useState<DrawerId>(initialDrawer);
   const [bestiaryTab, setBestiaryTab] = useState<'monsters' | 'codex'>('monsters');
   const [merchantTab, setMerchantTab] = useState<'apothecary' | 'smuggler'>('apothecary');
@@ -210,7 +230,7 @@ export function SanctuaryScreen({
   const [peerCount, setPeerCount] = useState(5);
   const [connectionMode, setConnectionMode] = useState<'online' | 'local'>('local');
   const [inspected, setInspected] = useState<
-    | { kind: 'item'; def: ItemDef; hint: string }
+    | { kind: 'item'; def: ItemDef; hint: string; instance?: GearInstance }
     | { kind: 'spell'; spell: SpellDef }
     | null
   >(null);
@@ -232,17 +252,31 @@ export function SanctuaryScreen({
     Object.keys(stagedEquipment).length +
     stagedBackpack.reduce((acc, s) => acc + s.count, 0);
 
-  // Compute remaining Vault view dynamically by subtracting staged equipment & backpack from depot.stash
+  const stagedGearUids = useMemo(() => {
+    const s = new Set<string>();
+    for (const g of Object.values(stagedGearInstances)) {
+      if (g) s.add(g.uid);
+    }
+    return s;
+  }, [stagedGearInstances]);
+
+  // Compute remaining consumable Vault view dynamically by subtracting staged backpack from depot.stash
   const displayedStash = useMemo(() => {
     let view = depot.stash.map((s) => ({ ...s }));
-    for (const itemId of Object.values(stagedEquipment)) {
-      if (itemId) view = removeItemFromStash(view, itemId, 1);
-    }
     for (const stack of stagedBackpack) {
       view = removeItemFromStash(view, stack.itemId, stack.count);
     }
     return view;
-  }, [depot.stash, stagedEquipment, stagedBackpack]);
+  }, [depot.stash, stagedBackpack]);
+
+  const displayedGear = useMemo(() => {
+    return [...(depot.gearStash ?? [])]
+      .filter((g) => !stagedGearUids.has(g.uid))
+      .sort((a, b) => {
+        if (Boolean(a.favorite) !== Boolean(b.favorite)) return a.favorite ? -1 : 1;
+        return getGearInstanceScore(b) - getGearInstanceScore(a);
+      });
+  }, [depot.gearStash, stagedGearUids]);
 
   const previewGear: Partial<Record<EquipmentSlot, string>> = useMemo(
     () => ({
@@ -271,9 +305,23 @@ export function SanctuaryScreen({
       const isTerrorizedRun =
         !pinnacleMode && (extra?.terrorized ?? targetFloor === activeTerror.floorNumber);
       let remaining = depot.stash.map((s) => ({ ...s }));
+      let remainingGear = [...(depot.gearStash ?? [])];
       const verifiedEquip: Partial<Record<EquipmentSlot, string>> = {};
+      const verifiedGearInstances: Partial<Record<EquipmentSlot, GearInstance>> = {};
       for (const [slot, itemId] of Object.entries(stagedEquipment) as Array<[EquipmentSlot, string | undefined]>) {
         if (!itemId) continue;
+        const stagedInst = stagedGearInstances[slot];
+        if (stagedInst) {
+          const gIdx = remainingGear.findIndex((g) => g.uid === stagedInst.uid);
+          if (gIdx >= 0) {
+            const [picked] = remainingGear.splice(gIdx, 1);
+            if (picked) {
+              verifiedEquip[slot] = picked.itemId;
+              verifiedGearInstances[slot] = picked;
+              continue;
+            }
+          }
+        }
         const avail = remaining.find((s) => s.itemId === itemId)?.count ?? 0;
         if (avail >= 1) {
           remaining = removeItemFromStash(remaining, itemId, 1);
@@ -292,6 +340,7 @@ export function SanctuaryScreen({
       let nextDepot: DepotState = {
         ...depot,
         stash: remaining,
+        gearStash: remainingGear,
         lastVocation: vocationId,
       };
       if (pinnacleMode) {
@@ -307,6 +356,7 @@ export function SanctuaryScreen({
       onStartRun(vocationId, verifiedEquip, verifiedPack, targetFloor, pinnacleMode ? [] : selectedSeals, {
         terrorized: isTerrorizedRun,
         pinnacleMode,
+        carriedGearInstances: verifiedGearInstances,
       });
     },
     [
@@ -318,6 +368,7 @@ export function SanctuaryScreen({
       onUpdateDepot,
       onStartRun,
       stagedEquipment,
+      stagedGearInstances,
       stagedBackpack,
     ],
   );
@@ -768,17 +819,23 @@ export function SanctuaryScreen({
   const buyTempleItem = (itemId: string, alsoStage = false) => {
     const def = getItemDef(itemId);
     if (!def || depot.gold < def.shopPrice) return;
+    let mintedGear: GearInstance | null = null;
+    if (def.category === 'equipment') {
+      mintedGear = rollGearInstance(itemId, Math.max(2, depot.unlockedMaxFloor * 2));
+    }
     const next: DepotState = {
       ...depot,
       gold: depot.gold - def.shopPrice,
-      stash: addItemToStash(depot.stash, itemId, 1),
+      stash: mintedGear ? depot.stash : addItemToStash(depot.stash, itemId, 1),
+      gearStash: mintedGear ? [...(depot.gearStash ?? []), mintedGear] : (depot.gearStash ?? []),
     };
     saveDepot(next);
     onUpdateDepot(next);
     if (alsoStage) {
-      if (def.category === 'equipment' && def.slot) {
+      if (def.category === 'equipment' && def.slot && mintedGear) {
         const check = canVocationEquip(vocationId, itemId, stagedEquipment);
         if (check.ok) {
+          const captured = mintedGear;
           setStagedEquipment((prev) => {
             const updated: Partial<Record<EquipmentSlot, string>> = { ...prev, [def.slot!]: itemId };
             if (def.slot === 'weapon' && def.isTwoHanded && updated.shield) {
@@ -787,8 +844,16 @@ export function SanctuaryScreen({
             }
             return updated;
           });
+          setStagedGearInstances((prev) => {
+            const updated: Partial<Record<EquipmentSlot, GearInstance>> = { ...prev, [def.slot!]: captured };
+            if (def.slot === 'weapon' && def.isTwoHanded && updated.shield) {
+              const offDef = getItemDef(updated.shield.itemId);
+              if (offDef?.offhandKind === 'shield') delete updated.shield;
+            }
+            return updated;
+          });
         } else {
-          setInspected({ kind: 'item', def, hint: check.reason ?? 'Incompatible with current vocation.' });
+          setInspected({ kind: 'item', def, hint: check.reason ?? 'Incompatible with current vocation.', instance: mintedGear });
         }
       } else {
         setStagedBackpack((prev) => {
@@ -802,7 +867,18 @@ export function SanctuaryScreen({
     }
   };
 
-  const sellFromVault = (itemId: string) => {
+  const sellFromVault = (itemId: string, instance?: GearInstance) => {
+    if (instance) {
+      const res = sellGearInstance(depot, instance.uid);
+      if (!res.ok) {
+        setDrawerNotice(res.reason ?? 'Cannot sell this item.');
+        return;
+      }
+      onUpdateDepot(res.nextDepot);
+      setDrawerNotice(`Sold ${getItemDef(instance.itemId)?.name ?? instance.itemId} for +${res.goldGained} gp.`);
+      setInspected(null);
+      return;
+    }
     const def = getItemDef(itemId);
     if (!def || def.sellValue <= 0) return;
     const avail = displayedStash.find((s) => s.itemId === itemId)?.count ?? 0;
@@ -816,7 +892,42 @@ export function SanctuaryScreen({
     onUpdateDepot(next);
   };
 
-  const stageFromVault = (itemId: string) => {
+  const stageGearInstanceFromVault = (inst: GearInstance) => {
+    const def = getItemDef(inst.itemId);
+    if (!def || def.category !== 'equipment' || !def.slot) return;
+    const check = canVocationEquip(vocationId, inst.itemId, stagedEquipment);
+    if (!check.ok) {
+      setInspected({
+        kind: 'item',
+        def,
+        hint: check.reason ?? 'Cannot be equipped by this vocation.',
+        instance: inst,
+      });
+      return;
+    }
+    setStagedEquipment((prev) => {
+      const updated: Partial<Record<EquipmentSlot, string>> = { ...prev, [def.slot!]: inst.itemId };
+      if (def.slot === 'weapon' && def.isTwoHanded && updated.shield) {
+        const offDef = getItemDef(updated.shield);
+        if (offDef?.offhandKind === 'shield') delete updated.shield;
+      }
+      return updated;
+    });
+    setStagedGearInstances((prev) => {
+      const updated: Partial<Record<EquipmentSlot, GearInstance>> = { ...prev, [def.slot!]: inst };
+      if (def.slot === 'weapon' && def.isTwoHanded && updated.shield) {
+        const offDef = getItemDef(updated.shield.itemId);
+        if (offDef?.offhandKind === 'shield') delete updated.shield;
+      }
+      return updated;
+    });
+  };
+
+  const stageFromVault = (itemId: string, instance?: GearInstance) => {
+    if (instance) {
+      stageGearInstanceFromVault(instance);
+      return;
+    }
     const def = getItemDef(itemId);
     if (!def) return;
     const avail = displayedStash.find((s) => s.itemId === itemId)?.count ?? 0;
@@ -834,7 +945,6 @@ export function SanctuaryScreen({
       }
       setStagedEquipment((prev) => {
         const updated: Partial<Record<EquipmentSlot, string>> = { ...prev, [def.slot!]: itemId };
-        // Equipping a 2H Bow/Crossbow automatically unstages an incompatible Shield (Quivers remain!)
         if (def.slot === 'weapon' && def.isTwoHanded && updated.shield) {
           const offDef = getItemDef(updated.shield);
           if (offDef?.offhandKind === 'shield') delete updated.shield;
@@ -855,6 +965,11 @@ export function SanctuaryScreen({
   const unstageEquipment = (slot: EquipmentSlot) => {
     if (!stagedEquipment[slot]) return;
     setStagedEquipment((prev) => {
+      const next = { ...prev };
+      delete next[slot];
+      return next;
+    });
+    setStagedGearInstances((prev) => {
       const next = { ...prev };
       delete next[slot];
       return next;
@@ -1585,147 +1700,282 @@ export function SanctuaryScreen({
               </button>
             </div>
 
-            {/* VAULT DRAWER */}
-            {activeDrawer === 'vault' && (
+            {/* 5-TAB ORGANIZED IRON DEPOT VAULT DRAWER */}
+            {activeDrawer === 'vault' && (() => {
+              const filteredGear = displayedGear.filter((g) => {
+                const def = getItemDef(g.itemId);
+                if (!def) return false;
+                if (onlyMyClass && !canVocationEquip(vocationId, g.itemId, stagedEquipment).ok) return false;
+                if (vaultTab === 'uniques') return Boolean(def.isClassUnique || getItemRelicSet(g.itemId));
+                if (vaultTab === 'weapons') return def.slot === 'weapon' || def.slot === 'shield';
+                if (vaultTab === 'armor') return def.slot === 'armor' || def.slot === 'boots' || def.slot === 'ring' || def.slot === 'amulet';
+                return true;
+              });
+              const supplyCells = displayedStash;
+              return (
               <div className="rpg-grid-2col-split">
                 <div className="rpg-iron-panel" style={{ padding: '12px', display: 'flex', flexDirection: 'column', gap: '8px' }}>
-                  <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '9.5px' }}>
-                    <span style={{ color: 'var(--ui-gold-bright)' }}>IRON DEPOT VAULT</span>
-                    <span style={{ color: '#b5acc2' }}>TAP INSPECT • DBL-CLICK OR BAR TO PACK/SELL</span>
-                  </div>
-                  <div className="rpg-grid-6" style={{ maxHeight: '188px', overflowY: 'auto' }}>
-                    {depotCells.map((stack, i) => {
-                      const def = stack ? getItemDef(stack.itemId) : undefined;
-                      const isSelected = inspected?.kind === 'item' && def && inspected.def.id === def.id;
-                      const equipAllowed =
-                        !def || def.category !== 'equipment' || canVocationEquip(vocationId, def.id, stagedEquipment).ok;
-                      return (
+                  {/* 5 Categorized Vault Tabs + Only My Class Filter */}
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '5px', flexWrap: 'wrap' }}>
+                    <div style={{ display: 'flex', gap: '4px', flexWrap: 'wrap' }}>
+                      {(
+                        [
+                          ['all', `ALL GEAR (${displayedGear.length})`],
+                          ['uniques', 'UNIQUES & SETS'],
+                          ['weapons', 'WEAPONS'],
+                          ['armor', 'ARMOR & JEWELRY'],
+                          ['supplies', `SUPPLIES (${supplyCells.length})`],
+                        ] as const
+                      ).map(([tid, label]) => (
                         <button
-                          key={stack ? stack.itemId : `empty_vault_${i}`}
+                          key={tid}
                           type="button"
-                          aria-disabled={!stack}
-                          onClick={() => {
-                            if (!stack || !def) return;
-                            const eqCheck =
-                              def.category === 'equipment' ? canVocationEquip(vocationId, def.id, stagedEquipment) : { ok: true };
-                            setInspected({
-                              kind: 'item',
-                              def,
-                              hint:
-                                def.category === 'equipment'
-                                  ? eqCheck.ok
-                                    ? `Selected — click EQUIP & RISK below or double-click.`
-                                    : eqCheck.reason ?? `Locked to another vocation.`
-                                  : `Selected — click PACK 1 below or double-click.`,
-                            });
-                          }}
-                          onDoubleClick={() => stack && stageFromVault(stack.itemId)}
-                          onContextMenu={(e) => {
-                            e.preventDefault();
-                            if (stack) sellFromVault(stack.itemId);
-                          }}
-                          onMouseEnter={() => {
-                            if (!def) return;
-                            const eqCheck =
-                              def.category === 'equipment' ? canVocationEquip(vocationId, def.id, stagedEquipment) : { ok: true };
-                            setInspected({
-                              kind: 'item',
-                              def,
-                              hint:
-                                def.category === 'equipment'
-                                  ? eqCheck.ok
-                                    ? `Double-click or use bar to Equip & Risk • Sell (+${def.sellValue} gp).`
-                                    : `${eqCheck.reason ?? 'Off-class gear'} • Sell (+${def.sellValue} gp).`
-                                  : `Double-click or use bar to Pack 1 • Sell (+${def.sellValue} gp).`,
-                            });
-                          }}
-                          className="rpg-slot"
-                          style={{
-                            height: '46px',
-                            position: 'relative',
-                            display: 'grid',
-                            placeItems: 'center',
-                            cursor: stack ? 'pointer' : 'default',
-                            borderColor: isSelected
-                              ? '#fef08a'
-                              : def
-                                ? !equipAllowed
-                                  ? 'rgba(239, 68, 68, 0.45)'
-                                  : def.isClassUnique
-                                    ? '#fbbf24'
-                                    : RARITY_BORDER[def.rarity]
-                                : undefined,
-                            boxShadow: isSelected
-                              ? '0 0 10px rgba(254, 240, 138, 0.4)'
-                              : def?.isClassUnique && equipAllowed
-                                ? 'inset 0 0 10px rgba(251, 191, 36, 0.22)'
-                                : undefined,
-                            opacity: stack ? (equipAllowed ? 1 : 0.56) : 0.45,
-                          }}
+                          onClick={() => setVaultTab(tid)}
+                          className={vaultTab === tid ? 'rpg-btn-brass' : 'rpg-btn-iron'}
+                          style={{ padding: '4px 7px', fontSize: '8.5px', fontWeight: 700 }}
                         >
-                          {stack && def && (
-                            <>
-                              <img
-                                src={getItemIconUrl(stack.itemId)}
-                                alt={def.name}
-                                style={{
-                                  width: '36px',
-                                  height: '36px',
-                                  objectFit: 'contain',
-                                  filter: equipAllowed ? undefined : 'saturate(0.5)',
-                                }}
-                              />
-                              {!equipAllowed && (
-                                <span
-                                  style={{
-                                    position: 'absolute',
-                                    top: '1px',
-                                    left: '2px',
-                                    fontSize: '7.5px',
-                                    fontWeight: 700,
-                                    color: '#fca5a5',
-                                    background: 'rgba(127,29,29,0.88)',
-                                    padding: '0 3px',
-                                  }}
-                                >
-                                  ALT
-                                </span>
-                              )}
-                              {def.isClassUnique && equipAllowed && (
-                                <span
-                                  style={{
-                                    position: 'absolute',
-                                    top: '1px',
-                                    left: '2px',
-                                    fontSize: '7.5px',
-                                    fontWeight: 700,
-                                    color: '#fef08a',
-                                    background: 'rgba(120,53,15,0.9)',
-                                    padding: '0 3px',
-                                  }}
-                                >
-                                  UNQ
-                                </span>
-                              )}
-                              <span
-                                style={{
-                                  position: 'absolute',
-                                  bottom: '1px',
-                                  right: '2px',
-                                  fontSize: '9px',
-                                  color: '#fef08a',
-                                  background: 'rgba(10,8,14,0.75)',
-                                  padding: '0 2px',
-                                }}
-                              >
-                                {stack.count}
-                              </span>
-                            </>
-                          )}
+                          {label}
                         </button>
-                      );
-                    })}
+                      ))}
+                    </div>
+                    {vaultTab !== 'supplies' && (
+                      <button
+                        type="button"
+                        onClick={() => setOnlyMyClass((v) => !v)}
+                        className={onlyMyClass ? 'rpg-btn-brass' : 'rpg-btn-iron'}
+                        style={{ padding: '4px 7px', fontSize: '8.5px', fontWeight: 700, color: onlyMyClass ? '#fef08a' : '#c4bcd0' }}
+                      >
+                        {onlyMyClass ? '✓ ONLY MY CLASS' : 'ONLY MY CLASS'}
+                      </button>
+                    )}
                   </div>
+
+                  {/* 1-Click Bulk Cleanup Actions (Always protects ★ Favorites, Staged Gear & Corrupted Implicits!) */}
+                  {vaultTab !== 'supplies' && (
+                    <div style={{ display: 'flex', gap: '5px', flexWrap: 'wrap' }}>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const res = bulkSellCommonUncommonGear(depot, stagedGearUids);
+                          if (res.sold > 0) {
+                            onUpdateDepot(res.nextDepot);
+                            setDrawerNotice(`Sold ${res.sold} Common/Uncommon item(s) → +${res.goldGained} gp (★ Favorites protected).`);
+                          } else {
+                            setDrawerNotice('No unfavorited Common/Uncommon gear to sell.');
+                          }
+                        }}
+                        className="rpg-btn-iron"
+                        style={{ padding: '3px 7px', fontSize: '8.5px', color: '#facc15' }}
+                      >
+                        SELL COMMON/UNCOMMON
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const res = bulkSalvageDuplicateGear(depot, stagedGearUids);
+                          if (res.salvaged > 0) {
+                            onUpdateDepot(res.nextDepot);
+                            setDrawerNotice(`Salvaged ${res.salvaged} duplicate(s) → +${res.dustGained} Abyssal Dust (kept best roll + ★ Favorites).`);
+                          } else {
+                            setDrawerNotice('No duplicate unfavorited gear to salvage.');
+                          }
+                        }}
+                        className="rpg-btn-iron"
+                        style={{ padding: '3px 7px', fontSize: '8.5px', color: '#c4a1db' }}
+                      >
+                        SALVAGE DUPLICATES (+DUST)
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const res = bulkSalvageOffClassGear(depot, vocationId, stagedGearUids);
+                          if (res.salvaged > 0) {
+                            onUpdateDepot(res.nextDepot);
+                            setDrawerNotice(`Salvaged ${res.salvaged} off-class non-Unique item(s) → +${res.dustGained} Abyssal Dust.`);
+                          } else {
+                            setDrawerNotice('No unfavorited off-class non-Unique gear to salvage.');
+                          }
+                        }}
+                        className="rpg-btn-iron"
+                        style={{ padding: '3px 7px', fontSize: '8.5px', color: '#fca5a5' }}
+                      >
+                        SALVAGE OFF-CLASS
+                      </button>
+                    </div>
+                  )}
+
+                  {drawerNotice && (
+                    <div className="rpg-well" style={{ padding: '5px 8px', borderColor: '#f59e0b', color: '#fef08a', fontSize: '10.5px' }}>
+                      {drawerNotice}
+                    </div>
+                  )}
+
+                  {vaultTab === 'supplies' ? (
+                    <>
+                      {/* Live Crafting Orb Pouch */}
+                      <div className="rpg-well" style={{ padding: '6px 9px', display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '8px', flexWrap: 'wrap', fontSize: '10px' }}>
+                        <span style={{ color: '#f3d078', fontWeight: 700 }}>CRAFTING ORBS &amp; KEYS:</span>
+                        <div style={{ display: 'flex', gap: '9px', alignItems: 'center', flexWrap: 'wrap' }}>
+                          <span style={{ color: '#f59e0b', display: 'inline-flex', alignItems: 'center', gap: '3px' }}>
+                            <img src="assets/items/orb_chaos.png" alt="Chaos" style={{ width: '16px', height: '16px' }} /> {depot.forge.chaosOrbs ?? 0} Chaos
+                          </span>
+                          <span style={{ color: '#fef08a', display: 'inline-flex', alignItems: 'center', gap: '3px' }}>
+                            <img src="assets/items/orb_exalt.png" alt="Exalt" style={{ width: '16px', height: '16px' }} /> {depot.forge.exaltOrbs ?? 0} Exalt
+                          </span>
+                          <span style={{ color: '#fca5a5', display: 'inline-flex', alignItems: 'center', gap: '3px' }}>
+                            <img src="assets/items/orb_corruption.png" alt="Corrupt" style={{ width: '16px', height: '16px' }} /> {depot.forge.corruptionOrbs ?? 0} Corrupt
+                          </span>
+                          <span style={{ color: '#fbbf24' }}>{depot.abyssalKeys ?? 0} Keys</span>
+                        </div>
+                      </div>
+                      <div className="rpg-grid-6" style={{ maxHeight: '164px', overflowY: 'auto' }}>
+                        {Array.from({ length: Math.max(12, supplyCells.length) }, (_, i) => supplyCells[i] ?? null).map((stack, i) => {
+                          const def = stack ? getItemDef(stack.itemId) : undefined;
+                          const isSelected = inspected?.kind === 'item' && !inspected.instance && def && inspected.def.id === def.id;
+                          return (
+                            <button
+                              key={stack ? stack.itemId : `empty_sup_${i}`}
+                              type="button"
+                              aria-disabled={!stack}
+                              onClick={() =>
+                                stack &&
+                                def &&
+                                setInspected({
+                                  kind: 'item',
+                                  def,
+                                  hint: `Selected — click PACK 1 below or double-click.`,
+                                })
+                              }
+                              onDoubleClick={() => stack && stageFromVault(stack.itemId)}
+                              className="rpg-slot"
+                              style={{
+                                height: '46px',
+                                position: 'relative',
+                                display: 'grid',
+                                placeItems: 'center',
+                                cursor: stack ? 'pointer' : 'default',
+                                borderColor: isSelected ? '#fef08a' : def ? RARITY_BORDER[def.rarity] : undefined,
+                                opacity: stack ? 1 : 0.45,
+                              }}
+                            >
+                              {stack && def && (
+                                <>
+                                  <img src={getItemIconUrl(stack.itemId)} alt={def.name} style={{ width: '36px', height: '36px', objectFit: 'contain' }} />
+                                  <span style={{ position: 'absolute', bottom: '1px', right: '2px', fontSize: '9px', color: '#fef08a', background: 'rgba(10,8,14,0.75)', padding: '0 2px' }}>
+                                    {stack.count}
+                                  </span>
+                                </>
+                              )}
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </>
+                  ) : (
+                    <div className="rpg-grid-6" style={{ maxHeight: '188px', overflowY: 'auto' }}>
+                      {Array.from({ length: Math.max(18, filteredGear.length) }, (_, i) => filteredGear[i] ?? null).map((inst, i) => {
+                        const def = inst ? getItemDef(inst.itemId) : undefined;
+                        const isSelected = Boolean(inst && inspected?.kind === 'item' && inspected.instance?.uid === inst.uid);
+                        const equipAllowed =
+                          !def || canVocationEquip(vocationId, def.id, stagedEquipment).ok;
+                        return (
+                          <button
+                            key={inst ? inst.uid : `empty_gear_${i}`}
+                            type="button"
+                            aria-disabled={!inst}
+                            onClick={() => {
+                              if (!inst || !def) return;
+                              const eqCheck = canVocationEquip(vocationId, def.id, stagedEquipment);
+                              setInspected({
+                                kind: 'item',
+                                def,
+                                instance: inst,
+                                hint: eqCheck.ok
+                                  ? `iLvl ${inst.itemLevel} • Double-click or use bar to Equip & Risk.`
+                                  : eqCheck.reason ?? 'Locked to another vocation.',
+                              });
+                            }}
+                            onDoubleClick={() => inst && stageGearInstanceFromVault(inst)}
+                            onMouseEnter={() => {
+                              if (!inst || !def) return;
+                              const eqCheck = canVocationEquip(vocationId, def.id, stagedEquipment);
+                              setInspected({
+                                kind: 'item',
+                                def,
+                                instance: inst,
+                                hint: eqCheck.ok
+                                  ? `iLvl ${inst.itemLevel} • Double-click to Equip & Risk.`
+                                  : eqCheck.reason ?? 'Off-class gear.',
+                              });
+                            }}
+                            className="rpg-slot"
+                            style={{
+                              height: '48px',
+                              position: 'relative',
+                              display: 'grid',
+                              placeItems: 'center',
+                              cursor: inst ? 'pointer' : 'default',
+                              borderColor: isSelected
+                                ? '#fef08a'
+                                : inst?.corrupted
+                                  ? '#ef4444'
+                                  : def
+                                    ? !equipAllowed
+                                      ? 'rgba(239, 68, 68, 0.45)'
+                                      : def.isClassUnique
+                                        ? '#fbbf24'
+                                        : RARITY_BORDER[def.rarity]
+                                    : undefined,
+                              boxShadow: isSelected
+                                ? '0 0 10px rgba(254, 240, 138, 0.4)'
+                                : def?.isClassUnique && equipAllowed
+                                  ? 'inset 0 0 10px rgba(251, 191, 36, 0.22)'
+                                  : undefined,
+                              opacity: inst ? (equipAllowed ? 1 : 0.56) : 0.45,
+                            }}
+                          >
+                            {inst && def && (
+                              <>
+                                <img
+                                  src={getItemIconUrl(inst.itemId)}
+                                  alt={def.name}
+                                  style={{
+                                    width: '36px',
+                                    height: '36px',
+                                    objectFit: 'contain',
+                                    filter: equipAllowed ? undefined : 'saturate(0.5)',
+                                  }}
+                                />
+                                {inst.favorite && (
+                                  <span style={{ position: 'absolute', top: '1px', left: '2px', fontSize: '9px', color: '#facc15', textShadow: '1px 1px 0 #000' }}>
+                                    ★
+                                  </span>
+                                )}
+                                {!inst.favorite && !equipAllowed && (
+                                  <span style={{ position: 'absolute', top: '1px', left: '2px', fontSize: '7.5px', fontWeight: 700, color: '#fca5a5', background: 'rgba(127,29,29,0.88)', padding: '0 3px' }}>
+                                    ALT
+                                  </span>
+                                )}
+                                {!inst.favorite && def.isClassUnique && equipAllowed && (
+                                  <span style={{ position: 'absolute', top: '1px', left: '2px', fontSize: '7.5px', fontWeight: 700, color: '#fef08a', background: 'rgba(120,53,15,0.9)', padding: '0 3px' }}>
+                                    UNQ
+                                  </span>
+                                )}
+                                {inst.corrupted && (
+                                  <span style={{ position: 'absolute', top: '1px', right: '2px', fontSize: '7px', fontWeight: 700, color: '#fca5a5', background: 'rgba(127,29,29,0.92)', padding: '0 2px' }}>
+                                    COR
+                                  </span>
+                                )}
+                                <span style={{ position: 'absolute', bottom: '1px', right: '2px', fontSize: '8px', color: '#86efac', background: 'rgba(10,8,14,0.82)', padding: '0 2px' }}>
+                                  {inst.affixes.length}A
+                                </span>
+                              </>
+                            )}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  )}
 
                   <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '9px', marginTop: '4px' }}>
                     <span style={{ color: '#f87171' }}>EXTRA RUN PACK (RISKED)</span>
@@ -1876,7 +2126,8 @@ export function SanctuaryScreen({
                   </div>
                 </div>
               </div>
-            )}
+              );
+            })()}
 
             {/* MERCHANT ALDRIC & ASHGATE SMUGGLER DRAWER */}
             {activeDrawer === 'merchant' && (() => {
@@ -3105,8 +3356,9 @@ export function SanctuaryScreen({
               <ForgeDrawer
                 depot={depot}
                 availableStash={displayedStash}
+                stagedGearUids={stagedGearUids}
                 onUpdateDepot={onUpdateDepot}
-                onInspectItem={(def, hint) => setInspected({ kind: 'item', def, hint })}
+                onInspectItem={(def, hint, instance) => setInspected({ kind: 'item', def, hint, instance })}
               />
             )}
             </div>
@@ -3187,6 +3439,27 @@ export function SanctuaryScreen({
                       })()}
                     </div>
                     <div style={{ fontFamily: 'var(--font-lore)', fontSize: '14px', color: '#e2dce9', marginTop: '1px' }}>
+                      {inspected.instance && (
+                        <div style={{ display: 'flex', flexWrap: 'wrap', gap: '6px', marginBottom: '2px', fontFamily: 'var(--font-ui)', fontSize: '10px' }}>
+                          <span style={{ color: '#b5acc2' }}>iLvl {inspected.instance.itemLevel}</span>
+                          {inspected.instance.corruptedImplicit && (
+                            <span style={{ color: '#fef08a', background: 'rgba(127,29,29,0.65)', border: '1px solid #ef4444', padding: '0 5px', fontWeight: 700 }}>
+                              ☠ {formatCorruptedImplicit(inspected.instance.corruptedImplicit)}
+                            </span>
+                          )}
+                          {inspected.instance.affixes.map((r) => (
+                            <span
+                              key={r.affixId}
+                              style={{
+                                color: r.isSuperTier ? '#fef08a' : r.tier >= 4 ? '#93c5fd' : '#86efac',
+                                fontWeight: r.isSuperTier ? 700 : 600,
+                              }}
+                            >
+                              ✦ {formatAffixRoll(r)}
+                            </span>
+                          ))}
+                        </div>
+                      )}
                       {inspected.def.uniqueSummary ? (
                         <>
                           <span style={{ color: '#fde68a' }}>{inspected.def.uniqueSummary}</span>{' '}
@@ -3202,8 +3475,26 @@ export function SanctuaryScreen({
                     </div>
                   </div>
                   {activeDrawer === 'vault' &&
-                    (displayedStash.find((s) => s.itemId === inspected.def.id)?.count ?? 0) > 0 && (
-                      <div style={{ display: 'flex', gap: '6px', flexShrink: 0 }}>
+                    (inspected.instance
+                      ? displayedGear.some((g) => g.uid === inspected.instance!.uid)
+                      : (displayedStash.find((s) => s.itemId === inspected.def.id)?.count ?? 0) > 0) && (
+                      <div style={{ display: 'flex', gap: '6px', flexShrink: 0, flexWrap: 'wrap' }}>
+                        {inspected.instance && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              const nextDepot = toggleGearFavorite(depot, inspected.instance!.uid);
+                              onUpdateDepot(nextDepot);
+                              const updatedInst = nextDepot.gearStash.find((g) => g.uid === inspected.instance!.uid);
+                              if (updatedInst) setInspected({ ...inspected, instance: updatedInst });
+                            }}
+                            className="rpg-btn-iron"
+                            style={{ padding: '6px 9px', fontSize: '10px', fontWeight: 700, color: inspected.instance.favorite ? '#facc15' : '#b5acc2' }}
+                            title="Star-lock this item against Bulk Salvage & Quick-Sell"
+                          >
+                            {inspected.instance.favorite ? '★ STARRED' : '☆ STAR'}
+                          </button>
+                        )}
                         {(() => {
                           const canStage =
                             inspected.def.category !== 'equipment' ||
@@ -3212,7 +3503,7 @@ export function SanctuaryScreen({
                             <button
                               type="button"
                               disabled={!canStage}
-                              onClick={() => stageFromVault(inspected.def.id)}
+                              onClick={() => stageFromVault(inspected.def.id, inspected.instance)}
                               className={canStage ? 'rpg-btn-brass' : 'rpg-btn-iron'}
                               style={{
                                 padding: '6px 10px',
@@ -3231,10 +3522,27 @@ export function SanctuaryScreen({
                             </button>
                           );
                         })()}
-                        {inspected.def.sellValue > 0 && (
+                        {inspected.instance && !inspected.instance.favorite && (
                           <button
                             type="button"
-                            onClick={() => sellFromVault(inspected.def.id)}
+                            onClick={() => {
+                              const res = salvageGearInstance(depot, inspected.instance!.uid);
+                              if (res.ok) {
+                                onUpdateDepot(res.nextDepot);
+                                setDrawerNotice(`Salvaged ${inspected.def.name} → +${res.dustGained} Abyssal Dust.`);
+                                setInspected(null);
+                              }
+                            }}
+                            className="rpg-btn-iron"
+                            style={{ padding: '6px 9px', fontSize: '10px', fontWeight: 700, color: '#c4a1db', whiteSpace: 'nowrap' }}
+                          >
+                            SALVAGE
+                          </button>
+                        )}
+                        {inspected.def.sellValue > 0 && !inspected.instance?.favorite && (
+                          <button
+                            type="button"
+                            onClick={() => sellFromVault(inspected.def.id, inspected.instance)}
                             className="rpg-btn-iron"
                             style={{
                               padding: '6px 10px',
@@ -3245,7 +3553,7 @@ export function SanctuaryScreen({
                               whiteSpace: 'nowrap',
                             }}
                           >
-                            SELL 1 (+{inspected.def.sellValue} gp)
+                            SELL (+{inspected.def.sellValue + (inspected.instance ? inspected.instance.affixes.length * 10 : 0)} gp)
                           </button>
                         )}
                       </div>

@@ -1,3 +1,4 @@
+import { computeGearInstanceBonuses } from '../data/affixes';
 import { getBestiaryDamageMult } from '../data/bestiary';
 import { computeImbuementModifiers } from '../data/forge';
 import { getItemDef } from '../data/items';
@@ -63,6 +64,10 @@ export interface DerivedPlayerStats {
   energyResistShred: number;
   /** Active build-defining class uniques currently equipped */
   activeUniques: UniqueEffectId[];
+  /** Rolled affix Gold Find multiplier (Milestone 7.0A) */
+  goldFindMult: number;
+  /** Rolled affix Rare & Unique Loot Luck multiplier (Milestone 7.0A) */
+  lootLuckMult: number;
 }
 
 export function hasUnique(player: PlayerState, effectId: UniqueEffectId): boolean {
@@ -214,7 +219,23 @@ export function computePlayerStats(player: PlayerState): DerivedPlayerStats {
   maxManaBonus += mast.maxManaBonus;
   speedBonus += mast.speedBonus;
 
-  const baseMaxShield = (isEliteKnight ? 3 : 2) + imb.extraShieldTargets + mast.maxShieldTargetsBonus;
+  // Milestone 7.0A: Rolled GearInstance Affixes & Corrupted Implicits!
+  const aff = computeGearInstanceBonuses(Object.values(player.equippedInstances ?? {}));
+  attackBonus += aff.attackBonus;
+  armor += aff.armor;
+  shieldDef += aff.shieldDef;
+  magicLevelBonus += aff.magicLevelBonus;
+  maxHpBonus += aff.maxHpBonus;
+  maxManaBonus += aff.maxManaBonus;
+  speedBonus += aff.speedBonus;
+  fireResist += aff.fireResist;
+  earthResist += aff.earthResist;
+  energyResist += aff.energyResist;
+  deathResist += aff.deathResist;
+  physicalResist += aff.physicalResist;
+
+  const baseMaxShield =
+    (isEliteKnight ? 3 : 2) + imb.extraShieldTargets + mast.maxShieldTargetsBonus + aff.extraShieldTargets;
   const maxShieldTargets = Math.max(1, baseMaxShield + sealMods.maxShieldDelta);
 
   const baseManaCostMult =
@@ -283,21 +304,24 @@ export function computePlayerStats(player: PlayerState): DerivedPlayerStats {
     manaRegenBonus: manaRegenBonus + (hasShrineMana ? 18 : 0),
     hpRegenBonus,
     attackSpeedMult:
-      (1 + meleeUp * 0.08 + distUp * 0.09 + (player.bloodPactActive ? 0.35 : 0) + imb.attackSpeedBonus) *
+      (1 + meleeUp * 0.08 + distUp * 0.09 + (player.bloodPactActive ? 0.35 : 0) + imb.attackSpeedBonus + aff.attackSpeedPct) *
       (uCleaver ? 0.8 : 1.0),
-    cooldownMult: Math.max(0.5, cooldownMult * imb.cooldownMult * (1 - mast.cooldownReduction)),
+    cooldownMult: Math.max(
+      0.45,
+      cooldownMult * imb.cooldownMult * (1 - mast.cooldownReduction) * Math.max(0.6, 1 - aff.cooldownReduction),
+    ),
     manaCostMult: Math.max(0.45, baseManaCostMult * (uChainConduit ? 1.2 : 1.0)),
     potionMult: (1 + discUp * 0.15 + mast.healMult * 0.5) * (uPlaguewalker ? 0.8 : 1.0) * sealMods.healAndBarrierMult,
     maxShieldTargets,
-    critChance: Math.min(0.95, baseCrit + inquisitorCrit + (isBloodOathLowLife ? 0.45 : 0)),
-    critDamageBonus: imb.critDamageBonus + (isBloodOathLowLife ? 0.35 : 0),
-    manaOnKill: imb.manaOnKill,
+    critChance: Math.min(0.95, baseCrit + aff.critChance + inquisitorCrit + (isBloodOathLowLife ? 0.45 : 0)),
+    critDamageBonus: imb.critDamageBonus + aff.critDamageBonus + (isBloodOathLowLife ? 0.35 : 0),
+    manaOnKill: imb.manaOnKill + aff.manaOnKill,
     weaponRangeMult:
       (isRoyalPaladin ? 1.2 : 1.0) * (hasWindwalkerSet ? 1.2 : 1.0) * (uDawnbreaker ? 0.75 : 1.0),
     energyIceDamageMult: hasTempestSet ? 1.14 : 1.0,
     meleeDamageMult:
-      (hasDragonscaleSet ? 1.14 : 1.0) * (1 + mast.attackDamageMult) * (1 + ironWrath * 0.04),
-    spellDamageMult: (1 + mast.spellDamageMult) * (uBlightedGrove ? 0.7 : 1.0),
+      (hasDragonscaleSet ? 1.14 : 1.0) * (1 + mast.attackDamageMult + aff.meleeDamagePct) * (1 + ironWrath * 0.04),
+    spellDamageMult: (1 + mast.spellDamageMult + aff.spellDamagePct) * (uBlightedGrove ? 0.7 : 1.0),
     healMult: (1 + mast.healMult) * (uPlaguewalker ? 0.8 : 1.0) * sealMods.healAndBarrierMult,
     runePowerMult: mast.runePowerMult,
     resistanceShred: mast.resistanceShred,
@@ -307,6 +331,7 @@ export function computePlayerStats(player: PlayerState): DerivedPlayerStats {
       (player.bloodPactActive ? 0.2 : 0) +
       imb.hitLifeLeechPct +
       mast.lifestealBonus +
+      aff.lifeLeechPct +
       (hasBloodRage ? 0.08 : 0),
     meleeIgniteBurn: hasFireWeapon,
     activeSets,
@@ -321,6 +346,8 @@ export function computePlayerStats(player: PlayerState): DerivedPlayerStats {
     spellRangeMult: uSpellblade ? 0.45 : 1.0,
     energyResistShred: uChainConduit ? 0.15 : 0,
     activeUniques,
+    goldFindMult: 1 + aff.goldFindPct,
+    lootLuckMult: 1 + aff.lootLuckPct,
   };
 }
 

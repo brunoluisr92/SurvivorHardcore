@@ -1,4 +1,5 @@
 import { getItemDef } from './items';
+import type { CraftingOrbId } from './affixes';
 import type { ItemDef } from './types';
 import type { InventoryStack } from '../sim/types';
 
@@ -22,9 +23,63 @@ export interface ActiveImbuement {
 export interface ForgeState {
   abyssalDust: number;
   bossEmbers: number;
+  chaosOrbs?: number;
+  exaltOrbs?: number;
+  corruptionOrbs?: number;
   activeImbuements: Partial<Record<ImbuementSlot, ActiveImbuement>>;
   totalSalvaged: number;
 }
+
+export const CHAOS_CRAFT_GOLD = 300;
+export const CHAOS_CRAFT_DUST = 25;
+export const EXALT_CRAFT_EMBERS = 1;
+export const EXALT_CRAFT_DUST = 60;
+
+export interface CraftingOrbDef {
+  id: CraftingOrbId;
+  name: string;
+  shortLabel: string;
+  colorHex: string;
+  iconPath: string;
+  description: string;
+  dropSource: string;
+}
+
+export const CRAFTING_ORBS: Record<CraftingOrbId, CraftingOrbDef> = {
+  chaos_orb: {
+    id: 'chaos_orb',
+    name: 'Chaos Reforge Orb',
+    shortLabel: 'CHAOS ORB',
+    colorHex: '#f59e0b',
+    iconPath: 'assets/items/orb_chaos.png',
+    description: 'Re-rolls all Prefixes & Suffixes on a non-corrupted item using its Item Level.',
+    dropSource: 'Elites, Strongboxes, Bosses — or Forge for 300 gp + 25 Dust',
+  },
+  exalt_orb: {
+    id: 'exalt_orb',
+    name: 'Exalted Ember Slam',
+    shortLabel: 'EXALT SLAM',
+    colorHex: '#fef08a',
+    iconPath: 'assets/items/orb_exalt.png',
+    description: 'Adds +1 high-tier Prefix or Suffix to any non-corrupted item with fewer than 4 affixes.',
+    dropSource: 'Floor -3+ Bosses, Elites & Strongboxes — or Forge for 1 Ember + 60 Dust',
+  },
+  corruption_orb: {
+    id: 'corruption_orb',
+    name: 'Abyssal Corruption Orb',
+    shortLabel: 'CORRUPTION',
+    colorHex: '#ef4444',
+    iconPath: 'assets/items/orb_corruption.png',
+    description: 'Irreversible 1-time gamble: 40% Massive Corrupted Implicit • 25% Tier S+ (+35%) • 20% Lock • 15% Brick-Warp.',
+    dropSource: 'Terrorized Bosses, Endless Depth -5+ Bosses, Greed Altar & Pinnacles',
+  },
+};
+
+export const CRAFTING_ORB_LIST: CraftingOrbDef[] = [
+  CRAFTING_ORBS.chaos_orb,
+  CRAFTING_ORBS.exalt_orb,
+  CRAFTING_ORBS.corruption_orb,
+];
 
 export interface ImbuementTierCost {
   tier: ImbuementTier;
@@ -127,6 +182,9 @@ export function createDefaultForgeState(): ForgeState {
   return {
     abyssalDust: 0,
     bossEmbers: 0,
+    chaosOrbs: 0,
+    exaltOrbs: 0,
+    corruptionOrbs: 0,
     activeImbuements: {},
     totalSalvaged: 0,
   };

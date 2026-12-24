@@ -1349,6 +1349,33 @@ export function PauseModal({
                 </div>
               </div>
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                <span>LOOT FILTER</span>
+                <div style={{ display: 'flex', gap: '4px' }}>
+                  {([
+                    ['all', 'ALL'],
+                    ['hide_common', 'NO COMMON'],
+                    ['rare_plus', 'RARE+'],
+                  ] as const).map(([mode, label]) => (
+                    <button
+                      key={mode}
+                      type="button"
+                      onClick={() => onUpdateSettings({ lootFilter: mode })}
+                      className="rpg-frame"
+                      style={{
+                        padding: '3px 7px',
+                        fontSize: '9px',
+                        cursor: 'pointer',
+                        color: (settings.lootFilter ?? 'all') === mode ? '#fef08a' : '#9c92aa',
+                        borderColor: (settings.lootFilter ?? 'all') === mode ? '#f0c75e' : '#4a4357',
+                        background: (settings.lootFilter ?? 'all') === mode ? 'rgba(200, 155, 60, 0.25)' : '#120f17',
+                      }}
+                    >
+                      {label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
                 <span>TOUCH CONTROLS</span>
                 <div style={{ display: 'flex', gap: '4px' }}>
                   {(['auto', 'on', 'off'] as const).map((m) => (
@@ -1992,6 +2019,15 @@ export function RunEndModal({
                 <span style={{ color: '#fbbf24' }}>
                   +{hud.abyssalKeysEarned} ABYSSAL SEAL KEY{hud.abyssalKeysEarned > 1 ? 'S' : ''} BANKED
                 </span>
+              )}
+              {extracted && hud.orbsEarned.chaos_orb > 0 && (
+                <span style={{ color: '#f59e0b' }}>+{hud.orbsEarned.chaos_orb} CHAOS ORB</span>
+              )}
+              {extracted && hud.orbsEarned.exalt_orb > 0 && (
+                <span style={{ color: '#fef08a' }}>+{hud.orbsEarned.exalt_orb} EXALT SLAM</span>
+              )}
+              {extracted && hud.orbsEarned.corruption_orb > 0 && (
+                <span style={{ color: '#fca5a5' }}>+{hud.orbsEarned.corruption_orb} CORRUPTION ORB</span>
               )}
               {extracted && hud.floorNumber >= 4 && !hud.gauntlet && !hud.pinnacleMode && (
                 <span style={{ color: '#86efac' }}>

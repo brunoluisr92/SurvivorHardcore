@@ -1,3 +1,4 @@
+import type { CraftingOrbId, GearInstance } from '../data/affixes';
 import {
   listActiveImbuements,
   type ImbuementId,
@@ -81,7 +82,9 @@ export interface HudSnapshot {
   };
   spellCooldowns: Record<string, number>;
   equipment: Partial<Record<EquipmentSlot, string>>;
+  equippedInstances: Partial<Record<EquipmentSlot, GearInstance>>;
   backpack: InventoryStack[];
+  gearBackpack: GearInstance[];
   statuses: Array<{ type: StatusEffectType; remaining: number }>;
   stats: DerivedPlayerStats;
   /** Fractional skill progress [0, 1) for live RPG skill bars */
@@ -121,6 +124,7 @@ export interface HudSnapshot {
   pinnacleMode?: PinnacleMode;
   pinnacleCleared?: PinnacleMode;
   abyssalKeysEarned: number;
+  orbsEarned: Record<CraftingOrbId, number>;
   labyrinthSealsLit: number;
   pinnacleRewardChoices: string[];
   greedAltar: GreedAltarState;
@@ -180,7 +184,9 @@ export function buildHudSnapshot(sim: GameSimulation): HudSnapshot {
     groupCooldowns: { ...p.groupCooldowns },
     spellCooldowns: { ...p.spellCooldowns },
     equipment: { ...p.equipment },
+    equippedInstances: { ...(p.equippedInstances ?? {}) },
     backpack: p.backpack.map((s) => ({ ...s })),
+    gearBackpack: (p.gearBackpack ?? []).map((g) => ({ ...g, affixes: g.affixes.map((a) => ({ ...a })) })),
     statuses: p.statuses.map((s) => ({ type: s.type, remaining: s.remaining })),
     stats,
     skillProgress: {
@@ -230,6 +236,7 @@ export function buildHudSnapshot(sim: GameSimulation): HudSnapshot {
     pinnacleMode: sim.pinnacleMode,
     pinnacleCleared: sim.pinnacleCleared,
     abyssalKeysEarned: sim.abyssalKeysEarned,
+    orbsEarned: { ...sim.orbsEarned },
     labyrinthSealsLit: sim.labyrinthSealsLit,
     pinnacleRewardChoices: [...sim.pinnacleRewardChoices],
     greedAltar: { ...sim.greedAltar },

@@ -1,3 +1,10 @@
+import {
+  computeDropItemLevel,
+  getGearInstanceScore,
+  rollGearInstance,
+  type CraftingOrbId,
+  type GearInstance,
+} from '../data/affixes';
 import { getBestiaryRareLootMult } from '../data/bestiary';
 import { getWaypointStartLevel } from '../data/blessings';
 import { buildPinnacleFloorDef } from '../data/endgame';
@@ -95,6 +102,8 @@ export interface RunStartOptions {
   seed?: number;
   floorNumber?: number;
   carriedEquipment?: Partial<Record<EquipmentSlot, string>>;
+  /** Rolled GearInstance objects staged for this expedition (Milestone 7.0A) */
+  carriedGearInstances?: Partial<Record<EquipmentSlot, GearInstance>>;
   carriedBackpack?: InventoryStack[];
   startingGold?: number;
   startingLevel?: number;
@@ -270,6 +279,12 @@ export class GameSimulation {
   consecrationKarma = 0;
   consecratedThisRun = 0;
   bossEmbersEarned = 0;
+  /** Crafting Orbs dropped during this expedition (Milestone 7.0A) */
+  orbsEarned: Record<CraftingOrbId, number> = {
+    chaos_orb: 0,
+    exalt_orb: 0,
+    corruption_orb: 0,
+  };
   consecratedRemoteGraves: FallenHeroGrave[] = [];
   pendingTombstonePropId: number | null = null;
   readonly gauntletMeta: RunStartOptions['gauntletMeta'];
@@ -314,21 +329,31 @@ export class GameSimulation {
       armor: voc.startingArmorId,
       ...(voc.startingShieldId ? { shield: voc.startingShieldId } : {}),
     };
+    const equippedInstances: Partial<Record<EquipmentSlot, GearInstance>> = {};
     const rejectedCarriedGear: string[] = [];
-    if (options.carriedEquipment) {
+    const rejectedGearInstances: GearInstance[] = [];
+    if (options.carriedEquipment || options.carriedGearInstances) {
       // Apply weapon first so 2H bow/crossbow vs shield validation works deterministically
       const slotOrder: EquipmentSlot[] = ['weapon', 'armor', 'shield', 'boots', 'ring', 'amulet'];
       for (const slot of slotOrder) {
-        const itemId = options.carriedEquipment[slot];
+        const inst = options.carriedGearInstances?.[slot];
+        const itemId = inst?.itemId ?? options.carriedEquipment?.[slot];
         if (!itemId) continue;
         if (canVocationEquip(options.vocationId, itemId, defaultEquip).ok) {
           defaultEquip[slot] = itemId;
+          if (inst) {
+            equippedInstances[slot] = { ...inst, affixes: inst.affixes.map((a) => ({ ...a })) };
+          }
           if (slot === 'weapon' && getItemDef(itemId)?.isTwoHanded && defaultEquip.shield) {
             const shDef = getItemDef(defaultEquip.shield);
-            if (shDef?.offhandKind === 'shield') delete defaultEquip.shield;
+            if (shDef?.offhandKind === 'shield') {
+              delete defaultEquip.shield;
+              delete equippedInstances.shield;
+            }
           }
         } else {
           rejectedCarriedGear.push(itemId);
+          if (inst) rejectedGearInstances.push({ ...inst, affixes: inst.affixes.map((a) => ({ ...a })) });
         }
       }
     }
@@ -443,7 +468,9 @@ export class GameSimulation {
       spellCooldowns: {},
       unlockedSpells: initialUnlocked,
       equipment: defaultEquip,
+      equippedInstances,
       backpack: starterBackpack,
+      gearBackpack: rejectedGearInstances,
       statuses: [],
       upgradeStacks: waypointUpgrades,
       animTimer: 0,
@@ -569,7 +596,14 @@ export class GameSimulation {
     return this.nextEntityId++;
   }
 
-  spawnLootDrop(x: number, y: number, itemId: string, count: number, isGold: boolean): void {
+  spawnLootDrop(
+    x: number,
+    y: number,
+    itemId: string,
+    count: number,
+    isGold: boolean,
+    opts?: { gearInstance?: GearInstance; itemLevel?: number; isBoss?: boolean; isElite?: boolean },
+  ): void {
     if (isGold) {
       const nearbyGold = this.lootDrops.find((d) => d.isGold && Math.hypot(d.x - x, d.y - y) <= 28);
       if (nearbyGold) {
@@ -595,6 +629,20 @@ export class GameSimulation {
     const def = getItemDef(itemId);
     if (!def) return;
     const isRare = def.rarity === 'rare' || def.rarity === 'epic' || def.rarity === 'legendary';
+    const gearInstance =
+      def.category === 'equipment'
+        ? (opts?.gearInstance ??
+          rollGearInstance(
+            def.id,
+            opts?.itemLevel ??
+              computeDropItemLevel(this.floor.floorNumber, {
+                isBoss: opts?.isBoss,
+                isElite: opts?.isElite,
+                isTerrorized: this.isTerrorized,
+              }),
+            () => this.rng.next(),
+          ))
+        : undefined;
     this.lootDrops.push({
       id: this.nextEntityId++,
       x,
@@ -606,6 +654,7 @@ export class GameSimulation {
       age: 0,
       colorHex: def.colorHex,
       label: def.name,
+      ...(gearInstance ? { gearInstance } : {}),
     });
   }
 
@@ -2997,7 +3046,10 @@ export class GameSimulation {
         itemDef.rarity === 'legendary';
       const terrorMult = this.isTerrorized ? 1.45 : 1.0;
       const depthUniqueMult = this.floor.floorNumber >= 5 ? 1 + (this.floor.floorNumber - 4) * 0.2 : 1.0;
-      const chance = isRare ? Math.min(0.98, entry.chance * rareLootMult * terrorMult * depthUniqueMult) : entry.chance;
+      const luckMult = computePlayerStats(p).lootLuckMult;
+      const chance = isRare
+        ? Math.min(0.98, entry.chance * rareLootMult * terrorMult * depthUniqueMult * luckMult)
+        : entry.chance;
       if (!this.rng.chance(chance)) continue;
       const count = this.rng.int(entry.minCount, entry.maxCount);
 
@@ -3005,20 +3057,24 @@ export class GameSimulation {
 
       const dropX = m.x + this.rng.range(-16, 16);
       const dropY = m.y + this.rng.range(-16, 16);
-      this.lootDrops.push({
-        id: this.nextEntityId++,
-        x: dropX,
-        y: dropY,
-        itemId: itemDef.id,
-        count,
-        isGold: false,
-        isRare,
-        age: 0,
-        colorHex: itemDef.colorHex,
-        label: itemDef.name,
+      this.spawnLootDrop(dropX, dropY, itemDef.id, count, false, {
+        isBoss: Boolean(def.isBoss),
+        isElite: Boolean(m.eliteAffix),
       });
       if (isRare) {
         this.emit({ type: 'loot_dropped', itemId: itemDef.id, isRare: true, x: dropX, y: dropY });
+      }
+    }
+
+    // Milestone 7.0A: Elite Champion Crafting Orb drops (Chaos Reforge & Exalted Ember Slam!)
+    if (m.eliteAffix && !this.gauntletMeta) {
+      if (this.rng.chance(0.18)) {
+        this.orbsEarned.chaos_orb += 1;
+        lootSummary.push('a Chaos Reforge Orb');
+      }
+      if (this.floor.floorNumber >= 3 && this.rng.chance(0.06)) {
+        this.orbsEarned.exalt_orb += 1;
+        lootSummary.push('an Exalted Ember Slam');
       }
     }
 
@@ -3095,7 +3151,7 @@ export class GameSimulation {
         if (relicDef) {
           const rx = m.x + this.rng.range(-20, 20);
           const ry = m.y + this.rng.range(-20, 20);
-          this.spawnLootDrop(rx, ry, relicDef.id, 1, false);
+          this.spawnLootDrop(rx, ry, relicDef.id, 1, false, { isElite: true });
           this.emit({ type: 'loot_dropped', itemId: relicDef.id, isRare: true, x: rx, y: ry });
           lootSummary.push(`a ${relicDef.name.toLowerCase()}`);
         }
@@ -3130,6 +3186,7 @@ export class GameSimulation {
           this.bossDefeated = true;
           this.pinnacleCleared = 'demon_crucible';
           this.bossEmbersEarned += 2;
+          this.orbsEarned.corruption_orb += 1;
           // Roll 3 distinct Build-Defining Class Uniques (prioritizing active vocation!)
           const ownUniques = getClassUniqueIds(p.vocationId);
           const allUniques = getClassUniqueIds();
@@ -3155,9 +3212,11 @@ export class GameSimulation {
         this.bossDefeated = true;
         this.pinnacleCleared = 'cinder_labyrinth';
         this.bossEmbersEarned += 3;
+        this.orbsEarned.corruption_orb += 1;
+        this.orbsEarned.exalt_orb += 1;
         const uniquePool = getClassUniqueIds();
         const uniqueId = pickSmartBiasedRelic(uniquePool, p.vocationId, () => this.rng.next(), 0.75);
-        this.spawnLootDrop(m.x, m.y, uniqueId, 1, false);
+        this.spawnLootDrop(m.x, m.y, uniqueId, 1, false, { isBoss: true, itemLevel: 15 });
         this.emit({ type: 'loot_dropped', itemId: uniqueId, isRare: true, x: m.x, y: m.y });
         spawnDescentShrine(this, m.x, m.y);
         this.emit({
@@ -3193,6 +3252,25 @@ export class GameSimulation {
         this.abyssalKeysEarned += keysGained;
       }
 
+      // Milestone 7.0A: Raid Boss Crafting Orb drops (Chaos, Exalt & Abyssal Corruption!)
+      const orbsText: string[] = [];
+      if (!this.gauntletMeta) {
+        if (this.rng.chance(0.55)) {
+          this.orbsEarned.chaos_orb += 1;
+          orbsText.push('+1 Chaos Orb');
+        }
+        if (this.floor.floorNumber >= 3 && this.rng.chance(0.32)) {
+          this.orbsEarned.exalt_orb += 1;
+          orbsText.push('+1 Exalt Slam');
+        }
+        const corruptChance =
+          this.floor.floorNumber >= 5 ? 0.45 : this.isTerrorized ? 0.35 : this.floor.floorNumber >= 4 ? 0.25 : 0;
+        if (corruptChance > 0 && this.rng.chance(corruptChance)) {
+          this.orbsEarned.corruption_orb += 1;
+          orbsText.push('+1 Corruption Orb');
+        }
+      }
+
       // On Endless Depth -5+ or Terrorized Boss kills, bonus guaranteed smart-biased Unique/Relic roll!
       if (!this.gauntletMeta && (this.floor.floorNumber >= 5 || this.isTerrorized)) {
         const uniquePool = getClassUniqueIds();
@@ -3201,7 +3279,7 @@ export class GameSimulation {
           : 0.32;
         if (this.rng.chance(bonusUniqueChance)) {
           const uid = pickSmartBiasedRelic(uniquePool, p.vocationId, () => this.rng.next(), 0.65);
-          this.spawnLootDrop(m.x + 18, m.y - 12, uid, 1, false);
+          this.spawnLootDrop(m.x + 18, m.y - 12, uid, 1, false, { isBoss: true });
           this.emit({ type: 'loot_dropped', itemId: uid, isRare: true, x: m.x + 18, y: m.y - 12 });
         }
       }
@@ -3214,7 +3292,7 @@ export class GameSimulation {
         tone: 'raid',
         text: `${def.name} slain!${embers > 0 ? ` +${embers} Boss Ember${embers > 1 ? 's' : ''}` : ''}${
           keysGained > 0 ? ` • +${keysGained} Abyssal Seal Key!` : ''
-        } Walk into the glowing Sanctuary Guide Portal to Extract, Ignite Greed Altar, or Descend!`,
+        }${orbsText.length > 0 ? ` • ${orbsText.join(' ')}` : ''} Walk into the glowing Sanctuary Guide Portal to Extract, Ignite Greed Altar, or Descend!`,
       });
       this.emit({ type: 'floor_cleared', floorNumber: this.floor.floorNumber });
     }
@@ -3598,7 +3676,8 @@ export class GameSimulation {
   private collectLootDrop(drop: LootDropEntity): void {
     const p = this.player;
     if (drop.isGold) {
-      p.gold += drop.count;
+      const gf = computePlayerStats(p).goldFindMult;
+      p.gold += Math.max(1, Math.round(drop.count * gf));
     } else {
       const def = getItemDef(drop.itemId);
       if (def?.category === 'food' && def.consumable?.foodDuration) {
@@ -3611,8 +3690,16 @@ export class GameSimulation {
       ) {
         // Auto-equip into empty slot cleanly ONLY if strictly valid for this vocation!
         p.equipment[def.slot] = def.id;
+        if (drop.gearInstance) {
+          p.equippedInstances = p.equippedInstances ?? {};
+          p.equippedInstances[def.slot] = drop.gearInstance;
+        }
       } else {
         addBackpackItem(this, drop.itemId, drop.count);
+        if (def?.category === 'equipment' && drop.gearInstance) {
+          p.gearBackpack = p.gearBackpack ?? [];
+          p.gearBackpack.push(drop.gearInstance);
+        }
       }
     }
 
@@ -3984,15 +4071,28 @@ export class GameSimulation {
       const bonusGold = Math.max(250, this.player.gold);
       this.player.gold += bonusGold;
       this.abyssalKeysEarned += 1;
+      this.orbsEarned.chaos_orb += 1;
+      const gotCorrupt = this.rng.chance(0.5);
+      if (gotCorrupt) this.orbsEarned.corruption_orb += 1;
       const uniquePool = getClassUniqueIds();
       const uniqueId = pickSmartBiasedRelic(uniquePool, this.player.vocationId, () => this.rng.next(), 0.7);
       addBackpackItem(this, uniqueId, 1);
+      this.player.gearBackpack = this.player.gearBackpack ?? [];
+      this.player.gearBackpack.push(
+        rollGearInstance(
+          uniqueId,
+          computeDropItemLevel(this.floor.floorNumber, { isBoss: true, isTerrorized: this.isTerrorized }) + 2,
+          () => this.rng.next(),
+        ),
+      );
       this.runDiscoveredRelics.add(uniqueId);
       const uDef = getItemDef(uniqueId);
       this.emit({
         type: 'server_log',
         tone: 'loot',
-        text: `GREED ALTAR CONQUERED! +${bonusGold} Bonus Gold, +1 Abyssal Seal Key & Guaranteed Unique: ${uDef?.name ?? uniqueId}!`,
+        text: `GREED ALTAR CONQUERED! +${bonusGold} Bonus Gold, +1 Abyssal Key, +1 Chaos Orb${
+          gotCorrupt ? ', +1 Corruption Orb' : ''
+        } & Guaranteed Unique: ${uDef?.name ?? uniqueId}!`,
       });
       this.openShrine();
     }
@@ -4002,6 +4102,14 @@ export class GameSimulation {
   claimPinnacleUnique(itemId: string): boolean {
     if (this.phase !== 'pinnacle_reward' || !this.pinnacleRewardChoices.includes(itemId)) return false;
     addBackpackItem(this, itemId, 1);
+    this.player.gearBackpack = this.player.gearBackpack ?? [];
+    this.player.gearBackpack.push(
+      rollGearInstance(
+        itemId,
+        computeDropItemLevel(Math.max(5, this.floor.floorNumber), { isBoss: true }) + 2,
+        () => this.rng.next(),
+      ),
+    );
     this.runDiscoveredRelics.add(itemId);
     this.pinnacleRewardChoices = [];
     this.phase = 'extracted';
@@ -4119,7 +4227,7 @@ export class GameSimulation {
     return true;
   }
 
-  equipFromBackpack(itemId: string): boolean {
+  equipFromBackpack(itemId: string, uid?: string): boolean {
     const def = getItemDef(itemId);
     if (!def || def.category !== 'equipment' || !def.slot) return false;
     const check = canVocationEquip(this.player.vocationId, itemId, this.player.equipment);
@@ -4133,15 +4241,49 @@ export class GameSimulation {
     }
     if (!consumeBackpackItem(this, itemId, 1)) return false;
 
-    const prev = this.player.equipment[def.slot];
+    const p = this.player;
+    p.equippedInstances = p.equippedInstances ?? {};
+    p.gearBackpack = p.gearBackpack ?? [];
+
+    // Pick exact rolled GearInstance if available (or highest-scoring matching itemId)
+    let pickedIdx = uid ? p.gearBackpack.findIndex((g) => g.uid === uid && g.itemId === itemId) : -1;
+    if (pickedIdx < 0) {
+      let bestScore = -Infinity;
+      for (let i = 0; i < p.gearBackpack.length; i++) {
+        const g = p.gearBackpack[i]!;
+        if (g.itemId === itemId) {
+          const sc = getGearInstanceScore(g);
+          if (sc > bestScore) {
+            bestScore = sc;
+            pickedIdx = i;
+          }
+        }
+      }
+    }
+    const pickedInst = pickedIdx >= 0 ? p.gearBackpack.splice(pickedIdx, 1)[0] : undefined;
+
+    const prev = p.equipment[def.slot];
+    const prevInst = p.equippedInstances[def.slot];
     if (prev) addBackpackItem(this, prev, 1);
-    this.player.equipment[def.slot] = itemId;
+    if (prevInst) p.gearBackpack.push(prevInst);
+
+    p.equipment[def.slot] = itemId;
+    if (pickedInst) {
+      p.equippedInstances[def.slot] = pickedInst;
+    } else {
+      delete p.equippedInstances[def.slot];
+    }
+
     // Auto-unequip incompatible Shield when equipping a 2H Bow/Crossbow!
-    if (def.slot === 'weapon' && def.isTwoHanded && this.player.equipment.shield) {
-      const shDef = getItemDef(this.player.equipment.shield);
+    if (def.slot === 'weapon' && def.isTwoHanded && p.equipment.shield) {
+      const shDef = getItemDef(p.equipment.shield);
       if (shDef?.offhandKind === 'shield') {
-        addBackpackItem(this, this.player.equipment.shield, 1);
-        delete this.player.equipment.shield;
+        addBackpackItem(this, p.equipment.shield, 1);
+        if (p.equippedInstances.shield) {
+          p.gearBackpack.push(p.equippedInstances.shield);
+          delete p.equippedInstances.shield;
+        }
+        delete p.equipment.shield;
       }
     }
     return true;
